@@ -14,6 +14,7 @@
 
 (declare-function org-glance-cache:headline "org-glance-cache")
 (declare-function org-glance-cache:material-state "org-glance-cache")
+(declare-function org-glance-cache:material-content "org-glance-cache" (graph id))
 
 (defvar org-glance-graph:list (make-hash-table :test #'equal)
   "Registered instances of `org-glance-graph' in current session.")
@@ -584,7 +585,7 @@ Registering the same CALLBACK for GRAPH more than once has no effect."
 (cl-defstruct (org-glance-publication
                (:conc-name org-glance-publication:))
   graph id version contents metadata revision source-version source-digest
-  (phase 'prepared) frontier)
+  (phase 'prepared) frontier (require-candidate t))
 
 (defvar org-glance-graph--edit-publication nil
   "Receipt supplying the exact source during an edit's compatibility projection.")
@@ -784,10 +785,11 @@ Signal a `user-error' when ID has concurrent leaves of either kind."
 
 (cl-defun org-glance-graph:prepare-edit
     (graph &key id contents metadata expected-frontier revision
-           source-version source-digest)
+           source-version source-digest (require-candidate t))
   "Prepare GRAPH's publication receipt for ID without publishing an event.
 Capture sealed CONTENTS, METADATA, EXPECTED-FRONTIER and authored REVISION.
-SOURCE-VERSION and SOURCE-DIGEST identify the editing source."
+SOURCE-VERSION and SOURCE-DIGEST identify the editing source.
+REQUIRE-CANDIDATE refuses a source rejected before publication."
   (org-glance-graph--check-storage graph)
   (let* ((dir (org-glance-graph:headline-data-path graph id))
          (settings (org-glance-config:current graph)))
@@ -805,6 +807,7 @@ SOURCE-VERSION and SOURCE-DIGEST identify the editing source."
     (make-org-glance-publication
      :graph graph :id id :contents contents :metadata metadata :revision revision
      :source-version source-version :source-digest source-digest
+     :require-candidate require-candidate
      :version (org-glance-version:prepare
                dir id :parents expected-frontier :producer "org-glance"
                :kind 'snapshot :contents contents))))
@@ -840,6 +843,11 @@ Errors and quits leave RECEIPT retryable, including after event rename."
                                   history :key #'org-glance-version:id :test #'equal)))
             (unless (and (equal frontier (org-glance-version:parents version))
                          source (org-glance-version:valid source)
+                         (or (not (org-glance-publication:require-candidate receipt))
+                             (memq source
+                                   (org-glance-version:candidates
+                                    history :leaves
+                                    (org-glance-version-observation:leaves observation))))
                          (equal (org-glance-publication:source-digest receipt)
                                 (org-glance-version:content-sha256 source)))
               (user-error "Headline %s changed; save refused" id))
@@ -911,9 +919,14 @@ Return the file path, or nil if HEADLINE has no id."
         (org-glance-version--read-payload held)))))
 
 (cl-defun org-glance-graph:get-content (graph id)
-  "Return ID's stored contents in GRAPH, even if tombstoned, or nil if none."
-  (when-let* ((payload (org-glance-graph--get-payload graph id)))
-    (copy-sequence (org-glance-version--payload-text payload))))
+  "Return ID's stored contents in GRAPH, even if tombstoned, or nil if none.
+Exact version Row IDs read their digest-verified projected source."
+  (if (string-search "/" id)
+      (progn
+        (require 'org-glance-cache)
+        (org-glance-cache:material-content graph id))
+    (when-let* ((payload (org-glance-graph--get-payload graph id)))
+      (copy-sequence (org-glance-version--payload-text payload)))))
 
 (cl-defun org-glance-graph:make-id (graph)
   "Return a fresh unallocated ID for GRAPH; writes select its storage root."

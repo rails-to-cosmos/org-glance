@@ -38,6 +38,10 @@
 (defconst org-glance-cache:version 12
   "Private org-glance cache schema version.")
 
+(defconst org-glance-cache--projection-record
+  "CASE WHEN role IN ('conflict','rejected') AND event_id IS NOT NULL AND json_valid(record_payload) THEN json_set(record_payload,'$.id',logical_id||'/'||event_id) ELSE record_payload END"
+  "SQL expression giving searchable branches exact version addresses.")
+
 (defcustom org-glance-cache-progress-step 25
   "Family interval between cache rebuild progress messages."
   :type 'natnum
@@ -744,7 +748,7 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
                            (unless (equal "available" (car observation))
                              (setq record (plist-put record :recovery
                                                      (car observation))))
-                           (when (equal role "rejected")
+                           (when (member role '("conflict" "rejected"))
                              (setq record (plist-put record :id
                                                      (concat id "/" event))))
                            (org-glance-headline-metadata:deserialize record))))
@@ -957,9 +961,9 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
       (when (cl-every #'identity ids)
         (list :proof current :ids (sort (delete-dups ids) #'string<))))))
 
-(cl-defun org-glance-cache--directory-stamp (dir)
-  "Return DIR's entry-change stamp, or nil when DIR disappeared."
-  (when-let* ((attributes (file-attributes dir 'string)))
+(cl-defun org-glance-cache--path-stamp (path)
+  "Return PATH's identity and mutation stamp, or nil when absent."
+  (when-let* ((attributes (file-attributes path 'string)))
     (append (list (file-attribute-size attributes)
                   (file-attribute-inode-number attributes)
                   (file-attribute-device-number attributes))
@@ -971,9 +975,9 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
   (if (not org-glance-cache--collect-inventory-proof)
       (funcall thunk)
     (cl-loop repeat 3
-             for before = (org-glance-cache--directory-stamp dir)
+             for before = (org-glance-cache--path-stamp dir)
              for result = (funcall thunk)
-             for after = (org-glance-cache--directory-stamp dir)
+             for after = (org-glance-cache--path-stamp dir)
              when (equal before after)
              return (progn
                       (push (cons dir after)
@@ -1045,7 +1049,7 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
   "Return non-nil when every directory stamp in PROOF remains current."
   (cl-every (lambda (entry)
               (equal (cdr entry)
-                     (org-glance-cache--directory-stamp (car entry))))
+                     (org-glance-cache--path-stamp (car entry))))
             proof))
 
 (cl-defun org-glance-cache--load-inventory-proof (graph)
@@ -1765,6 +1769,10 @@ Return the number of families folded."
   (make-hash-table :test #'eq :weakness 'key)
   "Active cache-refresh subprocess for each live graph.")
 
+(defvar org-glance-cache--refresh-observations
+  (make-hash-table :test #'eq :weakness 'key)
+  "Last SQLite publication stamps announced to each live graph's consumers.")
+
 (defvar org-glance-cache--refresh-requested-at
   (make-hash-table :test #'eq :weakness 'key)
   "Time of the latest queued cache refresh for each live graph.")
@@ -1844,6 +1852,13 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
       (special-mode))
     (display-buffer buffer)))
 
+(defun org-glance-cache--refresh-stamp (graph)
+  "Return GRAPH's SQLite file and journal identity and mutation stamps."
+  (let ((path (org-glance-cache:path graph)))
+    (mapcar (lambda (file)
+              (org-glance-cache--path-stamp (file-truename file)))
+            (list path (concat path "-wal")))))
+
 (cl-defun org-glance-cache--refresh-finished (graph process event)
   "Retire GRAPH's PROCESS and report its terminal EVENT."
   (when (memq (process-status process) '(exit signal failed))
@@ -1853,6 +1868,11 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
              (= 0 (process-exit-status process)))
         (progn
           (remhash graph org-glance-cache--refresh-failed-at)
+          (let ((stamp (org-glance-cache--refresh-stamp graph)))
+            (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
+              (puthash graph stamp org-glance-cache--refresh-observations)
+              (remhash graph org-glance-cache--inventory-directory-proofs)
+              (org-glance-graph--notify-commit graph :structural)))
           (message "org-glance: cache reconciliation process complete"))
       (let ((buffer (process-buffer process)))
         (puthash graph (float-time) org-glance-cache--refresh-failed-at)
@@ -2008,7 +2028,8 @@ Reuse the leased reader's projection until another connection commits."
                           (org-glance-cache--decode-metadata (car row)))
                         (sqlite-select
                          db
-                         "SELECT record_payload FROM headline_projection WHERE role IN ('current','conflict','recovery','rejected') ORDER BY logical_id,event_id"))))
+                         (concat "SELECT " org-glance-cache--projection-record
+                                 " FROM headline_projection WHERE role IN ('current','conflict','recovery','rejected') ORDER BY logical_id,event_id")))))
          (states (make-hash-table :test #'equal :size (length families)))
          (family-rows (make-hash-table :test #'equal :size (length projected)))
          (ordinary-ids (make-hash-table :test #'equal :size (length ordinary))))
@@ -2031,6 +2052,7 @@ Reuse the leased reader's projection until another connection commits."
                  ((equal state "deleted") nil)
                  (family
                   (org-glance-graph--prefer-family-metadata family metadata))
+                 ((and state (not (equal state "empty"))) nil)
                  (t metadata))))
             ordinary))
      (cl-remove-if
@@ -2111,7 +2133,8 @@ WHERE lower(json_each.value)=?)")
           (sqlite-select
            db
            (concat
-            "SELECT headline_projection.logical_id,headline_projection.role,headline_projection.record_payload FROM headline_projection WHERE headline_projection.role IN ('current','conflict','recovery','rejected') AND "
+            "SELECT logical_id,role," org-glance-cache--projection-record
+            " FROM headline_projection WHERE role IN ('current','conflict','recovery','rejected') AND "
             family-clause
             " ORDER BY headline_projection.logical_id,headline_projection.event_id")
            tag-params))
@@ -2139,7 +2162,7 @@ WHERE lower(json_each.value)=?)")
                       (cond
                        ((equal state "deleted") nil)
                        (family family)
-                       (state nil)
+                       ((and state (not (equal state "empty"))) nil)
                        (t (org-glance-cache--decode-metadata (cadr row))))))
                   ordinary))))
       (append
@@ -2233,7 +2256,8 @@ METADATA is the sole current/recovery Row, or nil for ambiguity or absence."
          (exact (and address
                      (car (sqlite-select
                            db
-                           "SELECT record_payload FROM headline_projection WHERE logical_id=? AND event_id=? AND role IN ('current','conflict','recovery','rejected') LIMIT 1"
+                           (concat "SELECT " org-glance-cache--projection-record
+                                   " FROM headline_projection WHERE logical_id=? AND event_id=? AND role IN ('current','conflict','recovery','rejected') LIMIT 1")
                            address)))))
     (if exact
         (org-glance-cache--decode-metadata (car exact))
@@ -2260,22 +2284,36 @@ METADATA is the sole current/recovery Row, or nil for ambiguity or absence."
   "Return ID from GRAPH's committed projection, `tombstone', or nil."
   (org-glance-cache--read-db graph (lambda (db) (org-glance-cache--headline db id))))
 
+(cl-defun org-glance-cache:conflict-headlines (graph id)
+  "Return GRAPH's exact version metadata for ID's conflicting branches."
+  (org-glance-cache--read-db
+   graph
+   (lambda (db)
+     (delq nil
+           (mapcar (lambda (row)
+                     (org-glance-cache--decode-metadata (car row)))
+                   (sqlite-select
+                    db
+                    (concat "SELECT " org-glance-cache--projection-record
+                            " FROM headline_projection WHERE logical_id=? AND role='conflict' ORDER BY event_id")
+                    (vector id)))))))
+
 (cl-defun org-glance-cache:logical-id (graph id)
-  "Return the logical headline ID addressed by projection Row ID in GRAPH."
+  "Return the logical headline ID addressed by known event Row ID in GRAPH."
   (or (when-let* ((address (org-glance-cache--row-address id)))
         (org-glance-cache--read-db
          graph
          (lambda (db)
            (caar (sqlite-select
                   db
-                  "SELECT logical_id FROM headline_projection WHERE logical_id=? AND event_id=? LIMIT 1"
+                  "SELECT logical_id FROM headline_event WHERE logical_id=? AND event_id=? LIMIT 1"
                   address)))))
       id))
 
 (cl-defun org-glance-cache:material-state (graph id &optional version)
   "Return committed material state for logical ID in GRAPH.
 VERSION selects an exact source.  Return its path, digest, creation time,
-producer and the family's structural frontier in one pinned read."
+producer, candidate eligibility and structural frontier in one pinned read."
   (org-glance-cache--read-db
    graph
    (lambda (db)
@@ -2286,7 +2324,7 @@ producer and the family's structural frontier in one pinned read."
             (selected (or version (cadr family)))
             (source (car (sqlite-select
                           db
-                          "SELECT observation.path,event.payload_digest,event.created,event.producer,observation.payload_state FROM headline_event AS event LEFT JOIN headline_payload_observation AS observation USING(logical_id,event_id) WHERE event.logical_id=? AND event.event_id=?"
+                          "SELECT observation.path,event.payload_digest,event.created,event.producer,observation.payload_state,EXISTS(SELECT 1 FROM headline_projection AS projection WHERE projection.logical_id=event.logical_id AND projection.event_id=event.event_id AND projection.role IN ('current','conflict')) FROM headline_event AS event LEFT JOIN headline_payload_observation AS observation USING(logical_id,event_id) WHERE event.logical_id=? AND event.event_id=?"
                           (vector id selected))))
             (legacy (and (or (not family) (equal "empty" (car family)))
                          (car (sqlite-select
@@ -2304,7 +2342,7 @@ producer and the family's structural frontier in one pinned read."
        (if legacy
            (let ((root (org-glance-version:legacy-id id (cadr legacy))))
              (when (or (not version) (equal root version))
-               (list :state "live" :verified t :available t
+               (list :state "live" :verified t :available t :candidate t
                      :path (car legacy) :digest (cadr legacy) :version root
                      :created "1970-01-01T00:00:00Z" :producer "legacy"
                      :frontier (list root))))
@@ -2313,40 +2351,54 @@ producer and the family's structural frontier in one pinned read."
                  :version selected :path (car source) :digest (nth 1 source)
                  :created (nth 2 source) :producer (nth 3 source)
                  :available (equal "available" (nth 4 source))
+                 :candidate (eq 1 (nth 5 source))
                  :frontier (cl-loop for event in events
                                     unless (gethash (car event) parents)
                                     collect (car event)))))))))
 
+(cl-defun org-glance-cache--material-source (graph id)
+  "Return ID's committed (PATH DIGEST) source from GRAPH, or nil."
+  (org-glance-cache--read-db
+   graph
+   (lambda (db)
+     (or
+      (when-let* ((address (org-glance-cache--row-address id)))
+        (car
+         (sqlite-select
+          db
+          "SELECT observation.path,event.payload_digest FROM headline_projection AS projection JOIN headline_family AS family USING(logical_id) JOIN headline_event AS event ON event.logical_id=projection.logical_id AND event.event_id=projection.event_id JOIN headline_payload_observation AS observation ON observation.logical_id=event.logical_id AND observation.event_id=event.event_id WHERE projection.logical_id=? AND projection.event_id=? AND projection.role IN ('current','conflict','recovery','rejected') AND family.verified=1 AND observation.payload_state='available'"
+          address)))
+      (car
+       (sqlite-select
+        db
+        "SELECT observation.path,event.payload_digest FROM headline_family AS family JOIN headline_event AS event ON event.logical_id=family.logical_id AND event.event_id=family.current_version_id JOIN headline_payload_observation AS observation ON observation.logical_id=event.logical_id AND observation.event_id=event.event_id WHERE family.logical_id=? AND family.state='live' AND family.verified=1 AND observation.payload_state='available'"
+        (vector id)))
+      (car
+       (sqlite-select
+        db
+        "SELECT org_headline.path,headline.digest FROM org_headline JOIN headline USING(id) WHERE headline.org_id=? AND NOT EXISTS (SELECT 1 FROM headline_family WHERE logical_id=?) ORDER BY headline.rowid LIMIT 1"
+        (vector id id)))))))
+
 (cl-defun org-glance-cache:material-path (graph id)
-  "Return ID's digest-verified current Snapshot path from GRAPH's committed cache.
-Return nil when the family is absent, conflicted, damaged, or its bytes no
-longer match the digest admitted by the pinned projection."
-  (when-let* ((row
-               (org-glance-cache--read-db
-                graph
-                (lambda (db)
-                  (or
-                   (when-let* ((address (org-glance-cache--row-address id)))
-                     (car
-                      (sqlite-select
-                       db
-                       "SELECT observation.path,event.payload_digest FROM headline_projection AS projection JOIN headline_family AS family USING(logical_id) JOIN headline_event AS event ON event.logical_id=projection.logical_id AND event.event_id=projection.event_id JOIN headline_payload_observation AS observation ON observation.logical_id=event.logical_id AND observation.event_id=event.event_id WHERE projection.logical_id=? AND projection.event_id=? AND projection.role='rejected' AND family.verified=1 AND observation.payload_state='available'"
-                       address)))
-                   (car
-                    (sqlite-select
-                     db
-                     "SELECT observation.path,event.payload_digest FROM headline_family AS family JOIN headline_event AS event ON event.logical_id=family.logical_id AND event.event_id=family.current_version_id JOIN headline_payload_observation AS observation ON observation.logical_id=event.logical_id AND observation.event_id=event.event_id WHERE family.logical_id=? AND family.state='live' AND family.verified=1 AND observation.payload_state='available'"
-                     (vector id)))
-                   (car
-                    (sqlite-select
-                     db
-                     "SELECT org_headline.path,headline.digest FROM org_headline JOIN headline USING(id) WHERE headline.org_id=? AND NOT EXISTS (SELECT 1 FROM headline_family WHERE logical_id=?) ORDER BY headline.rowid LIMIT 1"
-                     (vector id id)))))))
+  "Return ID's digest-verified Snapshot path from GRAPH's committed cache.
+Logical IDs require a live current source; exact Row IDs select a readable
+projected version.  Return nil for absent, ambiguous or damaged sources."
+  (when-let* ((row (org-glance-cache--material-source graph id))
               (path (car row))
               (expected (cadr row))
               ((and (stringp expected) (file-exists-p path)))
               ((equal expected (org-glance-cache--file-digest path))))
     path))
+
+(cl-defun org-glance-cache:material-content (graph id)
+  "Return ID's digest-verified Snapshot contents from GRAPH, or nil.
+Logical IDs select the current source; exact Row IDs select their version."
+  (when-let* ((row (org-glance-cache--material-source graph id))
+              (path (car row))
+              ((file-exists-p path))
+              (payload (org-glance-version--read-payload path))
+              ((equal (cadr row) (org-glance-version--payload-digest payload))))
+    (copy-sequence (org-glance-version--payload-text payload))))
 
 (defun org-glance-cache--incoming-relations (db id)
   "Return indexed (SOURCE-ID . KIND) relations targeting ID in snapshot DB."
@@ -2383,7 +2435,8 @@ longer match the digest admitted by the pinned projection."
                       (org-glance-cache--decode-metadata (car row)))
                     (sqlite-select
                      db
-                     "SELECT record_payload FROM headline_projection WHERE role IN ('current','conflict','recovery','rejected') ORDER BY logical_id,event_id")))))
+                     (concat "SELECT " org-glance-cache--projection-record
+                                 " FROM headline_projection WHERE role IN ('current','conflict','recovery','rejected') ORDER BY logical_id,event_id"))))))
         (list :families families
               :revived (org-glance-cache--persisted-revived-family-ids db)
               :headlines headlines))))

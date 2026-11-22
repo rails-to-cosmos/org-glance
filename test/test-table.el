@@ -438,7 +438,10 @@ own filter; an action-triggered reload keeps them."
     (org-glance-graph:add graph (org-glance-test:headline "am1" "* TODO Alpha"))
     (org-glance-test:with-shown (opened)
       (cl-letf (((symbol-function 'org-glance-material:open)
-                 (lambda (_g id) (get-buffer-create (format "*mat-%s*" id)))))
+                 (cl-function
+                  (lambda (_g id &key resolve &allow-other-keys)
+                    (should resolve)          ; interactive open admits resolution
+                    (get-buffer-create (format "*mat-%s*" id))))))
         (org-glance-table--act-materialize graph "am1")
         (should (equal "*mat-am1*" (buffer-name opened)))))))   ; correct id opened
 

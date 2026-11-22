@@ -396,7 +396,8 @@ A manifest hit fetches no Rows; transient filters always render."
 (cl-defun org-glance-overview:materialize ()
   "Materialize the headline at point."
   (interactive)
-  (switch-to-buffer (org-glance-material:open org-glance-graph (org-glance-overview:id-at-point))))
+  (switch-to-buffer (org-glance-material:open
+                     org-glance-graph (org-glance-overview:id-at-point) :resolve t)))
 
 (cl-defun org-glance-overview:delete ()
   "Delete the headline at point (tombstone; referrer-aware confirmation)."

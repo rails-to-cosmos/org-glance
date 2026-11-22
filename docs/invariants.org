@@ -322,6 +322,13 @@ argument in [[file:proposals][docs/proposals/]].
 30. *=graph:get-headline= is tri-state: nil / =tombstone= / metadata.*  Read-only callers
     collapse the first two through =org-glance-graph:live-meta=.
     Logical metadata comes from a sole stored current/recovery row; conflict/rejected rows remain readable by exact version through the cache, pinned by =logical-readers-agree-on-projection-roles=.
+    Conflict and rejected search rows use =logical-id/version-id= addresses on publication and read; =conflict-branches-have-distinct-openable-addresses= covers existing logical-ID payloads, filtered reads, previews and exact resolution.
+    =org-glance-graph:get-content= reads projected exact versions through the cache's digest-verified source lookup; logical storage paths accept logical IDs only.
+    Conflict resolution publishes the selected bytes with every observed structural leaf as a parent; =conflict-resolution-preserves-drafts-and-frontiers= covers cancellation, draft consent and concurrent branches.
+    =conflict-resolution-revalidates-canonical-eligibility= refuses a newly rejected source before first publication and on retry, allows its surviving branch, and reads canonical decisions without requiring cache refresh.
+    =virtual-preview-restore-bindings-are-buffer-local= invokes both open previews' restore commands and verifies that ordinary Org bindings remain unchanged.
+    Duplicate picker labels use complete IDs; =material-candidates-disambiguate-shared-id-prefixes= covers equal titles and shared ID prefixes.
+    Completed reconciliation announces changed SQLite publications through the graph commit hook; =external-conflict-resolution-refreshes-visible-projections= checks table and Overview pull-refresh without WAL changes and preserves dirty drafts.
     Two callers need the
     distinction and share one guard: =org-glance-graph--tombstone-spec= answers the
     record a delete owes or nil, for =org-glance-graph:delete= (which appends it alone)
@@ -1149,3 +1156,45 @@ three saves per fixture. Baseline:
 - =python3 tools/bench.py material --baseline 7c44409 --quick --samples 5 --pairs 5= retains equal work; plain save measures 8.372→8.142 ms and crypt save 8.494→8.644 ms; all paired intervals include zero.
 - =python3 tools/bench.py interactive --baseline 7c44409 --quick --sizes 100 --samples 5 --pairs 3= retains equal candidate fingerprints and decode counts; all paired intervals include zero.
 - =OG_BENCH_QUICK=1 OG_BENCH_SIZES=100 OG_BENCH_SAMPLES=3 make bench-readers= reports zero opens and 100 deserializations per batch, median 0.124 ms/read.
+
+* Conflict resolution and external publications
+
+- Validation: 809 ERT tests, 803 passes, six platform/fixture skips and zero failures; eight focused review cases pass; all 33 production files compile warning-free.
+- Three reported regressions fail before repair: two previews restore the last preview's source, a rejection during the prompt permits publication from the rejected branch, and the chooser reaches bulk TODO changes, retag and live TODO advance, aborting a bulk run on quit.
+- =conflict-resolution-stays-out-of-programmatic-reads= pins zero prompts and a per-row skip for the four programmatic =org-glance-material:open= callers.
+- 2026-11-20, Linux, Emacs 31.1.90: compiled baseline [[https://github.com/rails-to-cosmos/org-glance/commit/0cc23e7][0cc23e7]] versus implementation, quick graph/interactive N=100, material N=10/depth=1, five samples and three graph/five material/three interactive alternating process pairs.
+- Graph and interactive fingerprints match; all graph, material and interactive semantic work counters match; every paired latency interval includes zero or favors the implementation.
+
+| Workload | Baseline ms | Current ms | Paired delta 95% interval ms |
+|----------+-------------+------------+-----------------------------|
+| insert (batched) | 975.960 | 982.025 | -69.852…+36.651 |
+| org-glance-graph:live-meta x100 | 12.946 | 12.403 | -0.684…+0.220 |
+| reindex | 563.007 | 548.931 | -99.403…+14.357 |
+| save plain depth=1 | 8.719 | 8.378 | -5.557…-0.144 |
+| save crypt depth=1 | 9.169 | 9.002 | -6.944…+0.307 |
+| org-glance-overview (before prompt) | 0.314 | 0.319 | -0.031…+0.012 |
+| org-glance-materialize (before prompt) | 1.035 | 0.999 | -0.157…+0.128 |
+| org-glance-open (before prompt) | 1.021 | 0.993 | -0.130…+0.009 |
+| org-glance-materialize (automatic selection) | 3.098 | 2.993 | -0.203…-0.005 |
+
+- =OG_BENCH_QUICK=1 OG_BENCH_SIZES=100 OG_BENCH_SAMPLES=3 make bench-readers= reports zero opens and 100 deserializations per batch, median 0.125 ms/read.
+
+* Release gate 1.64.0.0.20261122.0
+
+- 2026-11-22 validation: 809 ERT tests, 803 passes, six fixture/platform skips and zero failures; 21 focused correctness/work contracts pass; all 33 production files compile warning-free.
+- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/0cc23e7][0cc23e7]] versus release: quick graph N=100 and material N=10/depth=1, five samples/five alternating process pairs pinned to CPU 5 (Intel Core i9-10980XE); five identical-code graph control pairs use the same affinity.
+- Graph and interactive fingerprints match; graph, material and interactive work counters match; three default-affinity interactive process pairs show no resolved latency increase.
+
+| Workload | Baseline ms | Release ms | Paired delta 95% ms | Control-adjusted 95% ms |
+|----------+-------------+------------+--------------------+------------------------|
+| cold compatibility fold | 3.866 | 3.973 | +0.017…+0.385 | +0.011…+0.586 |
+| org-glance-graph:live-meta x100 | 12.686 | 13.140 | +0.063…+0.600 | +0.014…+0.744 |
+| org-glance-graph:get-headline x100 | 17.820 | 18.507 | +0.061…+0.992 | -1.482…+0.813 |
+| property-index cold fill | 403.455 | 410.432 | +1.046…+24.713 | +3.235…+34.718 |
+| overview full refresh | 4.829 | 4.972 | -0.041…+0.343 | — |
+| save plain depth=1 | 8.392 | 8.408 | -0.362…+0.233 | — |
+| save crypt depth=1 | 9.037 | 8.830 | -0.242…-0.089 | — |
+
+- Control-adjusted intervals use 10,000 independent process-pair resamples with seed 0.
+- Reader benchmark: zero source opens and 100 deserializations per batch, median 0.120 ms/read.
+- The user accepted the measured cold-fold, live-metadata-read and cold property-index-fill timing increases on 2026-11-22.

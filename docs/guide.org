@@ -122,6 +122,20 @@ base preview. These commands refuse crypt content. Exact-version rows open
 read-only previews; =C-c C-c= there restores that version into the logical
 editor for a subsequent save with the captured current parents.
 
+Opening a conflicted headline interactively asks which branch to use, then how
+to resolve it:
+=Use selected version= publishes its exact document as a child of every observed
+structural leaf; =Edit before saving= seeds an editable draft and publishes on
+save; =Preview only= opens a read-only version; =Cancel= preserves the conflict.
+Version rows preselect their branch. Bulk and scripted commands skip a
+conflicted row instead of asking. A concurrent change refuses publication,
+and replacing an unsaved draft requires consent. Publication refuses a selected
+branch rejected during the prompt or while editing; an explicit restore can
+revive a version already rejected when it was selected. Earlier versions remain in
+history. Picker labels include version IDs and distinguish equal-title logical IDs.
+Resolutions published by Glance invalidate open views after background reconciliation;
+the next display or selection refreshes them while preserving dirty drafts.
+
 Org source editing works through its parent editor. Indirect buffers support
 shared text edits and saves; Material commands use the logical editor. Relative
 file links resolve from the graph directory. Graph configuration supplies TODO

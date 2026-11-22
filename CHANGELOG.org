@@ -5,6 +5,23 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.64.0.0.20261122.0
+
+** Added
+
+- =org-glance-material:open= offers version selection, editing, preview and cancellation for conflicted headlines when called interactively.
+
+** Fixed
+
+- Table bulk TODO changes, =org-glance-material:retag= and =org-glance-material:change-todo-live= skip a conflicted headline instead of prompting.
+- =org-glance-material:preview= isolates each preview's restore binding from other previews and ordinary Org buffers.
+- =org-glance-graph:publish-edit= refuses conflict choices rejected before publication, including deferred saves and retries.
+- =org-glance-cache.el= invalidates views after external publications; =org-glance-view.el= honors their stale flags.
+- =org-glance-cache:logical-id= retains exact event addresses after external conflict resolution.
+- =org-glance-graph:get-content= reads exact conflict and rejected snapshots for link-opening and extraction commands.
+- =org-glance-cache.el= gives conflict branches exact version addresses across existing and rebuilt caches.
+- =org-glance-material:candidates= distinguishes versions and same-title IDs with shared prefixes.
+
 * 1.63.0.0.20261112.0
 
 ** Added

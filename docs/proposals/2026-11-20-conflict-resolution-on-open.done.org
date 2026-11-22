@@ -1,0 +1,106 @@
+#+TITLE: Resolve headline conflicts when opening
+#+DATE: 2026-11-20
+#+STATUS: done
+
+* Failure
+
+The =glance= family had two valid leaves after histories from separate machines
+met. Both documents had the same title and logical ID; their Remote links
+pointed to GitLab and GitHub respectively. Search exposed two indistinguishable
+logical addresses, and Material refused to open either as the current headline.
+
+The projection writer assigned version addresses only to rejected snapshots
+([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/data/org-glance-cache.el#L747][org-glance-cache.el, existing writer]]).
+The picker shortened duplicate IDs to eight characters
+([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/view/org-glance-material.el#L49][org-glance-material.el, existing picker]]).
+
+After Glance published a resolution, the canonical family and private cache
+became live while existing views retained their previous rows. The refresh
+sentinel announced no graph commit
+([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/data/org-glance-cache.el#L1847][org-glance-cache.el, existing sentinel]]);
+the display refresh gate consulted only its registered freshness predicate
+([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/view/org-glance-view.el#L122][org-glance-view.el, existing refresh gate]]).
+
+* Resolution
+
+Conflict and rejected search rows use exact version addresses. Read-time
+normalization covers existing caches immediately. Current logical reads remain
+ambiguous until resolution. Compatibility records cannot mask a family conflict.
+Duplicate labels retain complete IDs; version labels include their event ID.
+Read commands obtain exact projected content through the cache's indexed source
+lookup and verify the returned bytes against the admitted digest.
+
+Opening a logical conflict asks for a branch. Opening a conflict version
+preselects that branch. The user then chooses an action:
+
+- =Use selected version= publishes the selected document's exact bytes as a new
+  snapshot whose parents contain every observed structural leaf.
+- =Edit before saving= seeds the logical editor and publishes through its ordinary save.
+- =Preview only= opens a pinned read-only version, with the existing restore binding.
+- =Cancel= leaves the family unchanged.
+
+The exact-selection event matches Glance's make-current semantics. Immutable
+ancestors remain intact. Publication validates the captured frontier and source
+digest and candidate eligibility against canonical history; an intervening branch
+or rejection of the selected candidate refuses the write. A partially completed publication
+retains its original receipt in the editor for retry. Replacing an unsaved draft
+requires consent. Historical and rejected exact versions remain previewable.
+
+Successful background reconciliation compares SQLite file and journal identity
+and mutation stamps with the last announced publication. A changed publication
+uses the existing graph commit hook. Views honor their stale flag at the next
+display or selection boundary; dirty material drafts retain their text.
+
+* Verification
+
+=conflict-branches-have-distinct-openable-addresses= covers stored and old-cache
+addresses, filtered and complete projections, equal-title choices, exact previews,
+exact selected bytes, all-parent publication and historical addresses after resolution.
+
+=conflict-resolution-preserves-drafts-and-frontiers= covers cancellation, draft
+consent, editing and a branch arriving during the prompt.
+=conflict-resolution-retries-the-published-event= covers retry after the event and
+projection commit while retaining the original event identity.
+
+=external-conflict-resolution-refreshes-visible-projections= publishes a Glance
+resolution without a WAL notification, runs the real background subprocess,
+refreshes table and Overview projections and preserves an unrelated dirty draft.
+
+The picker builds its filtered candidates and label counts together, then
+adds duplicate-ID suffixes in a second pass. The hashing contract remains two
+lookups per accepted candidate. Warm editor lookup returns before cold source
+selection and resolution work.
+
+Benchmarks and identical-code timing controls are recorded in
+[[file:../invariants.org::*Conflict resolution and external publications][the invariant measurements]].
+
+* Review regressions
+
+Three focused reproductions failed before the fixes: Left's restore command used
+Right's shared Org keymap binding; a rejection arriving during the resolution
+prompt left the structural frontier unchanged while invalidating Left's eligibility;
+and the chooser reached the four programmatic =org-glance-material:open= callers,
+where a quit aborted a bulk TODO run before its finalizer ran.
+
+Each preview now copies its local keymap before installing its restore command.
+Material state captures candidate eligibility; publication receipts require a
+previously eligible source to remain a canonical candidate before the event lands.
+A rejected choice remains blocked on retry, while a surviving choice can publish.
+Pre-publication refusals release undurable pending receipts and preserve the draft;
+durable receipts continue through the shared completion path.
+Explicit restoration of an already rejected version retains its revival contract.
+Durable events continue completion under their original identities.
+
+=org-glance-material:open= takes =:resolve=; the three interactive entry points
+pass it, and a conflicted logical ID otherwise signals the former =user-error=,
+so bulk, retag and live TODO advance skip the row (invariant 19). An exact
+conflict version without =:resolve= opens its read-only preview.
+
+=virtual-preview-restore-bindings-are-buffer-local= and
+=conflict-resolution-revalidates-canonical-eligibility= cover the first two
+reported failures, ordinary Org bindings, immediate and deferred saves, retries
+and the surviving branch. =conflict-choice-rechecks-eligibility-before-editing=
+covers reconciliation during the branch chooser.
+=conflict-resolution-stays-out-of-programmatic-reads= covers the third: zero
+prompts across the programmatic callers, a per-row bulk skip with its finalizer
+report, and the unchanged family.

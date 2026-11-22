@@ -857,3 +857,42 @@
         (should (org-glance-publication-p (org-glance-material:save)))))))
 
 (provide 'test-material-virtual)
+
+(ert-deftest org-glance-test:virtual-preview-restore-bindings-are-buffer-local ()
+  "Restore each open preview's own version and preserve ordinary Org bindings."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+    (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+           (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+           (left (org-glance-version:write-snapshot
+                  dir "a" (list root) "glance" (org-glance-test:org-with-id "* Left" "a")))
+           (right (org-glance-version:write-snapshot
+                   dir "a" (list root) "glance" (org-glance-test:org-with-id "* Right" "a")))
+           (key (kbd "C-c C-c"))
+           (ordinary (lookup-key org-mode-map key)) previews)
+      (org-glance-cache:reconcile-inventory graph)
+      (unwind-protect
+          (progn
+            (setq previews (mapcar (lambda (version)
+                                     (org-glance-material:preview
+                                      graph "a" (org-glance-version:id version)))
+                                   (list left right)))
+            (cl-mapc
+             (lambda (preview version)
+               (with-current-buffer preview
+                 (cl-letf (((symbol-function 'switch-to-buffer) #'identity))
+                   (call-interactively (key-binding key))))
+               (let ((editor (org-glance-material:buffer graph "a")))
+                 (unwind-protect
+                     (with-current-buffer editor
+                       (should (equal (org-glance-version:id version)
+                                      (plist-get org-glance-material--base :version)))
+                       (should (string-search (if (eq version left) "Left" "Right")
+                                              (buffer-string))))
+                   (org-glance--discard-buffer editor))))
+             previews (list left right))
+            (with-temp-buffer
+              (org-mode)
+              (should (eq ordinary (key-binding key)))))
+        (mapc #'kill-buffer previews)
+        (define-key org-mode-map key ordinary)))))

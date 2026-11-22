@@ -1612,6 +1612,17 @@ called from another one; the caller gets no crypt wiring."
                             metas (lambda (meta) (equal "00000001"
                                                  (org-glance-headline-metadata:id meta)))))))))
 
+(ert-deftest org-glance-test:material-candidates-disambiguate-shared-id-prefixes ()
+  "Keep same-title logical IDs distinguishable when their prefixes agree."
+  (let* ((ids '("stuff-26077-left" "stuff-26077-right"))
+         (metas (mapcar (lambda (id)
+                          (make-org-glance-headline-metadata :id id :title "glance"))
+                        ids))
+         (candidates (org-glance-material--candidates metas nil)))
+    (should (= 2 (length (delete-dups (mapcar #'car candidates)))))
+    (dolist (entry candidates)
+      (should (eq (cdr entry) (cdr (assoc (car entry) candidates)))))))
+
 (ert-deftest org-glance-test:material-selection-restores-gc-before-prompt ()
   "Bound allocation during preparation and restore the caller's policy at input."
   (let ((graph (make-org-glance-graph :directory temporary-file-directory))
