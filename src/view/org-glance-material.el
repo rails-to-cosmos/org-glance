@@ -40,26 +40,29 @@
 ;;; Selection
 
 (cl-defun org-glance-material:label (metadata)
-  "Return the `completing-read' label \"[tags] title\" of headline METADATA."
+  "Return METADATA's completing-read label with tags, title and version."
   (cl-check-type metadata org-glance-headline-metadata)
-  (let ((tags (org-glance-headline-metadata:tag-strings metadata)))
+  (let* ((tags (org-glance-headline-metadata:tag-strings metadata))
+         (id (org-glance-headline-metadata:id metadata))
+         (slash (string-search "/" id)))
     (concat (if tags (format "[%s] " (s-join "," tags)) "")
-            (org-glance--title-clean (org-glance-headline-metadata:title metadata)))))
+            (org-glance--title-clean (org-glance-headline-metadata:title metadata))
+            (when slash (format " [version %s]" (substring id (1+ slash)))))))
 
 (cl-defun org-glance-material--candidates (metas filter)
   "Return completion entries built from METAS accepted by FILTER."
-  (let* ((metas (cl-remove-if-not (or filter #'always) metas))
-         (labels (mapcar #'org-glance-material:label metas))
-         (counts (make-hash-table :test #'equal)))
-    (dolist (label labels)
-      (puthash label (1+ (gethash label counts 0)) counts))
-    (cl-mapcar (lambda (meta label)
-                 (cons (if (> (gethash label counts 0) 1)
-                           (format "%s ·%s" label
-                                   (s-left 8 (org-glance-headline-metadata:id meta)))
-                         label)
-                       meta))
-               metas labels)))
+  (let ((counts (make-hash-table :test #'equal)) candidates)
+    (dolist (meta metas)
+      (when (or (null filter) (funcall filter meta))
+        (let ((label (org-glance-material:label meta)))
+          (puthash label (1+ (gethash label counts 0)) counts)
+          (push (cons label meta) candidates))))
+    (setq candidates (nreverse candidates))
+    (dolist (entry candidates)
+      (when (> (gethash (car entry) counts 0) 1)
+        (setcar entry (format "%s ·%s" (car entry)
+                              (org-glance-headline-metadata:id (cdr entry))))))
+    candidates))
 
 (cl-defun org-glance-material--selection (graph filter)
   "Return GRAPH's (TOTAL . CANDIDATES) accepted by FILTER.
@@ -371,7 +374,7 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
           (list :version (org-glance-version:id version)
                 :digest (org-glance-version:content-sha256 version)
                 :path (f-join (org-glance-version:directory version) "data.org")
-                :frontier frontier :reconcile concurrent)
+                :frontier frontier :require-candidate t :reconcile concurrent)
           org-glance-material--receipt receipt
           org-glance-material--pending nil
           org-glance-material--row-id org-glance-material--id)
@@ -388,6 +391,20 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
        (org-glance-view--mark-stale)
        (display-warning 'org-glance "Material saved; display refresh failed")))))
 
+(defun org-glance-material--complete-publication (receipt)
+  "Complete RECEIPT, retaining durable pending work and preserving the draft."
+  (condition-case err
+      (org-glance-material--adopt (org-glance-graph:publish-edit receipt))
+    ((error quit)
+     (unless (file-exists-p (org-glance-version:directory
+                             (org-glance-publication:version receipt)))
+       (setq org-glance-material--pending nil))
+     (set-buffer-modified-p
+      (or (not (eq receipt org-glance-material--receipt))
+          (/= org-glance-material--revision
+              (org-glance-publication:revision receipt))))
+     (signal (car err) (cdr err)))))
+
 (defun org-glance-material--write-version ()
   "Complete pending work and publish the current authored draft."
   (org-glance-graph--with-source-context
@@ -397,8 +414,7 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
     (when org-glance-material--busy (user-error "Material operation already running"))
     (let ((org-glance-material--busy t))
       (when org-glance-material--pending
-        (org-glance-material--adopt
-         (org-glance-graph:publish-edit org-glance-material--pending)))
+        (org-glance-material--complete-publication org-glance-material--pending))
       (when (buffer-modified-p)
         (when (plist-get org-glance-material--base :reconcile)
           (user-error "Resolve concurrent versions before saving"))
@@ -412,22 +428,15 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
                          :contents (car serialized) :metadata (cadr serialized)
                          :revision revision
                          :expected-frontier (plist-get org-glance-material--base :frontier)
+                         :require-candidate
+                         (if (plist-member org-glance-material--base :require-candidate)
+                             (plist-get org-glance-material--base :require-candidate) t)
                          :source-version (plist-get org-glance-material--base :version)
                          :source-digest (plist-get org-glance-material--base :digest))))
           (setq org-glance-material--pending receipt)
           (when (nth 2 serialized)
             (setq org-glance-material--password-proof (nth 2 serialized)))
-          (condition-case err
-              (org-glance-material--adopt (org-glance-graph:publish-edit receipt))
-            ((error quit)
-             (unless (file-exists-p (org-glance-version:directory
-                                     (org-glance-publication:version receipt)))
-               (setq org-glance-material--pending nil))
-             (set-buffer-modified-p
-              (or (not (eq receipt org-glance-material--receipt))
-                  (/= org-glance-material--revision
-                      (org-glance-publication:revision receipt))))
-             (signal (car err) (cdr err)))))))
+          (org-glance-material--complete-publication receipt))))
     (setq org-glance-material--save-completed t)
     t))
 
@@ -1267,24 +1276,46 @@ Refuse crypt content and retain this editor's source reference."
       ((error quit) (org-glance--discard-buffer buffer)
        (signal (car err) (cdr err))))))
 
-(cl-defun org-glance-material:open (graph id &key decrypt)
-  "Return GRAPH's logical editor for ID, reusing its buffer and draft.
+(defun org-glance-material--conflicted-p (state)
+  "Return non-nil when material STATE has unresolved current versions."
+  (equal "conflict" (plist-get state :state)))
+
+(cl-defun org-glance-material:open (graph id &key decrypt resolve)
+  "Open GRAPH's headline ID, reusing its logical editor and draft.
 Exact-version Row IDs open pinned read-only previews.  DECRYPT explicitly
-unseals a logical editor; ordinary opens preserve sealed content."
-  (when-let* ((existing (org-glance-material:buffer graph id)))
-    (when decrypt (org-glance-material--maybe-decrypt nil existing))
-    (cl-return-from org-glance-material:open existing))
+unseals a logical editor; ordinary opens preserve sealed content.  RESOLVE
+admits the interactive conflict chooser, which only interactive commands
+pass; a conflicted logical ID otherwise signals a `user-error' so
+programmatic callers degrade per row (invariant 19)."
+  (let ((buffer (or (org-glance-material:buffer graph id)
+                    (org-glance-material--open-cold graph id resolve))))
+    (when (and decrypt (buffer-local-value 'org-glance-material-mode buffer))
+      (org-glance-material--maybe-decrypt nil buffer))
+    buffer))
+
+(cl-defun org-glance-material--open-cold (graph id &optional resolve)
+  "Open GRAPH's logical or exact ID after editor lookup.
+RESOLVE admits the interactive conflict chooser."
   (let ((logical (org-glance-cache:logical-id graph id)))
     (unless (equal logical id)
-      (cl-return-from org-glance-material:open
-        (org-glance-material:preview graph logical
-                                     (substring id (1+ (length logical))))))
+      (cl-return-from org-glance-material--open-cold
+        (if (and resolve
+                 (org-glance-material--conflicted-p
+                  (org-glance-cache:material-state graph logical))
+                 (cl-find id (org-glance-cache:conflict-headlines graph logical)
+                          :key #'org-glance-headline-metadata:id :test #'equal))
+            (org-glance-material:resolve-conflict
+             graph logical :version (substring id (1+ (length logical))))
+          (org-glance-material:preview graph logical
+                                       (substring id (1+ (length logical)))))))
     (let ((buffer (or (org-glance-material:buffer graph id)
                       (let ((state (org-glance-cache:material-state graph id)))
-                        (unless (equal "live" (plist-get state :state))
-                          (user-error "No current readable headline with id %s" id))
-                        (org-glance-material--create graph id state)))))
-      (when decrypt (org-glance-material--maybe-decrypt nil buffer))
+                        (cond
+                         ((and resolve (org-glance-material--conflicted-p state))
+                          (org-glance-material:resolve-conflict graph id))
+                         ((equal "live" (plist-get state :state))
+                          (org-glance-material--create graph id state))
+                         (t (user-error "No current readable headline with id %s" id)))))))
       buffer)))
 
 (defvar org-glance-material--previews (make-hash-table :test #'equal)
@@ -1310,6 +1341,9 @@ unseals a logical editor; ordinary opens preserve sealed content."
             (org-mode)
             (org-glance-material--harden-buffer)
             (setq default-directory (file-name-as-directory (org-glance-graph:directory graph)))
+            (setq-local header-line-format
+                        "Version preview: C-c C-c restores into an editor; save to publish")
+            (use-local-map (copy-keymap (current-local-map)))
             (local-set-key (kbd "C-c C-c")
                            (lambda () (interactive)
                              (switch-to-buffer (org-glance-material:restore graph id version))))
@@ -1323,8 +1357,15 @@ unseals a logical editor; ordinary opens preserve sealed content."
   "Seed GRAPH's logical editor for ID from VERSION with current parents.
 Require consent before discarding an existing dirty draft.  Saving publishes
 one child of every captured structural leaf."
-  (let* ((existing (org-glance-material:buffer graph id))
-         (state (org-glance-cache:material-state graph id version)))
+  (let ((state (org-glance-cache:material-state graph id version)))
+    (org-glance-material--restore-state
+     graph id state :require-candidate (plist-get state :candidate))))
+
+(cl-defun org-glance-material--restore-state
+    (graph id state &key (require-candidate t))
+  "Seed GRAPH's logical editor for ID from captured STATE, protecting drafts.
+REQUIRE-CANDIDATE guards eligibility unless explicitly restoring old content."
+  (let ((existing (org-glance-material:buffer graph id)))
     (when existing
       (with-current-buffer existing
         (when (or org-glance-material--busy org-glance-material--pending)
@@ -1335,8 +1376,56 @@ one child of every captured structural leaf."
     (let ((buffer (or existing (org-glance-material--create graph id state))))
       (with-current-buffer buffer
         (when existing (org-glance-material--load-source state))
+        (setq org-glance-material--base
+              (plist-put (copy-sequence org-glance-material--base)
+                         :require-candidate require-candidate))
         (set-buffer-modified-p t))
       buffer)))
+
+(cl-defun org-glance-material:resolve-conflict (graph id &key version)
+  "Ask how to resolve GRAPH's conflicted logical ID and return a buffer.
+VERSION preselects a branch.  Offer exact selection, editing, preview and
+cancel.  Selection publishes a child of every captured structural leaf;
+editing defers publication until save.  Preserve existing history and drafts."
+  (let* ((frontier (plist-get (org-glance-cache:material-state graph id) :frontier))
+         (candidates (or (org-glance-material--candidates
+                          (org-glance-cache:conflict-headlines graph id) nil)
+                         (user-error "No readable conflict branch for %s" id)))
+         (selected (if version (concat id "/" version)
+                     (org-glance-headline-metadata:id
+                      (cdr (assoc (completing-read "Conflicting versions: "
+                                                   candidates nil t)
+                                  candidates)))))
+         (version (substring selected (1+ (length id))))
+         (state (org-glance-cache:material-state graph id version)))
+    (unless (and (org-glance-material--conflicted-p state)
+                 (plist-get state :candidate)
+                 (equal frontier (plist-get state :frontier))
+                 (cl-find selected candidates
+                          :key (lambda (entry)
+                                 (org-glance-headline-metadata:id (cdr entry)))
+                          :test #'equal))
+      (user-error "Conflict changed; reopen the headline"))
+    (pcase (completing-read
+            "Resolve conflict: "
+            '("Use selected version" "Edit before saving" "Preview only" "Cancel")
+            nil t)
+      ("Use selected version"
+       (let* ((contents (org-glance-material--read-source state))
+              (metadata (org-glance-headline:metadata
+                         (org-glance-graph--parse-blob graph contents)))
+              (buffer (org-glance-material--restore-state graph id state)))
+         (with-current-buffer buffer
+           (setq org-glance-material--pending
+                 (org-glance-graph:prepare-edit
+                  graph :id id :contents contents :metadata metadata
+                  :expected-frontier frontier :revision org-glance-material--revision
+                  :source-version version :source-digest (plist-get state :digest)))
+           (org-glance-material:save))
+         buffer))
+      ("Edit before saving" (org-glance-material--restore-state graph id state))
+      ("Preview only" (org-glance-material:preview graph id version))
+      (_ (user-error "Conflict resolution canceled")))))
 
 ;;; TODO state change
 
@@ -1378,7 +1467,7 @@ material buffer is edited in place; the user saves it."
   (org-glance-material--require-logical id)
   (let* ((fresh (null (org-glance-material:buffer graph id)))
          (origin (current-buffer))
-         (buf (org-glance-material:open graph id)))  ; user-errors if not live
+         (buf (org-glance-material:open graph id)))
     (if (not fresh)
         (progn
           (switch-to-buffer buf)
@@ -1746,7 +1835,8 @@ The transient's `-d' switch decrypts it on open; otherwise it opens sealed."
          (id (org-glance-headline-metadata:id metadata))
          (decrypt (and (eq transient-current-command 'org-glance-transient)
                        (member "--decrypt" (transient-args 'org-glance-transient)))))
-    (switch-to-buffer (org-glance-material:open graph id :decrypt decrypt))))
+    (switch-to-buffer
+     (org-glance-material:open graph id :decrypt decrypt :resolve t))))
 
 ;;; Read commands
 

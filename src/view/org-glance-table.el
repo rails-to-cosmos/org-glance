@@ -244,7 +244,7 @@ The `/' filter and narrowing survive."
 ;;; Actions
 
 (cl-defun org-glance-table--act-materialize (graph id)
-  (when id (switch-to-buffer (org-glance-material:open graph id))))
+  (when id (switch-to-buffer (org-glance-material:open graph id :resolve t))))
 
 (cl-defun org-glance-table--act-open (graph id)
   (when id (org-glance-material:open-link (org-glance-view:live-headline graph id))))

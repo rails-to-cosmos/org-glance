@@ -125,7 +125,8 @@ A modified file-backed buffer is only flagged stale (invariant 11); reload
 errors are demoted (invariant 9)."
   (with-current-buffer (if (windowp window) (window-buffer window) (current-buffer))
     (when (and org-glance-view--stale-fn
-               (funcall org-glance-view--stale-fn))
+               (or org-glance-view--stale
+                   (funcall org-glance-view--stale-fn)))
       (if (or (bound-and-true-p org-glance-material--busy)
               (bound-and-true-p org-glance-material--pending)
               (and (buffer-modified-p)

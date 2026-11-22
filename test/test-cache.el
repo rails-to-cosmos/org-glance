@@ -436,8 +436,8 @@
                     "commit" "-qm" "fixture"))))
     (org-glance-cache:reconcile-inventory graph)
     (let ((stamps 0)
-          (original (symbol-function 'org-glance-cache--directory-stamp)))
-      (cl-letf (((symbol-function 'org-glance-cache--directory-stamp)
+          (original (symbol-function 'org-glance-cache--path-stamp)))
+      (cl-letf (((symbol-function 'org-glance-cache--path-stamp)
                  (lambda (&rest args)
                    (cl-incf stamps)
                    (apply original args))))
@@ -463,8 +463,8 @@
       (append-to-file (point-min) (point-max)
                       (org-glance-graph:content-path graph "git-dirty")))
     (let ((stamps 0)
-          (original (symbol-function 'org-glance-cache--directory-stamp)))
-      (cl-letf (((symbol-function 'org-glance-cache--directory-stamp)
+          (original (symbol-function 'org-glance-cache--path-stamp)))
+      (cl-letf (((symbol-function 'org-glance-cache--path-stamp)
                  (lambda (&rest args)
                    (cl-incf stamps)
                    (apply original args))))
@@ -1275,14 +1275,23 @@
                  (gethash graph org-glance-cache--refresh-requested-at)))))))
 
 (ert-deftest org-glance-test:cache-refresh-process-sentinel-retires-job ()
-  "A completed reconciliation process releases the graph's job slot."
+  "Release the job slot and announce changed publications once to consumers."
   (org-glance-test:with-graph graph
-    (let ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
-          (process 'fake-process))
+    (let* ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
+           (org-glance-cache--refresh-observations (make-hash-table :test #'eq))
+           (notifications 0)
+           (org-glance-graph-after-commit-functions
+            (list (lambda (committed changed)
+                    (should (eq graph committed))
+                    (should (eq :structural changed))
+                    (cl-incf notifications))))
+           (process 'fake-process))
       (puthash graph process org-glance-cache--refresh-processes)
       (cl-letf (((symbol-function 'process-status) (lambda (_process) 'exit))
                 ((symbol-function 'process-exit-status) (lambda (_process) 0)))
+        (org-glance-cache--refresh-finished graph process "finished\n")
         (org-glance-cache--refresh-finished graph process "finished\n"))
+      (should (= 1 notifications))
       (should-not (gethash graph org-glance-cache--refresh-processes)))))
 
 (ert-deftest org-glance-test:cache-refresh-failure-displays-diagnostics ()
@@ -2000,17 +2009,19 @@
       (cl-letf (((symbol-function 'sqlite-select)
                  (lambda (db sql &rest args)
                    (when (and (string-prefix-p "SELECT " sql)
-                              (string-search "FROM headline_projection" sql))
+                              (or (string-search "FROM headline_projection" sql)
+                                  (string-search "FROM headline_event" sql)))
                      (push (apply select db (concat "EXPLAIN QUERY PLAN " sql) args) plans))
                    (apply select db sql args))))
         (should (org-glance-headline-metadata? (org-glance-cache:headline graph "indexed")))
         (should (org-glance-headline-metadata? (org-glance-cache:headline graph address)))
         (should (equal "indexed" (org-glance-cache:logical-id graph address)))
+        (org-glance-cache:conflict-headlines graph "indexed")
         (org-glance-cache:material-path graph address))
       (should (>= (length plans) 3))
       (dolist (plan plans)
         (should (cl-some (lambda (row) (string-search "SEARCH" (nth 3 row))) plan))
-        (should-not (cl-some (lambda (row) (string-match-p "SCAN \\(headline_projection\\|projection\\)" (nth 3 row))) plan))))))
+        (should-not (cl-some (lambda (row) (string-match-p "SCAN \\(headline_projection\\|projection\\|headline_event\\)" (nth 3 row))) plan))))))
 
 (ert-deftest org-glance-test:logical-readers-agree-on-projection-roles ()
   "Use sole current/recovery logical rows and retain exact-version roles."
@@ -2252,3 +2263,369 @@ body
     (should (eq 'current (org-glance-cache-status (org-glance-graph:directory graph))))))
 
 (provide 'test-cache)
+
+(ert-deftest org-glance-test:conflict-branches-have-distinct-openable-addresses ()
+  "Address equal-title branches from old caches and resolve through a preview."
+  (org-glance-test:with-graph graph
+    (let ((id "stuff-26077-53949-372061-0-d41d8cd98f00b204e9800998ecf8427e"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* glance :stuff:"))
+      (let* ((dir (org-glance-graph:headline-data-path graph id))
+             (root (car (org-glance-version:current dir id)))
+             (left (org-glance-version:write-snapshot
+                    dir id (list (org-glance-version:id root)) "glance"
+                    (org-glance-test:org-with-id "* glance :stuff:" id "GitLab")))
+             (right (org-glance-version:write-snapshot
+                     dir id (list (org-glance-version:id root)) "glance"
+                     (org-glance-test:org-with-id "* glance :stuff:" id "GitHub")))
+             (addresses (sort (mapcar (lambda (version)
+                                       (concat id "/" (org-glance-version:id version)))
+                                     (list left right)) #'string<)))
+        (org-glance-cache:reconcile-inventory graph)
+        (let ((db (sqlite-open (org-glance-cache:path graph))))
+          (unwind-protect
+              (progn
+                (should (equal addresses
+                               (mapcar #'car (sqlite-select
+                                              db "SELECT json_extract(record_payload,'$.id') FROM headline_projection WHERE logical_id=? ORDER BY event_id"
+                                              (vector id)))))
+                (sqlite-execute db "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id',logical_id) WHERE logical_id=?"
+                                (vector id)))
+            (sqlite-close db)))
+        (dolist (filter '(nil (:tags ("stuff"))))
+          (should (equal addresses
+                         (sort (mapcar #'org-glance-headline-metadata:id
+                                       (org-glance-cache:headlines-for-filter graph filter))
+                               #'string<))))
+        (should-not (org-glance-cache:headline graph id))
+        (should (equal addresses
+                       (sort (mapcar #'org-glance-headline-metadata:id
+                                     (plist-get (org-glance-cache:authority graph) :headlines))
+                             #'string<)))
+        (let ((candidates (org-glance-material:candidates graph)))
+          (should (= 2 (length candidates)))
+          (should (= 2 (length (delete-dups (mapcar #'car candidates))))))
+        (dolist (address addresses)
+          (should (equal address (org-glance-headline-metadata:id
+                                  (org-glance-cache:headline graph address))))
+          (should (equal id (org-glance-cache:logical-id graph address)))
+          (let ((version (substring address (1+ (length id)))))
+            (should (equal (f-read-text (org-glance-version:data-file dir version) 'utf-8)
+                           (org-glance-graph:get-content graph address))))
+          (should (equal "glance" (org-glance-headline:title
+                                   (org-glance-graph:headline graph address))))
+          (org-glance-test:offering (offered "Preview only")
+            (org-glance-test:with-open preview
+                (org-glance-material:open graph address :resolve t)
+              (with-current-buffer preview
+                (should buffer-read-only)
+                (should (string-search "C-c C-c" header-line-format))))))
+        (org-glance-test:offering
+            (offered (if (stringp (car offered)) "Preview only" (caar (last offered))))
+          (org-glance-test:with-open preview
+              (org-glance-material:open graph id :resolve t)
+            (with-current-buffer preview (should buffer-read-only))))
+        (should (= 3 (length (org-glance-version:inventory dir))))
+        (org-glance-test:offering (offered "Use selected version")
+          (org-glance-test:with-material
+              (buffer graph (concat id "/" (org-glance-version:id right)) :resolve t)
+            (should (string-search "GitHub" (buffer-string)))
+            (should-not (buffer-modified-p))))
+        (should (equal (f-read-bytes (f-join (org-glance-version:directory right) "data.org"))
+                       (f-read-bytes (plist-get (org-glance-cache:material-state graph id) :path))))
+        (let ((current (car (org-glance-version:current dir id))))
+          (should (equal (sort (mapcar #'org-glance-version:id (list left right)) #'string<)
+                         (org-glance-version:parents current))))
+        (should (= 1 (length (org-glance-cache:headlines graph))))
+        (dolist (address addresses)
+          (should (equal id (org-glance-cache:logical-id graph address)))
+          (org-glance-test:with-open preview (org-glance-material:open graph address)
+            (with-current-buffer preview (should buffer-read-only))))
+        (org-glance-test:with-open buffer (org-glance-material:open graph id)
+          (with-current-buffer buffer (should-not buffer-read-only)))))))
+
+(ert-deftest org-glance-test:conflict-resolution-preserves-drafts-and-frontiers ()
+  "Cancel and edit preserve branches; a concurrent branch refuses resolution."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+    (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+           (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+           (left (org-glance-version:write-snapshot
+                  dir "a" (list root) "glance"
+                  (org-glance-test:org-with-id "* Left" "a")))
+           (right (org-glance-version:write-snapshot
+                   dir "a" (list root) "glance"
+                   (org-glance-test:org-with-id "* Right" "a")))
+           (address (concat "a/" (org-glance-version:id right))))
+      (org-glance-cache:reconcile-inventory graph)
+      (org-glance-test:offering (offered "Cancel")
+        (should-error (org-glance-material:open graph address :resolve t)
+                      :type 'user-error))
+      (should (= 3 (length (org-glance-version:inventory dir))))
+      (org-glance-test:offering (offered "Edit before saving")
+        (org-glance-test:with-material (buffer graph address :resolve t)
+          (should (buffer-modified-p))
+          (should (= 3 (length (org-glance-version:inventory dir))))
+          (goto-char (point-max))
+          (insert "\nDraft\n")
+          (let ((draft (buffer-string)))
+            (cl-letf (((symbol-function 'completing-read)
+                       (lambda (&rest _) "Use selected version"))
+                      ((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+              (should-error (org-glance-material:resolve-conflict
+                             graph "a" :version (org-glance-version:id left))
+                            :type 'user-error))
+            (should (equal draft (buffer-string))))
+          (org-glance-material:save)))
+      (should (= 1 (length (org-glance-version:current dir "a")))))
+    (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+           (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+           (left (org-glance-version:write-snapshot
+                  dir "a" (list root) "glance"
+                  (org-glance-test:org-with-id "* Again" "a"))))
+      (org-glance-version:write-snapshot
+       dir "a" (list root) "glance" (org-glance-test:org-with-id "* Other" "a"))
+      (org-glance-cache:reconcile-inventory graph)
+      (unwind-protect
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (&rest _)
+                       (org-glance-version:write-snapshot
+                        dir "a" (list root) "glance"
+                        (org-glance-test:org-with-id "* Arrived during prompt" "a"))
+                       "Use selected version")))
+            (should-error (org-glance-material:resolve-conflict
+                           graph "a" :version (org-glance-version:id left))
+                          :type 'user-error)
+            (should (= 3 (length (org-glance-version:current dir "a")))))
+        (when-let* ((buffer (org-glance-material:buffer graph "a")))
+          (org-glance--discard-buffer buffer))))))
+
+(ert-deftest org-glance-test:conflict-resolution-stays-out-of-programmatic-reads ()
+  "Programmatic material callers refuse a conflict instead of prompting."
+  (org-glance-test:with-todo-done
+    (org-glance-test:with-graph graph
+      (org-glance-graph:add graph
+        (org-glance-test:headline "a" "* Root")
+        (org-glance-test:headline "clean" "* TODO Clean"))
+      (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+             (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+             (left (org-glance-version:write-snapshot
+                    dir "a" (list root) "glance"
+                    (org-glance-test:org-with-id "* Left" "a")))
+             (prompts 0))
+        (org-glance-version:write-snapshot
+         dir "a" (list root) "glance" (org-glance-test:org-with-id "* Right" "a"))
+        (org-glance-cache:reconcile-inventory graph)
+        (should (org-glance-material--conflicted-p
+                 (org-glance-cache:material-state graph "a")))
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (prompt &rest _)
+                     (cl-incf prompts)
+                     (error "Prompted for %s" prompt))))
+          (should-error (org-glance-material:open graph "a") :type 'user-error)
+          (should-error (org-glance-material:retag graph "a" "late") :type 'user-error)
+          (should-error (org-glance-material:change-todo-live graph "a" nil #'ignore)
+                        :type 'user-error)
+          (org-glance-test:with-open preview
+              (org-glance-material:open graph (concat "a/" (org-glance-version:id left)))
+            (with-current-buffer preview (should buffer-read-only)))
+          (let ((result 'unset))
+            (org-glance-material:set-todo-bulk
+             graph '("clean" "a") "DONE" (lambda (c s) (setq result (list c s))))
+            (should (equal '("clean") (car result)))
+            (should (equal '(("a" . "not live")) (cadr result))))
+          (should (= 0 prompts)))
+        (should (= 3 (length (org-glance-version:inventory dir))))
+        (should (equal "DONE" (org-glance-test:field graph "clean" state)))))))
+
+(ert-deftest org-glance-test:conflict-resolution-retries-the-published-event ()
+  "Retain the exact resolution receipt after a publication completion failure."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+    (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+           (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+           (selected (org-glance-version:write-snapshot
+                      dir "a" (list root) "glance"
+                      (org-glance-test:org-with-id "* Selected" "a"))))
+      (org-glance-version:write-snapshot
+       dir "a" (list root) "glance" (org-glance-test:org-with-id "* Other" "a"))
+      (org-glance-cache:reconcile-inventory graph)
+      (unwind-protect
+          (progn
+            (let ((org-glance-graph--publication-hook
+                   (lambda (phase)
+                     (when (eq phase 'after-sqlite-commit) (error "Injected failure")))))
+              (org-glance-test:offering (offered "Use selected version")
+                (should-error (org-glance-material:resolve-conflict
+                               graph "a" :version (org-glance-version:id selected)))))
+            (with-current-buffer (org-glance-material:buffer graph "a")
+              (let ((receipt org-glance-material--pending))
+                (should receipt)
+                (should (= 4 (length (org-glance-version:inventory dir))))
+                (should (eq receipt (org-glance-material:save)))
+                (should-not (buffer-modified-p))
+                (should (= 4 (length (org-glance-version:inventory dir)))))))
+        (when-let* ((buffer (org-glance-material:buffer graph "a")))
+          (org-glance--discard-buffer buffer))))))
+
+(ert-deftest org-glance-test:external-conflict-resolution-refreshes-visible-projections ()
+  "Publish a Glance resolution without WAL hints and refresh registered views."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "a" "* Root :stuff:")
+      (org-glance-test:headline "draft" "* Draft"))
+    (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+           (root (org-glance-version:id (car (org-glance-version:current dir "a")))))
+      (dolist (title '("Left" "Right"))
+        (org-glance-version:write-snapshot
+         dir "a" (list root) "glance"
+         (org-glance-test:org-with-id (concat "* " title " :stuff:") "a")))
+      (org-glance-cache:reconcile-inventory graph)
+      (org-glance-test:with-material (draft graph "draft")
+        (goto-char (point-max)) (insert "\nUnsaved\n")
+        (let ((text (buffer-string)))
+          (org-glance-test:with-overview (overview graph '(:tags ("stuff")))
+            (with-current-buffer overview
+              (should (= 2 (length (org-glance-test--overview-ids (buffer-string))))))
+            (org-glance-test:with-table (graph '(:tags ("stuff")))
+              (let ((table (current-buffer)))
+                (should (= 2 (length table-view--rows)))
+                (let ((wal (f-read-bytes (org-glance-graph:headline-meta-path graph))))
+                  (org-glance-version:write-snapshot
+                   dir "a" (mapcar #'org-glance-version:id
+                                    (org-glance-version:leaves
+                                     (org-glance-version:history dir "a")))
+                   "glance" (org-glance-test:org-with-id "* Resolved :stuff:" "a"))
+                  (let ((org-glance-cache--refresh-synchronously nil))
+                    (org-glance-cache:refresh-async graph t)
+                    (org-glance-cache--wait-for-refresh graph))
+                  (should (equal wal (f-read-bytes (org-glance-graph:headline-meta-path graph)))))
+                (with-current-buffer table
+                  (should org-glance-view--stale)
+                  (org-glance-view--refresh-when-stale)
+                  (should-not org-glance-view--stale)
+                  (should (= 1 (length table-view--rows))))
+                (with-current-buffer overview
+                  (should org-glance-view--stale)
+                  (org-glance-view--refresh-when-stale)
+                  (should-not org-glance-view--stale)
+                  (should (equal '("a")
+                                 (org-glance-test--overview-ids (buffer-string)))))
+                (with-current-buffer draft
+                  (org-glance-view--refresh-when-stale)
+                  (should (buffer-modified-p))
+                  (should (equal text (buffer-string))))))))))))
+
+(ert-deftest org-glance-test:rejected-versions-remain-previewable-during-conflict ()
+  "Keep rejected exact versions accessible while other branches conflict."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+    (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+           (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+           (created "2026-11-20T00:00:00Z"))
+      (dolist (event '("rejected" "left" "right"))
+        (let ((contents (org-glance-test:org-with-id (concat "* " event) "a")))
+          (org-glance-test--write-family-event
+           dir event
+           (list :version 2 :event "snapshot-published" :headline "a" :id event
+                 :parents (vector root) :contentSha256 (secure-hash 'sha256 contents)
+                 :created created :producer "glance")
+           contents)))
+      (org-glance-test--write-family-event
+       dir "reject" (list :version 2 :event "leaves-rejected" :headline "a" :id "reject"
+                          :targets ["rejected"] :observedLeaves ["left" "rejected" "right"]
+                          :contentSha256 nil :created created :producer "glance"))
+      (org-glance-cache:reconcile-inventory graph)
+      (should (org-glance-material--conflicted-p (org-glance-cache:material-state graph "a")))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (&rest _) (ert-fail "Rejected version entered conflict resolution"))))
+        (org-glance-test:with-open preview (org-glance-material:open graph "a/rejected")
+          (with-current-buffer preview
+            (should buffer-read-only)
+            (should (string-search "rejected" (buffer-string)))))))))
+
+(ert-deftest org-glance-test:conflict-resolution-revalidates-canonical-eligibility ()
+  "Refuse a rejected choice on publish and retry while allowing its survivor."
+  (dolist (action '("Use selected version" "Edit before saving"))
+    (dolist (selected '("left" "right"))
+      (org-glance-test:with-graph graph
+        (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+        (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+               (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+               (created "2026-11-20T00:00:00Z"))
+          (dolist (event '("left" "right"))
+            (let ((contents (org-glance-test:org-with-id (concat "* " event) "a")))
+              (org-glance-test--write-family-event
+               dir event
+               (list :version 2 :event "snapshot-published" :headline "a" :id event
+                     :parents (vector root) :contentSha256 (secure-hash 'sha256 contents)
+                     :created created :producer "glance") contents)))
+          (org-glance-cache:reconcile-inventory graph)
+          (unwind-protect
+              (let ((resolve
+                     (lambda ()
+                       (cl-letf (((symbol-function 'completing-read)
+                                  (lambda (&rest _)
+                                    (org-glance-test--write-family-event
+                                     dir "reject"
+                                     (list :version 2 :event "leaves-rejected" :headline "a"
+                                           :id "reject" :targets ["left"]
+                                           :observedLeaves ["left" "right"] :contentSha256 nil
+                                           :created created :producer "glance"))
+                                    action)))
+                         (org-glance-material:resolve-conflict graph "a" :version selected)))))
+                (if (equal selected "left")
+                    (progn
+                      (if (equal action "Use selected version")
+                          (should-error (funcall resolve) :type 'user-error)
+                        (funcall resolve))
+                      (with-current-buffer (org-glance-material:buffer graph "a")
+                        (should (buffer-modified-p))
+                        (should-not org-glance-material--pending)
+                        (should-error (org-glance-material:save) :type 'user-error)
+                        (should-not org-glance-material--pending))
+                      (should (= 4 (length (org-glance-version:inventory dir))))
+                      (should (equal '("right")
+                                     (mapcar #'org-glance-version:id
+                                             (org-glance-version:current dir "a")))))
+                  (let ((buffer (funcall resolve)))
+                    (when (equal action "Edit before saving")
+                      (with-current-buffer buffer (org-glance-material:save)))
+                    (should (= 5 (length (org-glance-version:inventory dir))))
+                    (should (equal '("left" "right")
+                                   (org-glance-version:parents
+                                    (car (org-glance-version:current dir "a"))))))))
+            (when-let* ((buffer (org-glance-material:buffer graph "a")))
+              (org-glance--discard-buffer buffer))))))))
+
+(ert-deftest org-glance-test:conflict-choice-rechecks-eligibility-before-editing ()
+  "Refuse an old choice if cache reconciliation rejected it during selection."
+  (org-glance-test:with-graph graph
+			      (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+			      (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+				     (root (org-glance-version:id (car (org-glance-version:current dir "a"))))
+				     (left (org-glance-version:write-snapshot
+					    dir "a" (list root) "glance" (org-glance-test:org-with-id "* Left" "a"))))
+				(dolist (title '("Right" "Third"))
+				  (org-glance-version:write-snapshot
+				   dir "a" (list root) "glance" (org-glance-test:org-with-id (concat "* " title) "a")))
+				(org-glance-cache:reconcile-inventory graph)
+				(let ((frontier (vconcat (mapcar #'org-glance-version:id
+								 (org-glance-version:current dir "a")))))
+				  (cl-letf (((symbol-function 'completing-read)
+					     (lambda (_prompt candidates &rest _)
+					       (if (stringp (car candidates)) "Edit before saving"
+						 (org-glance-test--write-family-event
+						  dir "reject"
+						  (list :version 2 :event "leaves-rejected" :headline "a" :id "reject"
+							:targets (vector (org-glance-version:id left))
+							:observedLeaves frontier :contentSha256 nil
+							:created "2026-11-20T00:00:00Z" :producer "glance"))
+						 (org-glance-cache:reconcile-inventory graph)
+						 (car (cl-find-if
+						       (lambda (entry)
+							 (equal (concat "a/" (org-glance-version:id left))
+								(org-glance-headline-metadata:id (cdr entry))))
+						       candidates))))))
+				    (should-error (org-glance-material:resolve-conflict graph "a") :type 'user-error)))
+				(should-not (org-glance-material:buffer graph "a"))
+				(should (= 5 (length (org-glance-version:inventory dir)))))))
