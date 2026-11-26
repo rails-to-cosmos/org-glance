@@ -1358,9 +1358,9 @@ Paths are sorted, distinct, relative to GRAPH, and exclude local cache state."
              (let ((schema (expand-file-name "SCHEMA" (org-glance-graph:meta-path graph))))
                (when (file-regular-p schema) (list schema)))
              (org-glance-graph--live-segments graph)
-             (let ((configuration (org-glance-config-file:path
-                                   (org-glance-graph:directory graph))))
-               (when (file-regular-p configuration) (list configuration)))
+             (when-let* ((configuration (org-glance-config-file:portable-path
+                                         (org-glance-graph:directory graph))))
+               (list configuration))
              (mapcar #'car (sqlite-select db "SELECT path FROM source"))
              (mapcar #'car
                      (sqlite-select
