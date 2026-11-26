@@ -53,8 +53,11 @@ OURS and THEIRS are newline-terminated line strings; the sole marker speller."
 (cl-defmacro org-glance-test:session (&rest body)
   (declare (indent 0))
   `(with-temp-directory org-glance-directory
-     (org-glance-init org-glance-directory)
-     ,@body))
+     (let ((process-environment (copy-sequence process-environment)))
+       (setenv "GLANCE_CONFIG_FILE"
+               (expand-file-name ".org-glance/config.json" org-glance-directory))
+       (org-glance-init org-glance-directory)
+       ,@body)))
 
 (cl-defmacro org-glance-test:with-graph (graph &rest body)
   "Create a graph in a fresh temp directory, bind it to GRAPH, run BODY."

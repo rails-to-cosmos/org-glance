@@ -398,7 +398,10 @@ Design wiki, including the local-development setup: [[file:index.org][index.org]
 
 * Shared JSON table layouts
 
-When =.org-glance/config.json= is present, tables read and write
+=org-glance-init= ensures =~/.config/glance/config.json=, honoring
+=XDG_CONFIG_HOME= and the shared =GLANCE_CONFIG_FILE= override. Missing files
+start with production defaults; existing repository files are left untouched.
+Tables read and write
 =clients.orgGlance.tableColumns=, =tableViews= and =tableRefs=. The existing
 column commands and =C-c C-c= use these collections automatically.
 =tableColumns= maps tag scopes to custom ={property, header}= columns and a
@@ -417,15 +420,15 @@ reordering. Duplicate identities are refused, and unchanged records retain
 exact bytes. Reference layouts still save only through explicit =C-c C-c= with
 a chosen scope.
 
-Trees without the shared JSON file retain legacy ELD layout storage during the
-coordinated migration. JSON activation prevents an already-open legacy table
+Embedded callers that have not selected a user file retain explicit-tree
+JSON or legacy ELD layout storage. JSON activation prevents an already-open legacy table
 from writing a stale ELD layout. This implementation prepares persistence; it
 does not import or remove existing ELD files.
 
 
 * Shared JSON Settings tables
 
-For a tree with =.org-glance/config.json=, =M-x org-glance-settings= opens system
+=M-x org-glance-settings= opens the shared user configuration’s system
 Settings. The existing tag configuration command (=C= in the transient) opens
 the selected tag's Settings. Title and Storage edit through ordinary minibuffer
 input; Storage requires a listed choice. TODO cycles and Capture template open

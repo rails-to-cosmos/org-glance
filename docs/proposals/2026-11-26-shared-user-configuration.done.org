@@ -1,0 +1,17 @@
+#+TITLE: Shared user configuration
+#+DATE: 2026-11-26
+#+TODO: TODO | DONE
+* DONE Share the user configuration with Glance
+=org-glance-init= ensures =$XDG_CONFIG_HOME/glance/config.json=, defaulting to
+=~/.config/glance/config.json=. =GLANCE_CONFIG_FILE= selects an explicit file in
+both clients. Missing configuration starts with ={"format":1}=, selecting the
+existing production defaults. Valid existing bytes remain unchanged.
+
+The existing mkdir lock, exact-byte revision check and atomic rename protocol
+preserve peer fields. Repository-local settings stay outside this authority;
+there is no automatic import. Low-level explicit-root callers retain their
+previous file selection until application initialization selects the user file.
+
+Verification: all 27 configuration ERT tests pass, including warm-read work.
+The sibling Glance test =test/user-configuration.mjs= launches both clients,
+checks live observation of an Emacs edit, then reads a Glance HTTP save in Emacs.

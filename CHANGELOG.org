@@ -5,6 +5,10 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+** Changed
+
+- =org-glance-init= shares =~/.config/glance/config.json= with Glance, honors =XDG_CONFIG_HOME= and =GLANCE_CONFIG_FILE=, and creates missing configuration with defaults.
+
 * 1.64.0.0.20261122.0
 
 ** Added

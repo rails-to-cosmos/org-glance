@@ -11,6 +11,20 @@
   `(let ((root (make-temp-file "org-glance-config-test-" t)))
      (unwind-protect (progn ,@body) (delete-directory root t))))
 
+(ert-deftest org-glance-config-file-test-user-defaults ()
+  (org-glance-config-test--with-root
+    (let ((process-environment (copy-sequence process-environment)))
+      (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
+      (setenv "GLANCE_CONFIG_FILE" nil)
+      (let ((path (org-glance-config-file:initialize)))
+        (should (equal path (expand-file-name "config/glance/config.json" root)))
+        (should (= 1 (gethash "format" (org-glance-config-file:object
+                                      (org-glance-config-file:read root)))))
+        (let ((bytes "{ \"format\": 1, \"preserved\": true }\n"))
+          (with-temp-file path (insert bytes))
+          (org-glance-config-file:initialize)
+          (should (equal bytes (org-glance-config-file--bytes path))))))))
+
 (defun org-glance-config-test--put (key value)
   "Return a candidate transform that sets KEY to VALUE."
   (lambda (object) (puthash key value object) object))
