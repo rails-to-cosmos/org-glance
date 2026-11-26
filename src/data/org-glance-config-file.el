@@ -194,6 +194,17 @@
      (when (file-exists-p path) (signal (car err) (cdr err)))
      nil)))
 
+(defun org-glance-config-file:portable-path (root)
+  "Return the candidate configuration source path under canonical ROOT.
+The inventory reader must verify containment before admitting the candidate."
+  (let* ((directory (file-name-as-directory root))
+         (path (expand-file-name (org-glance-config-file:path directory))))
+    (when (and (or (string-prefix-p directory path)
+                   (and (string-prefix-p directory path t)
+                        (file-name-case-insensitive-p directory)))
+               (or (file-regular-p path) (file-symlink-p path)))
+      path)))
+
 (defun org-glance-config-file--read (path &optional observed)
   "Read PATH as one config snapshot; absence supplies the format envelope."
   (let ((bytes (org-glance-config-file--bytes path)))

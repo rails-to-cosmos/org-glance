@@ -7,6 +7,7 @@
 (require 'sqlite)
 
 (require 'org-glance-cache)
+(require 'org-glance-config)
 (require 'org-glance-graph)
 (require 'org-glance-utils)
 
@@ -115,14 +116,14 @@ LOCALIZE translates a portable path back into GRAPH."
   "Return GRAPH's independently observed portable authority path set."
   (let* ((root (file-name-as-directory (org-glance-graph:directory graph)))
          (data (org-glance-graph:data-path graph))
-         (configuration (org-glance-config-file:path root))
+         (configuration (org-glance-config-file:portable-path root))
          (paths
           (append
            (list (org-glance-graph--manifest-path graph))
            (let ((schema (expand-file-name "SCHEMA" (org-glance-graph:meta-path graph))))
              (when (file-regular-p schema) (list schema)))
            (org-glance-graph--live-segments graph)
-           (when (file-regular-p configuration) (list configuration))
+           (when configuration (list configuration))
            (when (file-directory-p data)
              (directory-files-recursively
               data "\\(?:meta\\.json\\|data\\.org\\)\\'" nil)))))
@@ -138,32 +139,31 @@ LOCALIZE translates a portable path back into GRAPH."
        paths))
      #'string<)))
 
-(cl-defun org-glance-checkpoint--configuration-files (graph)
-  "Return GRAPH's explicit JSON configuration as a portable label and path."
-  (let ((path (org-glance-config-file:path (org-glance-graph:directory graph))))
-    (when (file-regular-p path) (list (cons "config.json" path)))))
-
-(cl-defun org-glance-checkpoint--projection (graph)
-  "Return GRAPH's semantic projection contract."
-  (let* ((files
-          (mapcar
-           (lambda (entry)
-             `((path . ,(car entry))
-               (sha256 . ,(org-glance-cache--file-digest (cdr entry)))))
-           (org-glance-checkpoint--configuration-files graph)))
+(cl-defun org-glance-checkpoint--configuration-digest
+    (graph &optional (observed (org-glance-config:snapshot graph) verify))
+  "Hash GRAPH's configuration, checking the OBSERVED revision if given."
+  (let* ((revision
+          (org-glance-config-file:revision
+           (org-glance-config-file:read (org-glance-graph:directory graph) observed)))
+         (files (if revision (vector `((path . "config.json") (sha256 . ,revision))) []))
          (configuration
-          `((files . ,(vconcat files))
+          `((files . ,files)
             (todoKeywords . ,(prin1-to-string org-todo-keywords))
             (propertyInheritance . ,(prin1-to-string org-use-property-inheritance))
             (tagInheritanceExclusions
              . ,(prin1-to-string org-tags-exclude-from-inheritance)))))
-    `((storeSchema . ,(org-glance-storage:check (org-glance-graph:meta-path graph)))
-      (cacheSchema . ,org-glance-cache:version)
-      (parser . ,(format "emacs-%s-org-%s" emacs-major-version (org-version)))
-      (producer . ,org-glance-checkpoint:producer)
-      (configurationSha256
-       . ,(secure-hash 'sha256
-                       (org-glance-checkpoint--encode configuration))))))
+    (when (and verify
+               (not (equal revision (and observed (org-glance-config-file:revision observed)))))
+      (error "org-glance: refresh configuration before sealing a checkpoint"))
+    (secure-hash 'sha256 (org-glance-checkpoint--encode configuration))))
+
+(cl-defun org-glance-checkpoint--projection (graph configuration-digest)
+  "Return GRAPH's projection contract with CONFIGURATION-DIGEST."
+  `((storeSchema . ,(org-glance-storage:check (org-glance-graph:meta-path graph)))
+    (cacheSchema . ,org-glance-cache:version)
+    (parser . ,(format "emacs-%s-org-%s" emacs-major-version (org-version)))
+    (producer . ,org-glance-checkpoint:producer)
+    (configurationSha256 . ,configuration-digest)))
 
 (cl-defun org-glance-checkpoint--inventory (graph paths)
   "Return GRAPH source inventory entries for portable PATHS."
@@ -253,7 +253,8 @@ LOCALIZE translates a portable path back into GRAPH."
                                                 (writer (system-name)))
   "Seal GRAPH's verified projection as an immutable checkpoint by WRITER."
   (interactive)
-  (let* ((verified (org-glance-cache:checkpoint-source-paths graph))
+  (let* ((configuration (org-glance-config:snapshot graph))
+         (verified (org-glance-cache:checkpoint-source-paths graph))
          (observed (org-glance-checkpoint--authority-paths graph)))
     (unless (equal verified observed)
       (error "org-glance: verified and observed checkpoint inventories differ"))
@@ -271,7 +272,9 @@ LOCALIZE translates a portable path back into GRAPH."
               (writer . ,writer)
               (source . ((sha256 . ,source-sha)
                          (files . ,(vconcat source))))
-              (projection . ,(org-glance-checkpoint--projection graph))
+              (projection . ,(org-glance-checkpoint--projection
+                              graph (org-glance-checkpoint--configuration-digest
+                                     graph configuration)))
               (artifact . ((codec . "gzip")
                            (sha256 . ,artifact-sha)
                            (bytes . ,(length object-bytes))
@@ -294,6 +297,13 @@ LOCALIZE translates a portable path back into GRAPH."
   "Decode checkpoint JSON BYTES into a plist."
   (json-parse-string (decode-coding-string bytes 'utf-8)
                      :object-type 'plist :array-type 'list :null-object nil))
+
+(cl-defun org-glance-checkpoint--decoded-projection (graph)
+  "Return GRAPH's projection contract in descriptor form."
+  (org-glance-checkpoint--decode
+   (org-glance-checkpoint--encode
+    (org-glance-checkpoint--projection
+     graph (org-glance-checkpoint--configuration-digest graph)))))
 
 (cl-defun org-glance-checkpoint--descriptors (graph)
   "Return admitted descriptor plists for GRAPH."
@@ -366,14 +376,13 @@ LOCALIZE translates a portable path back into GRAPH."
 
 (cl-defun org-glance-checkpoint--select (graph)
   "Select GRAPH's best compatible checkpoint as (KIND . DESCRIPTOR)."
-  (let* ((compatible
+  (let* ((descriptors (org-glance-checkpoint--descriptors graph))
+         (projection (when descriptors (org-glance-checkpoint--decoded-projection graph)))
+         (compatible
           (cl-remove-if-not
            (lambda (descriptor)
-             (equal (plist-get descriptor :projection)
-                    (org-glance-checkpoint--decode
-                     (org-glance-checkpoint--encode
-                      (org-glance-checkpoint--projection graph)))))
-           (org-glance-checkpoint--descriptors graph)))
+             (equal (plist-get descriptor :projection) projection))
+           descriptors))
          (exact (cl-remove-if-not
                  (lambda (descriptor)
                    (org-glance-checkpoint--current-source-p graph descriptor))
@@ -496,11 +505,14 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
                    (let ((hook org-glance-checkpoint--publication-hook))
                      (lambda ()
                        (when hook (funcall hook))
-                       (unless (if (eq kind 'exact)
-                                   (org-glance-checkpoint--current-source-p
-                                    graph descriptor)
-                                 (org-glance-checkpoint--tail-source-p
-                                  graph descriptor))
+                       (unless (and (equal (plist-get (plist-get descriptor :projection)
+                                                      :configurationSha256)
+                                           (org-glance-checkpoint--configuration-digest graph))
+                                    (if (eq kind 'exact)
+                                        (org-glance-checkpoint--current-source-p
+                                         graph descriptor)
+                                      (org-glance-checkpoint--tail-source-p
+                                       graph descriptor)))
                          (error "org-glance: checkpoint sources changed before publication"))))))
               (org-glance-checkpoint--hydrate-staged
                graph (org-glance-checkpoint--decode bytes)

@@ -221,4 +221,86 @@
      "{\"format\":1,\"todoCycles\":[{\"active\":[\"NEXT\"],\"inactive\":[\"DONE\"]}]}")
     (should-error (org-glance-checkpoint:hydrate graph) :type 'error)))
 
+(ert-deftest org-glance-test:checkpoint-shared-user-configuration ()
+  "Seal with user configuration and admit identical bytes at a new location."
+  (with-temp-directory xdg
+    (with-temp-directory org-glance-directory
+      (let ((process-environment (copy-sequence process-environment))
+            (org-glance-graph nil))
+        (setenv "GLANCE_CONFIG_FILE" nil)
+        (setenv "XDG_CONFIG_HOME" xdg)
+        (org-glance-init)
+        (let* ((graph org-glance-graph)
+               (config (expand-file-name "glance/config.json" xdg))
+               (other (expand-file-name "other.json" xdg)))
+          (org-glance-graph:add graph
+            (org-glance-test:headline "user-config" "* Shared configuration"))
+          (org-glance-cache:refresh graph)
+          (let* ((seal (org-glance-checkpoint:seal graph "test-writer"))
+                 (body (org-glance-checkpoint--decode
+                        (org-glance-checkpoint--read-bytes
+                         (plist-get seal :descriptor))))
+                 (files (plist-get (plist-get body :source) :files)))
+            (should files)
+            (dolist (entry files)
+              (let ((path (plist-get entry :path)))
+                (should-not (file-name-absolute-p path))
+                (should (file-in-directory-p
+                         (expand-file-name path org-glance-directory)
+                         org-glance-directory)))))
+          (copy-file config other)
+          (setenv "GLANCE_CONFIG_FILE" other)
+          (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+          (org-glance-test:write other "{\"format\":1,\"todoCycles\":[]}\n")
+          (should-error (org-glance-checkpoint:hydrate graph))
+          (delete-file other)
+          (make-symbolic-link config other)
+          (should-error (org-glance-checkpoint:seal graph "test-writer"))
+          (should-error (org-glance-checkpoint:hydrate graph)))))))
+
+(ert-deftest org-glance-test:checkpoint-config-change-before-publication ()
+  "Refuse a staged checkpoint after a concurrent shared configuration change."
+  (with-temp-directory config-dir
+    (let* ((process-environment (copy-sequence process-environment))
+           (config (expand-file-name "config.json" config-dir)))
+      (setenv "GLANCE_CONFIG_FILE" config)
+      (org-glance-test:write config "{\"format\":1}\n")
+      (org-glance-test:with-graph graph
+        (org-glance-graph:add graph
+          (org-glance-test:headline "concurrent" "* Concurrent"))
+        (org-glance-cache:refresh graph)
+        (let* ((sealed (org-glance-checkpoint:seal graph "test-writer"))
+               (object (plist-get sealed :object))
+               (read-bytes (symbol-function 'org-glance-checkpoint--read-bytes))
+               (changed nil))
+          (cl-letf (((symbol-function 'org-glance-checkpoint--read-bytes)
+                     (lambda (path)
+                       (when (equal path object)
+                         (org-glance-test:write config "{\"format\":1,\"todoCycles\":[]}\n")
+                         (org-glance-config:refresh graph)
+                         (setq changed t))
+                       (funcall read-bytes path))))
+            (should-error (org-glance-checkpoint:hydrate graph))
+            (should changed)))))))
+
+(ert-deftest org-glance-test:checkpoint-seal-requires-current-configuration ()
+  "Refuse to label a cached projection with a newer configuration revision."
+  (with-temp-directory config-dir
+    (let* ((process-environment (copy-sequence process-environment))
+           (config (expand-file-name "config.json" config-dir)))
+      (setenv "GLANCE_CONFIG_FILE" config)
+      (org-glance-test:write config "{\"format\":1}\n")
+      (org-glance-test:with-graph graph
+        (org-glance-graph:add graph
+          (org-glance-test:headline "stale" "* NEXT Seal"))
+        (org-glance-cache:refresh graph)
+        (org-glance-test:write
+         config "{\"format\":1,\"todoCycles\":[{\"active\":[\"NEXT\"],\"inactive\":[\"DONE\"]}]}\n")
+        (should-error (org-glance-checkpoint:seal graph "test-writer"))
+        (should-not (org-glance-checkpoint--descriptors graph))
+        (org-glance-config:refresh graph)
+        (org-glance-cache:refresh graph)
+        (org-glance-checkpoint:seal graph "test-writer")
+        (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))))))
+
 ;;; test-checkpoint.el ends here

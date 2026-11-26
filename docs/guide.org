@@ -364,8 +364,11 @@ reads and migration. The migration ledger stays local to its cache.
 Layout 1 describes the existing Glance-compatible MANIFEST, event and WAL
 formats. Older Glance writers can continue producing those same formats;
 future canonical format migrations must quiesce active writers and require
-version guards in every writer before any format version increases. Canonical checkpoint inventories include
-=SCHEMA= and bind the store and cache versions separately.
+version guards in every writer before any format version increases. Portable
+checkpoint inventories include =SCHEMA= and graph-local configuration. A
+shared user configuration outside the graph is bound by its content hash, so
+it can live at a different path on the machine that loads the checkpoint.
+Checkpoints bind the store and cache versions separately.
 
 ** Repair commands
 
