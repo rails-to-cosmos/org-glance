@@ -147,6 +147,8 @@ Use `condition-case': `with-demoted-errors' re-raises under `debug-on-error'."
   "Initialize org-glance in DIRECTORY after loading `org-glance-plugins'.
 Open its graph store and warn when legacy metadata awaits `org-glance-migrate'."
   (load-library "org-element.el")  ;; temp fix https://github.com/doomemacs/doomemacs/issues/7347
+  (require 'org-glance-config-file)
+  (org-glance-config-file:initialize)
   (org-glance--load-plugins)
   (unless (f-exists? directory)
     (mkdir directory t))
