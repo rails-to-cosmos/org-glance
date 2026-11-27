@@ -765,7 +765,7 @@ today, up from 50.
     across both producers.  Migration roots use deterministic UUIDv5 ids.  Pinned by the
     =org-glance-test:version-= cases.  Legacy =data.org= reads as an implicit root and
     migrates before its next write.  Material saves, graph writes, and deletes publish
-    immutable children; ambiguous current leaves refuse mutation. Enforced by
+    immutable children; ambiguous current leaves refuse mutation. Sealed Message Snapshot descendants inherit =messageSealSha256= and preserve protected bytes. Enforced by
     [[https://github.com/rails-to-cosmos/org-glance/commit/a635398][a635398]]
     =src/data/org-glance-version.el:119= and pinned by
     =test/test-version.el:41=.
