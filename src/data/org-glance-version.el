@@ -5,13 +5,14 @@
 (require 'cl-lib)
 (require 'f)
 (require 'json)
+(require 'org-glance-headline)
 (require 'subr-x)
 (require 'org-glance-storage)
 
 (cl-defstruct (org-glance-version (:predicate org-glance-version?)
                                   (:conc-name org-glance-version:))
   schema headline id kind parents targets observed-leaves content-sha256
-  created producer directory valid)
+  created producer directory valid message-seal-sha256)
 
 (cl-defstruct (org-glance-version-observation
                (:conc-name org-glance-version-observation:))
@@ -172,7 +173,8 @@ With EXHAUSTIVE, compare every recorded source stamp."
 (cl-defun org-glance-version--plist (version)
   "Return VERSION's portable metadata plist."
   (if (= 2 (org-glance-version:schema version))
-      (list :version 2
+      (append
+       (list :version 2
             :event (pcase (org-glance-version:kind version)
                      ('snapshot "snapshot-published")
                      ('tombstone "tombstone-published"))
@@ -182,6 +184,8 @@ With EXHAUSTIVE, compare every recorded source stamp."
             :contentSha256 (org-glance-version:content-sha256 version)
             :created (org-glance-version:created version)
             :producer (org-glance-version:producer version))
+       (when-let* ((seal (org-glance-version:message-seal-sha256 version)))
+         (list :messageSealSha256 seal)))
     (list :version 1
           :headline (org-glance-version:headline version)
           :id (org-glance-version:id version)
@@ -240,7 +244,10 @@ With EXHAUSTIVE, compare every recorded source stamp."
                        :schema schema :headline headline :id id :kind kind
                        :parents parents :targets targets :observed-leaves observed
                        :content-sha256 digest :created (plist-get raw :created)
-                       :producer (plist-get raw :producer) :directory dir)))
+                       :producer (plist-get raw :producer) :directory dir
+                       :message-seal-sha256
+                       (when (plist-member raw :messageSealSha256)
+                         (or (plist-get raw :messageSealSha256) :invalid)))))
         (when (and (memq schema '(1 2)) kind (stringp id)
                    (equal headline (plist-get raw :headline))
                    (equal (f-filename dir) id)
@@ -281,12 +288,12 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
     version))
 
 (cl-defun org-glance-version--write
-    (headline-dir headline parents producer kind contents _depth)
+    (headline-dir headline parents producer kind contents observation digest)
   "Create one immutable KIND version, optionally holding CONTENTS."
   (org-glance-version--publish
    (org-glance-version:prepare headline-dir headline :parents parents
                               :producer producer :kind kind :contents contents)
-   contents))
+   contents observation digest))
 
 (defvar org-glance-version--publication-hook nil
   "Function called with each immutable event publication phase.")
@@ -295,10 +302,60 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
   (when org-glance-version--publication-hook
     (funcall org-glance-version--publication-hook phase)))
 
-(cl-defun org-glance-version--publish (version contents)
+(defun org-glance-version--message-family-seal (observation)
+  "Return OBSERVATION's trusted Message seal, or refuse damaged seals."
+  (let (expected)
+    (dolist (entry (org-glance-version-observation:history observation))
+      (when-let* ((seal (org-glance-version:message-seal-sha256 entry)))
+        (unless (and (= (org-glance-version:schema entry) 2)
+                     (eq (org-glance-version:kind entry) 'snapshot)
+                     (stringp seal)
+                     (let ((case-fold-search nil))
+                       (string-match-p (rx string-start (= 64 (in "0-9a-f")) string-end)
+                                       seal))
+                     (or (null expected) (equal expected seal)))
+          (user-error "Message History contains an invalid or conflicting seal"))
+        (setq expected seal)))
+    expected))
+
+(defun org-glance-version--message-digest (contents)
+  "Hash the protected heading and exact drawer and body in CONTENTS."
+  (org-glance-headline:with-contents contents
+    (unless (and (looking-at-p (rx "* "))
+                 (save-excursion
+                   (and (search-forward "\n" nil t)
+                        (not (re-search-forward (rx line-start "* ") nil t)))))
+      (user-error "Cannot read one Message Headline to verify its seal"))
+    (let ((title (org-get-heading t t))
+          (body (buffer-substring-no-properties (1+ (line-end-position)) (point-max))))
+      (secure-hash 'sha256 (encode-coding-string (concat "* " title "\n" body) 'utf-8-unix)))))
+
+(cl-defun org-glance-version--publish (version contents &optional observation digest)
   "Publish VERSION atomically, optionally storing CONTENTS."
   (let* ((final (org-glance-version:directory version))
-         (parent (f-parent final)))
+         (parent (f-parent final))
+         (observed (or observation
+                       (org-glance-version:observe
+                        (f-parent parent) (org-glance-version:headline version))))
+         (seal (org-glance-version--message-family-seal observed)))
+    (when seal
+      (let* ((digest (or digest #'org-glance-version--message-digest))
+             (history (org-glance-version-observation:history observed))
+             (leaves (org-glance-version-observation:leaves observed))
+             (payloads (org-glance-version-observation:payloads observed)))
+        (unless (and contents (eq 'snapshot (org-glance-version:kind version))
+                     (= 2 (org-glance-version:schema version))
+                     (equal seal (funcall digest contents))
+                     (cl-every
+                      (lambda (candidate)
+                        (or (org-glance-version:message-seal-sha256 candidate)
+                            (when-let* ((source (cdr (gethash (org-glance-version:id candidate)
+                                                             payloads))))
+                              (and (org-glance-version:valid candidate)
+                                   (equal seal (funcall digest source))))))
+                      (org-glance-version:candidates history :leaves leaves)))
+          (user-error "This Message is sealed; capture a correction instead")))
+      (setf (org-glance-version:message-seal-sha256 version) seal))
     (f-mkdir-full-path parent)
     (let ((temp (make-temp-file (f-join parent ".version-") t)) payload envelope-payload)
       (unwind-protect
@@ -338,16 +395,16 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
     version))
 
 (cl-defun org-glance-version:write-snapshot
-    (headline-dir headline parents producer contents &optional (depth 10))
+    (headline-dir headline parents producer contents &optional _depth observation digest)
   "Create a snapshot version below HEADLINE-DIR."
   (org-glance-version--write
-   headline-dir headline parents producer 'snapshot contents depth))
+   headline-dir headline parents producer 'snapshot contents observation digest))
 
 (cl-defun org-glance-version:write-tombstone
-    (headline-dir headline parents producer &optional (depth 10))
+    (headline-dir headline parents producer &optional _depth observation)
   "Create a tombstone version below HEADLINE-DIR."
   (org-glance-version--write
-   headline-dir headline parents producer 'tombstone nil depth))
+   headline-dir headline parents producer 'tombstone nil observation nil))
 
 (cl-defun org-glance-version:read (headline-dir headline)
   "Read HEADLINE's valid version metadata below HEADLINE-DIR."
@@ -509,6 +566,9 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                          (org-glance-version--read-payload data)))
               (id (org-glance-version:id legacy))
               (final (org-glance-version:path headline-dir id)))
+    (when (org-glance-version--message-family-seal
+           (org-glance-version:observe headline-dir headline))
+      (user-error "A sealed Message cannot migrate a legacy Snapshot"))
     (let ((version (make-org-glance-version
                     :schema 1 :headline headline :id id :kind 'snapshot
                     :parents nil

@@ -19,6 +19,7 @@ Set in a headline's =:PROPERTIES:= drawer.
   =[YYYY-MM-DD Dow HH:MM]=.  Stamped by =org-glance-graph:capture= on a headline that
   lacks one (=org-glance-graph--creation-stamp=); read by the =glance= daemon.
   Stripped before hashing and managed in material buffers like =ORG_GLANCE_ID=.
+- =ORG_GLANCE_SENT= — UTC send time to the millisecond, stamped with =AUTHOR= by Glance Message Capture. The Snapshot envelope's =messageSealSha256= governs immutable content.
 - =ORG_GLANCE_PROJECT_DIR= — a project directory for =org-glance-llm= to open its
   session in, instead of the content data dir.  Set/clear from a materialized
   buffer with =C-c d= (=org-glance-material:set-project-dir=); read by
@@ -44,7 +45,11 @@ and templates to =config.json=. Runtime readers use JSON and source declarations
 JSON-present trees resolve TODO context from shared settings and source
 declarations. Native Overview emits compatible resolved sequences from cached
 Row receipts; incompatible contexts require separate exports. Generated
-headers stay outside canonical Snapshot bytes. Source:
+headers stay outside canonical Snapshot bytes. Configured Message and Gate tags
+contribute =TODO | DONE= and =WAITING | DONE= respectively. Existing authored
+tag cycles on implicit role names retain their meaning. The derived Gate
+keyword applies to Material for that role. Native Overview requires separate
+exports when selected Headlines resolve to incompatible Org contexts. Source:
 =src/view/org-glance-overview.el:136=, base
 [[https://github.com/rails-to-cosmos/org-glance/commit/0174379][0174379]].
 

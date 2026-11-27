@@ -854,7 +854,8 @@ Errors and quits leave RECEIPT retryable, including after event rename."
             (when (cl-find "legacy" history :key #'org-glance-version:producer :test #'equal)
               (org-glance-version:migrate-legacy dir id))
             (org-glance-version--publish
-             version (org-glance-publication:contents receipt))))
+             version (org-glance-publication:contents receipt) observation
+             (apply-partially #'org-glance-graph--message-digest graph))))
         (setf (org-glance-publication:phase receipt) 'event-published)
         (let ((org-glance-graph--edit-publication receipt))
           (org-glance-graph:insert graph (list (org-glance-publication:metadata receipt))))
@@ -894,10 +895,11 @@ Return the file path, or nil if HEADLINE has no id."
                   (user-error "Headline %s has %d current variants"
                               id (length candidates))))
              (parents (mapcar #'org-glance-version:id leaves))
+             (contents (org-glance-headline:contents headline))
              (version (org-glance-version:write-snapshot
-                       dir id parents "org-glance"
-                       (org-glance-headline:contents headline)
-                       (org-glance-graph--headline-history-depth graph))))
+                       dir id parents "org-glance" contents
+                       (org-glance-graph--headline-history-depth graph) observation
+                       (apply-partially #'org-glance-graph--message-digest graph))))
         (f-join (org-glance-version:directory version) "data.org")))))
 
 (cl-defun org-glance-graph--get-payload (graph id)
@@ -1043,7 +1045,7 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
                       (length candidates)))
         (org-glance-version:write-tombstone
          dir id (mapcar #'org-glance-version:id leaves) "org-glance"
-         (org-glance-graph--headline-history-depth graph))))
+         (org-glance-graph--headline-history-depth graph) observation)))
     (org-glance-graph:insert graph (list spec))))
 
 (cl-defun org-glance-graph--wal-headlines (graph)
@@ -1536,7 +1538,14 @@ move to the next generation (invariant 34)."
 (declare-function org-glance-tag-config:cycle->keywords-or "org-glance-tag-config")
 (declare-function org-glance-config:org-context "org-glance-config")
 (declare-function org-glance-config:cache-key "org-glance-config")
+
 (defvar org-glance-config--pending-context)
+
+(defun org-glance-graph--message-digest (graph contents)
+  "Hash a protected Message in GRAPH's Org parsing context."
+  (let ((org-glance-config--pending-context
+         (org-glance-config:org-context graph (org-glance-headline--content-tags contents))))
+    (org-glance-version--message-digest contents)))
 
 (cl-defun org-glance-graph--parse-blob (graph contents)
   "Parse CONTENTS in GRAPH using its authored collection tags."

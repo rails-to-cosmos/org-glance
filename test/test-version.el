@@ -11,6 +11,71 @@
     (f-write-text (concat (json-serialize fields) "\n") 'utf-8
                   (f-join target "meta.json"))))
 
+(defconst org-glance-test--peer-message-seal
+  "4e65709ee60dd11ef83fd54cd8a29807c766440c12f8b0e70db8624567d8c8f4")
+
+(defun org-glance-test--peer-message (heading body)
+  (concat heading "\n:PROPERTIES:\n:ORG_GLANCE_ID: sealed-peer\n"
+          ":ORG_GLANCE_CREATION_TIME: [2026-11-26 Thu 10:00]\n:AUTHOR: you\n"
+          ":ORG_GLANCE_SENT: 2026-11-26T09:00:00.125Z\n:TO: team\n"
+          ":SCHEMA: converse@1\n:END:\n"
+          "[[glance:peer-thread?kind=in][Conversation]]\n" body "\n"))
+
+(defun org-glance-test--peer-message-root (graph seal)
+  (let* ((id "sealed-peer")
+         (dir (org-glance-graph:headline-data-path graph id))
+         (version "019a0000-0000-7000-8000-000000000001")
+         (doc (org-glance-test--peer-message "* Peer message :dispatch:" "Original.")))
+    (org-glance-test--write-family-event
+     dir version
+     (append (list :version 2 :event "snapshot-published" :headline id
+                   :id version :parents [] :contentSha256 (secure-hash 'sha256 doc)
+                   :created "2026-11-26T09:00:00.125Z" :producer "glance")
+             (when seal (list :messageSealSha256 seal)))
+     doc)
+    dir))
+
+(defun org-glance-test--peer-message-refusal (seal candidate)
+  (org-glance-test:with-graph graph
+    (let* ((dir (org-glance-test--peer-message-root graph seal))
+           (before (org-glance-version:inventory dir))
+           (root (org-glance-version:path dir (car before)))
+           (files (mapcar (lambda (name) (f-join root name)) '("data.org" "meta.json")))
+           (bytes (mapcar #'f-read-bytes files)))
+      (should-error (org-glance-graph:put-content graph (org-glance-headline--from-string candidate)))
+      (should (equal before (org-glance-version:inventory dir)))
+      (should (equal bytes (mapcar #'f-read-bytes files))))))
+
+(ert-deftest org-glance-test:peer-message-refuses-content-write ()
+  (org-glance-test--peer-message-refusal
+   org-glance-test--peer-message-seal
+   (org-glance-test--peer-message "* Peer message :dispatch:" "Changed.")))
+
+(ert-deftest org-glance-test:peer-message-invalid-evidence-refuses-publication ()
+  (dolist (seal (list "malformed" (make-string 64 ?0)))
+    (org-glance-test--peer-message-refusal
+     seal (org-glance-test--peer-message "* Peer message :renamed:" "Original."))))
+
+(ert-deftest org-glance-test:peer-message-preserves-seal-on-metadata-change ()
+  (org-glance-test:with-graph graph
+    (let* ((dir (org-glance-test--peer-message-root graph org-glance-test--peer-message-seal))
+           (retagged (org-glance-test--peer-message "* TODO Peer message :renamed:" "Original."))
+           (file (org-glance-graph:put-content graph (org-glance-headline--from-string retagged)))
+           (metadata (f-join (file-name-directory file) "meta.json"))
+           (envelope (json-parse-string (f-read-text metadata 'utf-8) :object-type 'plist)))
+      (should (equal (org-glance-version:inventory dir)
+                     (sort (list "019a0000-0000-7000-8000-000000000001"
+                                 (plist-get envelope :id)) #'string<)))
+      (should (equal org-glance-test--peer-message-seal (plist-get envelope :messageSealSha256)))
+      (should (equal retagged (f-read-text file 'utf-8))))))
+
+(ert-deftest org-glance-test:peer-message-unsealed-family-remains-editable ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--peer-message-root graph nil)
+    (let* ((changed (org-glance-test--peer-message "* Peer message :dispatch:" "Changed."))
+           (file (org-glance-graph:put-content graph (org-glance-headline--from-string changed))))
+      (should (equal changed (f-read-text file 'utf-8))))))
+
 (ert-deftest org-glance-test:version-snapshot-roundtrip ()
   (with-temp-directory dir
     (let* ((doc "* TODO Alpha\n")

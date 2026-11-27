@@ -5,6 +5,11 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+** Added
+
+- Snapshot publication preserves Message seals and refuses protected content changes and tombstones.
+- Shared =workflowGraphTags= settings provide the default Message and Gate TODO cycles.
+
 * 1.64.0.0.20261122.0
 
 ** Added
