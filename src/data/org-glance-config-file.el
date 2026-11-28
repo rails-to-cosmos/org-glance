@@ -22,8 +22,25 @@
   "Whether native JSON retains object pairs and oversized integers.")
 
 (defun org-glance-config-file:path (root)
-  "Return ROOT's canonical configuration filename."
-  (expand-file-name ".org-glance/config.json" root))
+  "Return the application-selected configuration, or ROOT's explicit file."
+  (or (let ((path (getenv "GLANCE_CONFIG_FILE")))
+        (and path (not (string-empty-p path)) path))
+      (expand-file-name ".org-glance/config.json" root)))
+
+(defun org-glance-config-file:initialize ()
+  "Ensure the shared user configuration exists and return its filename."
+  (let* ((selected (getenv "GLANCE_CONFIG_FILE"))
+         (xdg (getenv "XDG_CONFIG_HOME"))
+         (path (expand-file-name
+                (if (and selected (not (string-empty-p selected))) selected
+                  (expand-file-name "glance/config.json"
+                                    (if (and xdg (file-name-absolute-p xdg)) xdg "~/.config"))))))
+    (setenv "GLANCE_CONFIG_FILE" path)
+    (org-glance-config-file--path default-directory t)
+    (let ((current (org-glance-config-file:read default-directory)))
+      (unless (org-glance-config-file:revision current)
+        (org-glance-config-file:write default-directory :expected nil :change #'identity)))
+    path))
 
 (defun org-glance-config-file--envelope (object)
   "Validate OBJECT's format envelope and return OBJECT."
@@ -150,14 +167,14 @@
   "Check ROOT's file containment, creating its control directory with CREATE."
   (unless (file-directory-p root)
     (signal 'org-glance-config-unsafe (list root)))
-  (let* ((directory (expand-file-name ".org-glance" (file-truename root)))
-         (path (expand-file-name "config.json" directory)))
+  (let* ((path (org-glance-config-file:path (file-truename root)))
+         (directory (directory-file-name (file-name-directory path))))
     (when (or (file-symlink-p directory)
               (and (file-exists-p directory) (not (file-directory-p directory))))
       (signal 'org-glance-config-unsafe (list directory)))
     (when (and create (not (file-directory-p directory)))
       (condition-case err
-          (make-directory directory)
+          (make-directory directory t)
         (file-already-exists
          (unless (and (file-directory-p directory) (not (file-symlink-p directory)))
            (signal (car err) (cdr err))))))
@@ -176,6 +193,17 @@
     (file-missing
      (when (file-exists-p path) (signal (car err) (cdr err)))
      nil)))
+
+(defun org-glance-config-file:portable-path (root)
+  "Return the candidate configuration source path under canonical ROOT.
+The inventory reader must verify containment before admitting the candidate."
+  (let* ((directory (file-name-as-directory root))
+         (path (expand-file-name (org-glance-config-file:path directory))))
+    (when (and (or (string-prefix-p directory path)
+                   (and (string-prefix-p directory path t)
+                        (file-name-case-insensitive-p directory)))
+               (or (file-regular-p path) (file-symlink-p path)))
+      path)))
 
 (defun org-glance-config-file--read (path &optional observed)
   "Read PATH as one config snapshot; absence supplies the format envelope."

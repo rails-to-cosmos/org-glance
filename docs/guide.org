@@ -364,8 +364,11 @@ reads and migration. The migration ledger stays local to its cache.
 Layout 1 describes the existing Glance-compatible MANIFEST, event and WAL
 formats. Older Glance writers can continue producing those same formats;
 future canonical format migrations must quiesce active writers and require
-version guards in every writer before any format version increases. Canonical checkpoint inventories include
-=SCHEMA= and bind the store and cache versions separately.
+version guards in every writer before any format version increases. Portable
+checkpoint inventories include =SCHEMA= and graph-local configuration. A
+shared user configuration outside the graph is bound by its content hash, so
+it can live at a different path on the machine that loads the checkpoint.
+Checkpoints bind the store and cache versions separately.
 
 ** Repair commands
 
@@ -398,7 +401,10 @@ Design wiki, including the local-development setup: [[file:index.org][index.org]
 
 * Shared JSON table layouts
 
-When =.org-glance/config.json= is present, tables read and write
+=org-glance-init= ensures =~/.config/glance/config.json=, honoring
+=XDG_CONFIG_HOME= and the shared =GLANCE_CONFIG_FILE= override. Missing files
+start with production defaults; existing repository files are left untouched.
+Tables read and write
 =clients.orgGlance.tableColumns=, =tableViews= and =tableRefs=. The existing
 column commands and =C-c C-c= use these collections automatically.
 =tableColumns= maps tag scopes to custom ={property, header}= columns and a
@@ -417,15 +423,15 @@ reordering. Duplicate identities are refused, and unchanged records retain
 exact bytes. Reference layouts still save only through explicit =C-c C-c= with
 a chosen scope.
 
-Trees without the shared JSON file retain legacy ELD layout storage during the
-coordinated migration. JSON activation prevents an already-open legacy table
+Embedded callers that have not selected a user file retain explicit-tree
+JSON or legacy ELD layout storage. JSON activation prevents an already-open legacy table
 from writing a stale ELD layout. This implementation prepares persistence; it
 does not import or remove existing ELD files.
 
 
 * Shared JSON Settings tables
 
-For a tree with =.org-glance/config.json=, =M-x org-glance-settings= opens system
+=M-x org-glance-settings= opens the shared user configuration’s system
 Settings. The existing tag configuration command (=C= in the transient) opens
 the selected tag's Settings. Title and Storage edit through ordinary minibuffer
 input; Storage requires a listed choice. TODO cycles and Capture template open
