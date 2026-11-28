@@ -10,6 +10,16 @@ Notable user-facing changes.  Versions date-based
 - Snapshot publication preserves Message seals and refuses protected content changes and tombstones.
 - Shared =workflowGraphTags= settings provide the default Message and Gate TODO cycles.
 
+* 1.64.1.0.20261126.0
+
+** Changed
+
+- =org-glance-init= shares =~/.config/glance/config.json= with Glance, honors =XDG_CONFIG_HOME= and =GLANCE_CONFIG_FILE=, and creates missing configuration with defaults.
+
+** Fixed
+
+- Portable checkpoints seal and hydrate with the shared user configuration outside the graph.
+
 * 1.64.0.0.20261122.0
 
 ** Added

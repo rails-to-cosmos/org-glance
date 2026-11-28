@@ -95,4 +95,4 @@
   (load "test/test-perf.el")
   (load "test/test-bench.el")
   (load "test/test-plugins.el")
-  (ert-run-tests-batch-and-exit))
+  (org-glance-test:run-suite))

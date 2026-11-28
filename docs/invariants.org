@@ -57,10 +57,13 @@ argument in [[file:proposals][docs/proposals/]].
 
    A portable checkpoint is an explicit immutable release artifact below
    =.org-glance/checkpoints/=. Its descriptor binds the exact authority
-   inventory, effective configuration, parser, producer and cache schema. Its
-   compressed logical tables accelerate only a missing local SQLite
-   projection. Normal edits never write checkpoint files; failed admission or
-   hydration leaves authority untouched and selects replay.
+   inventory, effective configuration, parser, producer and cache schema.
+   The projection contract binds shared configuration outside the graph by
+   content hash. Sealing checks the observed configuration revision against
+   disk, and hydration rechecks the configuration digest before commit.
+   Compressed logical tables accelerate only a missing local SQLite projection.
+   Normal edits never write checkpoint files; failed admission or hydration
+   leaves authority untouched and selects replay.
 
 6. *Path safety before filesystem.*  An id is checked (reject empty, =/= and =..=) via
    =error= — never =cl-assert=, which can be compiled out — before feeding any path
@@ -76,7 +79,7 @@ argument in [[file:proposals][docs/proposals/]].
    serialise.
 
    JSON configuration transactions serialize with Glance through
-   =.org-glance/config.json.lock= and compare exact-byte SHA-256 revisions.
+   the selected user file’s adjacent =config.json.lock= and compare exact-byte SHA-256 revisions.
    JSON edits prepare once before acquisition; locked path/revision admission
    precedes publication and exact no-op return, with exclusion through rename.
    Legacy table-layout writers share this lock and refuse publication after

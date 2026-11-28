@@ -30,6 +30,23 @@
          (progn ,@body)
        (delete-directory ,dir t))))
 
+(defun org-glance-test--run-isolated (run test)
+  "Call RUN on TEST with private defaults for implicit initialization."
+  (with-temp-directory root
+    (let ((process-environment (copy-sequence process-environment))
+          (org-glance-directory (expand-file-name "graph" root))
+          (org-glance-graph nil))
+      (setenv "GLANCE_CONFIG_FILE" nil)
+      (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
+      (funcall run test))))
+
+(defun org-glance-test:run-suite ()
+  "Run the batch ERT suite with isolated application defaults."
+  (advice-add 'ert-run-test :around #'org-glance-test--run-isolated)
+  (unwind-protect
+      (ert-run-tests-batch-and-exit)
+    (advice-remove 'ert-run-test #'org-glance-test--run-isolated)))
+
 (cl-defun org-glance-test:save ()
   "Save the current buffer without its echo-area noise."
   (let ((inhibit-message t)) (save-buffer)))
@@ -53,8 +70,11 @@ OURS and THEIRS are newline-terminated line strings; the sole marker speller."
 (cl-defmacro org-glance-test:session (&rest body)
   (declare (indent 0))
   `(with-temp-directory org-glance-directory
-     (org-glance-init org-glance-directory)
-     ,@body))
+     (let ((process-environment (copy-sequence process-environment)))
+       (setenv "GLANCE_CONFIG_FILE"
+               (expand-file-name ".org-glance/config.json" org-glance-directory))
+       (org-glance-init org-glance-directory)
+       ,@body)))
 
 (cl-defmacro org-glance-test:with-graph (graph &rest body)
   "Create a graph in a fresh temp directory, bind it to GRAPH, run BODY."
