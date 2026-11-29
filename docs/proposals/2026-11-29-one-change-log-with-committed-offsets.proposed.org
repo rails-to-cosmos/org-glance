@@ -1,0 +1,92 @@
+#+TITLE: One change log with committed offsets
+#+DATE: 2026-11-29
+#+STATUS: proposed
+
+Origin: user — org-glance freezes on "reconciling cache configuration; waiting
+for current rows...". The earlier design, append-only text files with a
+committed offset, never had Glance/org-glance cache reconciliation problems.
+
+Companion: Glance =docs/proposals/proposed/2026-11-29-one-change-log-with-committed-offsets.md=,
+which carries the cross-client design. This file records org-glance's side.
+
+* The freeze
+
+1. Every cache read compares =configuration_dependency= with
+   =org-glance-config:cache-key= and signals
+   =org-glance-cache-configuration-stale= on mismatch:
+   =src/data/org-glance-cache.el:406= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L406][commit 681ff1d]]).
+2. The key hashes TODO cycles, tag cycles and role cycles:
+   =src/data/org-glance-config.el:374= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-config.el#L374][commit 681ff1d]]).
+   The shared =config.json= serves Glance, org-glance and every tree, so a
+   Glance Settings save that touches workflow tags or cycles changes the key.
+3. The read handler prints the message and repairs synchronously:
+   =src/data/org-glance-cache.el:281= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L281][commit 681ff1d]]).
+   =--repair-configuration= busy-waits on the background worker with no timeout,
+   then runs a full =reconcile-inventory= census on Emacs's main thread:
+   =src/data/org-glance-cache.el:999= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L999][commit 681ff1d]]),
+   =src/data/org-glance-cache.el:1010= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L1010][commit 681ff1d]]).
+4. No previous rows are served meanwhile, so the UI blocks for the rebuild.
+
+* Accumulated machinery
+
+=org-glance-cache.el= grew from a 235-line adapter
+([[https://github.com/rails-to-cosmos/org-glance/commit/afd6d8da802f5bd119fb414d49615aa8f152f346][commit afd6d8d]], 2026-09-24)
+to 2,452 lines; nine of its commits since then concern repair, recovery or
+staleness. It carries schema migrations and a migration ledger, a configuration
+fingerprint, directory-stamp and Git inventory proofs, staged publication with
+integrity checks, and reader leases. org-glance follows Glance writes through
+=meta/EXTERNAL.jsonl= with a digest-windowed cursor:
+=src/data/org-glance-graph.el:1245= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-graph.el#L1245][commit 681ff1d]]).
+Glance follows org-glance through the headline-meta WAL segments. The two logs
+flow in opposite directions with different cursor semantics.
+
+* Original design under review
+
+Coordinate with Glance only through one append-only change log with committed
+offsets.
+
+1. *Segments per writer.* Each writer instance appends one JSON line per source
+   effect to =.org-glance/log/<writer-id>/<n>.jsonl=: family ID, History version
+   ID, and =put=, =delete= or =move=. A final line without its newline is
+   ignored until the newline arrives. Sealed segments are immutable.
+2. *Private cache with a cursor.* The org-glance cache stores
+   ={segment → offset}= in the same SQLite transaction as the rows it folded.
+   Recovery replays from the stored offsets. A schema mismatch drops the cache
+   and replays the log.
+3. *Configuration-independent rows.* The cache stores title tokens and the
+   candidate keyword token. Reads apply TODO cycles and role tags. A setting that
+   truly changes stored rows is a log event; the cache rebuilds in a background
+   process while reads serve the previous generation.
+4. *External edits.* A file watcher and a periodic census, run as a background
+   process, append ordinary log lines for edits made outside both clients.
+5. *Reads never wait.* No read waits on a worker or runs reconciliation.
+
+* Removed from org-glance
+
+- =configuration_dependency= and the configuration-stale read path
+- directory-stamp and Git inventory proofs
+- staged publication checks
+- the cache migration ledger
+- the EXTERNAL digest-window cursor
+- the headline-meta WAL and MANIFEST, merged into the log
+
+* Independent repair
+
+[[https://github.com/rails-to-cosmos/org-glance/commit/044df167d903be63442f69970a664bff2d7713b8][044df16]] shipped nonblocking configuration-stale reads and bounded explicit waits. See the [[file:../tasks/done/cache-configuration-read/conversation/05-review.org][independent review]].
+
+* org-glance accepted implementation plan
+
+The stages below revise the original design above. The first delivery covers managed families. Immutable family events and source bytes determine History. Glance retains its local recurring-task completion ledger.
+
+1. *O1. Agree on the wire contract with Glance G1.* Share byte fixtures for writer incarnations, segment identities, framing, supported versions, move effects, concurrent siblings and delayed payloads. Require both clients to observe the same authoritative family when equivalent notices arrive in different orders.
+2. *O2. Implement the private reader and bootstrap.* The batch worker records rows and offsets in one SQLite transaction. Capture frontiers before inventory, include untouched families, then consume later notices. Recover after interrupted staging, Git replacement, truncation or a missing segment. A missing payload stays retryable. Test against a fresh source census while a reader holds the prior committed generation.
+3. *O3. Publish after each managed write.* Cover create, edit, move, delete, conflict resolution and externally edited source. Preserve legacy WAL delivery during the pilot. A background census repairs missed notices and coalesces repeated observations. Exercise crash after source commit, dropped watcher events, duplicate legacy/new notices and two simultaneous watchers. A second unchanged census must append zero notices.
+4. *O4. Isolate configuration-dependent classification.* Inventory stored and indexed fields against TODO/role/tag cycles and file-local TODO declarations. Exercise point reads, filtered pickers, ordering and empty results on the same committed source before and after a settings change. Compare latency, SQLite work, decode counts and memory on a large tree. Remove the configuration fingerprint only when every affected result has a verified replacement. If a setting still changes stored rows, retain background generation publication and define invalidation across all affected trees with G1.
+5. *O5. Run the joint pilot with G4.* Start with one family edited by either application, then a populated legacy tree. Vary delivery order, restart with a deleted private cache, interrupt a dual write, and keep an old client offline during the trial. Compare both readers with source and History. Record cold bootstrap, warm read, catch-up and steady census costs, including worker resources and editor GC pauses.
+6. *O6. Retire the legacy protocol with G5.* Agree how returning old writers are handled, capture final legacy frontiers, drain and verify them, then remove WAL/MANIFEST dependencies from cache reads, checkpoint sealing/hydration, compaction and Git repair as their replacement cases pass. Record recovery after a failed upgrade. Retire cursor proofs, migrations and generation checks individually after demonstrating their old failure cases and cold-cache recovery.
+
+O2 and G2 can proceed independently after shared O1/G1 acceptance. O3 and G3 are prerequisites for the two-way pilot. O4 is a separate parser and query change. Retirement depends on cross-client pilot results, performance budgets and an accepted compatibility cutoff. Both plans were accepted for implementation.
+
+* Existing-store migration gate before O5/G4
+
+Use the [[file:../../../glance-one-change-log/docs/tasks/todo/one-change-log/task.org::*Existing-store migration and acceptance][joint migration procedure]]. org-glance supplies fixtures written by supported legacy versions and imports WAL/MANIFEST state, pending EXTERNAL deletions and retained recovery evidence through their owning readers. Verify tombstone versus unknown ID, conflicting Leaves, old checkpoint recovery and query-visible rows against a common frontier. Rehearse interruption, cold bootstrap and rollback with edits made after migration. Publish the migration verdict before the joint pilot.
