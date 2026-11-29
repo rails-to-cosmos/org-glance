@@ -59,6 +59,11 @@
   "Measure warm committed UI point reads."
   (org-glance--eask-bench "readers"))
 
+(eask-defcommand change-log-wire-test
+  "Run the two-client change-log contract against GLANCE_CHANGE_LOG_FIXTURE."
+  (load "test/test-change-log.el")
+  (ert-run-tests-batch-and-exit "^org-glance-change-log-wire-"))
+
 (eask-defcommand test
   "Run a configured ert test suite."
   (setq ert-batch-backtrace-right-margin 1200

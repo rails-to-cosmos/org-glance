@@ -90,3 +90,7 @@ O2 and G2 can proceed independently after shared O1/G1 acceptance. O3 and G3 are
 * Existing-store migration gate before O5/G4
 
 Use the [[file:../../../glance-one-change-log/docs/tasks/todo/one-change-log/task.org::*Existing-store migration and acceptance][joint migration procedure]]. org-glance supplies fixtures written by supported legacy versions and imports WAL/MANIFEST state, pending EXTERNAL deletions and retained recovery evidence through their owning readers. Verify tombstone versus unknown ID, conflicting Leaves, old checkpoint recovery and query-visible rows against a common frontier. Rehearse interruption, cold bootstrap and rollback with edits made after migration. Publish the migration verdict before the joint pilot.
+
+* Shared wire and private progress
+
+The [[file:../../../glance/docs/proposals/proposed/2026-11-29-one-change-log-with-committed-offsets.md::#shared-managed-family-notice-wire][Glance proposal]] owns the portable and private stream format. Both suites use the same byte and History fixtures. org-glance's =org-glance-change-log:scan= verifies the consumed prefix and returns complete notices with byte offsets. =org-glance-change-log:write-progress= writes the cursor and late-payload observations inside the caller's SQLite row transaction. It rejects a concurrently advanced cursor.
