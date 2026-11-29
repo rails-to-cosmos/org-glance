@@ -1,0 +1,36 @@
+#+TITLE: Configuration-stale read regression handoff
+#+DATE: 2026-11-29
+#+AUTHOR: Astra reviewer
+
+* Frozen inputs
+org-glance master =681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5=.
+=git diff -- test | sha256sum= gives =170eabcf9c0d66c3326400b04a30036f97e5cafeee7825b57733e46ce129ae77=.
+The fixtures create a disposable filesystem graph, immutable headline, JSON
+settings and SQLite projection. The active-worker regression interposes a
+shell pipe gate before the real batch Emacs process. Only the test can release
+it. The read must return the old title before release and the reclassified
+title and state after publication.
+
+* Reproduction command
+#+begin_src sh
+focustests="(member org-glance-config-test-read-repair-reuses-active-worker org-glance-config-test-explicit-worker-wait-times-out org-glance-config-test-classification-rebuilds-an-atomic-generation org-glance-config-test-peer-generation-reconciles-on-read org-glance-config-test-read-repair-failure-serves-committed-rows org-glance-config-test-stale-empty-projection-serves-committed-rows)"
+eask emacs --batch -l test/test-helpers.el -l test/test-config.el --eval "(progn (advice-add 'ert-run-test :around #'org-glance-test--run-isolated) (ert-run-tests-batch-and-exit '$focustests))"
+#+end_src
+
+* Baseline outcome
+All six cases failed. The point read, empty list read and explicit wait each
+hit the two-second watchdog. The timer called the census inside configuration
+reload. A list read called the census on the foreground thread. The launch
+failure fixture counted zero attempts to start a background repair.
+
+* Earlier contracts
+The read-repair cases formerly required synchronous publication, a closed
+failed reader, recursion suppression and foreground publication race/error
+handling. The replacements assert the committed row across positive,
+missing and invalid dependency receipts, worker reuse, launch failure
+backoff, eventual row publication and strict staging. Existing worker tests
+retain publication race, rollback, failure diagnostics and retry coverage.
+The incremental writer and combined schema/configuration cases retain their
+final fingerprint assertions while allowing worker completion. The timer
+case requires eventual atomic reclassification. Compatible empty indexes
+retain their independent inventory proof tests.

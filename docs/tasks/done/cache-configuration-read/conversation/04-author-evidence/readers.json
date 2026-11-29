@@ -1,0 +1,321 @@
+{
+  "format": 1,
+  "current_revision": "681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5",
+  "baseline_revision": "681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5",
+  "dirty": true,
+  "platform": "Linux-7.3.6-1-cachyos-x86_64-with-glibc2.44",
+  "process_pairs": 3,
+  "runs": {
+    "baseline": [
+      {
+        "harness": "readers",
+        "operation": "org-glance-graph:live-meta",
+        "size": 100,
+        "emacs": "31.1.90",
+        "median-ms": 0.11025190353393555,
+        "samples-ms": [
+          0.10712623596191406,
+          0.10274171829223633,
+          0.10563850402832031,
+          0.10170698165893555,
+          0.11041879653930664,
+          0.11942148208618164,
+          0.11848926544189453,
+          0.11790990829467773,
+          0.1118016242980957,
+          0.12262344360351564,
+          0.11025190353393555,
+          0.10806560516357422,
+          0.10769128799438477,
+          0.10537385940551758,
+          0.11359214782714844
+        ],
+        "iterations": 100,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          }
+        ],
+        "fingerprint": "43d4f0934d8d9c971e46f0f7420a7512fa89f3b423c1d22a0765eba6d185742f",
+        "process-samples-ms": [
+          [
+            0.10712623596191406,
+            0.10274171829223633,
+            0.10563850402832031,
+            0.10170698165893555,
+            0.11041879653930664
+          ],
+          [
+            0.11942148208618164,
+            0.11848926544189453,
+            0.11790990829467773,
+            0.1118016242980957,
+            0.12262344360351564
+          ],
+          [
+            0.11025190353393555,
+            0.10806560516357422,
+            0.10769128799438477,
+            0.10537385940551758,
+            0.11359214782714844
+          ]
+        ]
+      }
+    ],
+    "current": [
+      {
+        "harness": "readers",
+        "operation": "org-glance-graph:live-meta",
+        "size": 100,
+        "emacs": "31.1.90",
+        "median-ms": 0.10749340057373047,
+        "samples-ms": [
+          0.1109457015991211,
+          0.10771751403808594,
+          0.10971546173095703,
+          0.10653972625732422,
+          0.10791778564453125,
+          0.10486841201782227,
+          0.11025667190551758,
+          0.103302001953125,
+          0.10749340057373047,
+          0.1090860366821289,
+          0.11300325393676758,
+          0.10741233825683594,
+          0.10066986083984375,
+          0.10290861129760742,
+          0.10218381881713867
+        ],
+        "iterations": 100,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          },
+          {
+            "opens": 0,
+            "deserializations": 100
+          }
+        ],
+        "fingerprint": "43d4f0934d8d9c971e46f0f7420a7512fa89f3b423c1d22a0765eba6d185742f",
+        "process-samples-ms": [
+          [
+            0.1109457015991211,
+            0.10771751403808594,
+            0.10971546173095703,
+            0.10653972625732422,
+            0.10791778564453125
+          ],
+          [
+            0.10486841201782227,
+            0.11025667190551758,
+            0.103302001953125,
+            0.10749340057373047,
+            0.1090860366821289
+          ],
+          [
+            0.11300325393676758,
+            0.10741233825683594,
+            0.10066986083984375,
+            0.10290861129760742,
+            0.10218381881713867
+          ]
+        ]
+      }
+    ]
+  },
+  "comparison": [
+    {
+      "process_pairs": 3,
+      "paired_delta_ms": -0.004624525705973308,
+      "paired_delta_ci95_ms": [
+        -0.010995864868164062,
+        0.0022792816162109375
+      ],
+      "harness": "readers",
+      "operation": "org-glance-graph:live-meta",
+      "size": 100,
+      "baseline_ms": 0.11025190353393555,
+      "current_ms": 0.10749340057373047,
+      "ratio": 0.9749799969725148,
+      "fingerprints_equal": true
+    }
+  ]
+}

@@ -29,8 +29,8 @@
 (define-error 'org-glance-cache-schema-stale
   "Cached rows require schema migration")
 
-(defvar org-glance-cache--configuration-repairs nil
-  "Graphs whose configuration dependencies are being repaired synchronously.")
+(defvar org-glance-cache--rebuilds nil
+  "Graphs whose explicit rebuild owns cache reconciliation in this session.")
 
 (defvar org-glance-cache--schema-repairs nil
   "Graphs whose cache schema is being migrated by the current read.")
@@ -260,40 +260,24 @@
         (when db (sqlite-close db))))))
 
 (cl-defun org-glance-cache--read-db (graph fn &optional configuration-independent)
-  "Call FN against GRAPH's cache, migrating stale schemas or settings once.
-Close the stale read before repair and retry in a fresh pinned snapshot.
-CONFIGURATION-INDEPENDENT keeps maintenance reads from initiating repairs."
+  "Call FN against GRAPH's committed cache, migrating an old schema once.
+CONFIGURATION-INDEPENDENT permits maintenance probes without queuing refresh."
   (condition-case nil
       (org-glance-cache--read-db-once graph fn configuration-independent)
     (org-glance-cache-schema-stale
      (when (memq graph org-glance-cache--schema-repairs)
        (user-error "Cache schema remained incompatible after automatic migration"))
-     (let ((org-glance-cache--schema-repairs (cons graph org-glance-cache--schema-repairs)))
-       (message "org-glance: preparing headline index; waiting for reconciliation...")
-       (org-glance-cache--wait-for-refresh graph)
-       (condition-case err
-           (progn
-             (org-glance-cache:upgrade graph)
-             (org-glance-cache--read-db graph fn configuration-independent))
-         (org-glance-storage-unsupported (signal (car err) (cdr err)))
-         (error (user-error "Automatic cache schema migration failed: %s"
-                            (error-message-string err))))))
-    (org-glance-cache-configuration-stale
-     (when (or org-glance-cache--staging-path
-               (memq graph org-glance-cache--configuration-repairs))
-       (signal 'org-glance-cache-configuration-stale nil))
-     (let ((org-glance-cache--configuration-repairs
-            (cons graph org-glance-cache--configuration-repairs)))
-       (message "org-glance: reconciling cache configuration; waiting for current rows...")
-       (condition-case err
-           (org-glance-cache--repair-configuration graph)
-         (error
-          (user-error "Automatic cache reconciliation failed: %s; run M-x org-glance-reindex and retry"
-                      (error-message-string err))))
-       (condition-case nil
-           (org-glance-cache--read-db-once graph fn configuration-independent)
-         (org-glance-cache-configuration-stale
-          (user-error "Cache configuration changed again; run M-x org-glance-reindex and retry")))))))
+     (message "org-glance: preparing headline index; waiting for reconciliation...")
+     (condition-case err
+         (progn
+           (let ((org-glance-cache--schema-repairs
+                  (cons graph org-glance-cache--schema-repairs)))
+             (org-glance-cache--wait-for-refresh graph)
+             (org-glance-cache:upgrade graph))
+           (org-glance-cache--read-db-once graph fn configuration-independent))
+       (org-glance-storage-unsupported (signal (car err) (cdr err)))
+       (error (user-error "Automatic cache schema migration failed: %s"
+                          (error-message-string err)))))))
 
 (defvar org-glance-cache--decoded-records nil
   "Serialized metadata shared within one committed read snapshot.")
@@ -381,12 +365,16 @@ An active reader closes when its current operation returns."
            (ignore-errors (sqlite-close db))
            (signal (car err) (cdr err))))))))
 
+(defvar org-glance-cache--reader-configuration-stale nil
+  "Whether the current reader's parsing dependency is stale.")
+
 (defun org-glance-cache--call-reader (graph reader fn configuration-independent)
   "Call FN in READER's fresh GRAPH snapshot with CONFIGURATION-INDEPENDENT."
   (let* ((db (org-glance-cache--reader-db reader))
          (org-glance-cache--current-reader reader)
          (org-glance-cache--active-readers (cons db org-glance-cache--active-readers))
          (org-glance-cache--decoded-records (make-hash-table :test #'equal))
+         (org-glance-cache--reader-configuration-stale nil)
          complete)
     (unwind-protect
         (progn
@@ -408,7 +396,9 @@ An active reader closes when its current operation returns."
                            (held (sqlite-select db "SELECT format,fingerprint FROM configuration_dependency WHERE singleton=1")))
                       (when (and (or key (and held (not (equal "" (cadar held)))))
                                  (not (equal held (list (list 1 (or key ""))))))
-                        (signal 'org-glance-cache-configuration-stale nil))))
+                        (when org-glance-cache--staging-path
+                          (signal 'org-glance-cache-configuration-stale nil))
+                        (setq org-glance-cache--reader-configuration-stale t))))
                   (funcall fn db)))
             (sqlite-commit db)
             (setq complete t)))
@@ -416,7 +406,9 @@ An active reader closes when its current operation returns."
         (ignore-errors (sqlite-rollback db))
         (org-glance-cache--retire-reader reader))
       (unless (memq reader org-glance-cache--readers)
-        (ignore-errors (sqlite-close db))))))
+        (ignore-errors (sqlite-close db)))
+      (when (and complete org-glance-cache--reader-configuration-stale)
+        (org-glance-cache:refresh-async graph t)))))
 
 (cl-defun org-glance-cache--read-db-once (graph fn configuration-independent)
   "Call FN in GRAPH's fresh pinned read with CONFIGURATION-INDEPENDENT.
@@ -996,23 +988,20 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
   (org-glance-cache--read-db
    graph (apply-partially #'org-glance-cache--configuration-current-on-db graph) t))
 
-(cl-defun org-glance-cache--repair-configuration (graph)
-  "Wait for GRAPH's active worker, refresh settings and repair stale rows."
-  (org-glance-cache--wait-for-refresh graph)
-  (org-glance-config:refresh graph)
-  (unless (org-glance-cache--configuration-current-p graph)
-    (condition-case err
-        (org-glance-cache:reconcile-inventory graph t)
-      (error
-       (unless (org-glance-cache--configuration-current-p graph)
-         (signal (car err) (cdr err)))))))
+(defcustom org-glance-cache-refresh-wait-timeout 5
+  "Maximum seconds to wait when an operation needs a refresh to finish."
+  :type 'number
+  :group 'org-glance)
 
 (defun org-glance-cache--wait-for-refresh (graph)
-  "Wait for GRAPH's current reconciliation worker to exit."
+  "Wait for GRAPH's worker to exit or signal a timeout."
   (let ((active (gethash graph org-glance-cache--refresh-processes)))
     (when (processp active)
-      (while (process-live-p active)
-        (accept-process-output active 0.1)))))
+      (with-timeout
+          (org-glance-cache-refresh-wait-timeout
+           (user-error "Cache reconciliation timed out; see M-x org-glance-cache-status"))
+        (while (process-live-p active)
+          (accept-process-output active 0.1))))))
 
 (cl-defun org-glance-cache--inventory-proof-current-p (graph)
   "Return non-nil when GRAPH's last directory-entry proof remains current."
@@ -1304,24 +1293,25 @@ Retain admitted recovery evidence and publish atomically (invariant 35).
 Return the number of searchable rows; leave the live cache intact on failure."
   (when org-glance-cache--staging-path
     (user-error "Cannot rebuild the cache inside a staged publication"))
-  (org-glance-graph--check-storage graph)
-  (org-glance-cache--migrate graph)
-  (org-glance-config:refresh graph)
-  (let ((org-glance-version--observations nil)
-        (org-glance-version--exhaustive-revalidation t)
-        (org-glance-version--payloads nil)
-        (org-glance-graph--parsed-blobs nil)
-        (org-glance-cache--known-payloads (make-hash-table :test #'equal)))
-    (prog1
-        (org-glance-cache--with-staged-generation
-         graph
-         (lambda ()
-           (org-glance-cache--reconcile-in-stage graph t :include-legacy t)
-           (org-glance-cache--with-db
-            graph (lambda (db) (length (org-glance-cache--compute-projection db)))))
-         :fresh t)
-      (org-glance-cache:close-readers graph)
-      (org-glance-graph--invalidate-cache graph))))
+  (let ((org-glance-cache--rebuilds (cons graph org-glance-cache--rebuilds)))
+    (org-glance-graph--check-storage graph)
+    (org-glance-cache--migrate graph)
+    (org-glance-config:refresh graph)
+    (let ((org-glance-version--observations nil)
+          (org-glance-version--exhaustive-revalidation t)
+          (org-glance-version--payloads nil)
+          (org-glance-graph--parsed-blobs nil)
+          (org-glance-cache--known-payloads (make-hash-table :test #'equal)))
+      (prog1
+          (org-glance-cache--with-staged-generation
+           graph
+           (lambda ()
+             (org-glance-cache--reconcile-in-stage graph t :include-legacy t)
+             (org-glance-cache--with-db
+              graph (lambda (db) (length (org-glance-cache--compute-projection db)))))
+           :fresh t)
+        (org-glance-cache:close-readers graph)
+        (org-glance-graph--invalidate-cache graph)))))
 
 (cl-defun org-glance-cache--inventory-current-p (held family)
   "Return non-nil when HELD proves observed FAMILY is already projected."
@@ -1868,6 +1858,7 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
              (= 0 (process-exit-status process)))
         (progn
           (remhash graph org-glance-cache--refresh-failed-at)
+          (org-glance-config:refresh graph)
           (let ((stamp (org-glance-cache--refresh-stamp graph)))
             (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
               (puthash graph stamp org-glance-cache--refresh-observations)
@@ -1883,14 +1874,14 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 
 (cl-defun org-glance-cache:refresh-async (graph &optional initial)
   "Queue GRAPH's cache reconciliation in a batch Emacs when due.
-INITIAL queues startup work without consuming the first post-open refresh."
+INITIAL bypasses the normal interval for startup and known stale dependencies."
   (let ((active (gethash graph org-glance-cache--refresh-processes))
         (index-worker
          (and (boundp 'org-glance--reindex-processes)
               (gethash (org-glance-graph:directory graph)
                        org-glance--reindex-processes)))
         (now (float-time)))
-    (unless (or (memq graph org-glance-cache--configuration-repairs)
+    (unless (or (memq graph org-glance-cache--rebuilds)
                 (memq graph org-glance-cache--schema-repairs)
                 (and (processp active) (process-live-p active))
                 (and (processp index-worker) (process-live-p index-worker))
@@ -1949,8 +1940,7 @@ INITIAL queues startup work without consuming the first post-open refresh."
   (maphash
    (lambda (_directory graph)
      (condition-case err
-         (when (and (not (or (memq graph org-glance-cache--configuration-repairs)
-                             (memq graph org-glance-cache--schema-repairs)))
+         (when (and (not (memq graph org-glance-cache--schema-repairs))
                     (file-directory-p (org-glance-graph:directory graph)))
            (org-glance-config:refresh graph)
            (org-glance-cache:refresh-async
@@ -2060,13 +2050,25 @@ Reuse the leased reader's projection until another connection commits."
         (gethash (org-glance-headline-metadata:id metadata) ordinary-ids))
       projected))))
 
+(defun org-glance-cache--read-searchable-projection (db)
+  "Return DB's searchable rows or mark a configuration-stale empty snapshot."
+  (or (org-glance-cache--read-projection db)
+      (and org-glance-cache--reader-configuration-stale :configuration-stale)))
+
 (cl-defun org-glance-cache:headlines (graph)
-  "Return GRAPH's searchable metadata, repairing an unverified empty index.
-Return a fresh list of read-only structs.  Wait for pending reconciliation
-before confirming an empty graph."
-  (or (org-glance-cache--read-searchable-once graph #'org-glance-cache--read-projection)
-      (unless org-glance-cache--staging-path
-        (org-glance-cache--resolve-empty-projection graph))))
+  "Return GRAPH's searchable metadata as a fresh list of read-only structs.
+Serve the last committed rows during configuration reconciliation.
+Wait for pending reconciliation before confirming a current empty projection."
+  (let ((rows
+         (or (org-glance-cache--read-searchable-once
+              graph #'org-glance-cache--read-searchable-projection)
+             (unless org-glance-cache--staging-path
+               (org-glance-cache--resolve-empty-projection graph)))))
+    (if (eq rows :configuration-stale)
+        (progn
+          (message "org-glance: last committed headline index is empty; see M-x org-glance-cache-status")
+          nil)
+      rows)))
 
 (defun org-glance-cache--read-searchable-once (graph select)
   "Read SELECT from GRAPH, treating SQLite failures as a stale projection."
@@ -2101,16 +2103,16 @@ before confirming an empty graph."
     (user-error "Headline search requires SQLite support in Emacs"))
   (message "org-glance: checking headline index; waiting for reconciliation...")
   (org-glance-cache--wait-for-refresh graph)
-  (or (org-glance-cache--read-searchable-once graph #'org-glance-cache--read-projection)
+  (or (org-glance-cache--read-searchable-once graph #'org-glance-cache--read-searchable-projection)
       (unless (org-glance-cache--empty-projection-current-p graph)
         (message "org-glance: rebuilding stale headline index...")
         (condition-case err
             (progn
               (org-glance-cache:upgrade graph)
-              (or (org-glance-cache--read-db graph #'org-glance-cache--read-projection)
+              (or (org-glance-cache--read-db graph #'org-glance-cache--read-searchable-projection)
                   (unless (org-glance-cache--empty-projection-current-p graph)
                     (org-glance-cache:recover graph)
-                    (or (org-glance-cache--read-db graph #'org-glance-cache--read-projection)
+                    (or (org-glance-cache--read-db graph #'org-glance-cache--read-searchable-projection)
                         (unless (org-glance-cache--empty-projection-current-p graph)
                           (error "Rebuilt index could not verify its source families"))))))
           (error

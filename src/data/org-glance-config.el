@@ -5,6 +5,7 @@
 
 (declare-function org-glance-config-migrate:import "org-glance-config-migrate")
 (declare-function org-glance-cache--configuration-current-p "org-glance-cache")
+(declare-function org-glance-cache:refresh-async "org-glance-cache" (graph &optional initial))
 
 (defvar org-glance-config--migration-offered (make-hash-table :test 'equal)
   "Directories already offered retired settings migration this session.")
@@ -666,11 +667,11 @@ reading and matching its exact byte revision."
                               (and next (org-glance-config-file:revision snapshot))))
             (setf (org-glance-graph:-config graph) next)
             (when (and (not (eq previous :unread))
-                       (fboundp 'org-glance-cache:reconcile-inventory)
+                       (fboundp 'org-glance-cache:refresh-async)
                        (file-exists-p (org-glance-cache:path graph))
                        (not (equal old-key (org-glance-config:cache-key graph)))
                        (not (org-glance-cache--configuration-current-p graph)))
-              (org-glance-cache:reconcile-inventory graph t))
+              (org-glance-cache:refresh-async graph t))
             (when next
               (dolist (diagnostic (org-glance-settings:diagnostics settings))
                 (display-warning 'org-glance diagnostic)))

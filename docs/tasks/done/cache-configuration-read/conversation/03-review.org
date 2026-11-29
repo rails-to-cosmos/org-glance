@@ -1,0 +1,60 @@
+#+TITLE: Configuration-stale cache read review
+#+DATE: 2026-11-29
+#+AUTHOR: Astra reviewer
+#+VERDICT: request changes
+
+* Identity
+Independently verified the [[file:02-author.org][author handoff]] SHA-256
+=e7275da09132bd8d459c8380dd98bee3490802c28ec4c280ce6f6b6d9d9456cb=,
+every file and retained evidence digest listed there, the original test diff
+=170eabcf9c0d66c3326400b04a30036f97e5cafeee7825b57733e46ce129ae77=
+and the production diff
+=c95a52f21ceb27d2b7dd6d00fcf377f9466b0e4b7ee8ceb74d4b35a5c291415f=.
+Baseline =681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5=.
+
+* New failure
+An explicit rebuild of an open graph reloads configuration before starting
+a fresh staged generation. With newly written parsing settings this queues a
+worker. If that worker commits first, the rebuild aborts. The batch worker
+can enter the same window when the settings file changes between graph open
+and rebuild. The [[file:../../../../bugs/2026-11-29-explicit-cache-rebuild-races-own-worker.org][bug record]] gives the reproduction.
+
+Added one ERT case in =test/test-cache.el= with a real worker. Its existing
+prepublication hook lets any spawned worker finish before commit. The
+assertion requires that the explicit rebuild publish and return its row count.
+The updated =git diff -- test | sha256sum= is
+=3032fc7c9c68679337138c54c8a55a35e0502e1c49662ecb7e4a11f44fd7ce8c=.
+
+#+begin_src sh
+eask emacs --batch -l test/test-helpers.el -l test/test-cache.el --eval "(progn (advice-add 'ert-run-test :around #'org-glance-test--run-isolated) (ert-run-tests-batch-and-exit 'org-glance-config-test-explicit-rebuild-owns-settings-refresh))"
+#+end_src
+
+Result: 1 failed, “org-glance: live generation changed before publication”.
+Preserve stale publication rejection and give the explicit rebuild ownership
+of its configuration refresh. Rerun the new case and the earlier regressions.
+
+* Checks on the original candidate
+The exact six-test command passed independently. It returned the committed
+row while a real worker was gated, adopted the reclassified row after
+publication, and exercised the timer, empty projection and bounded wait.
+
+#+begin_src sh
+OG_CONFIG_VECTORS=/home/akatovda/sync/stuff/glance/test/fixtures/config-file-v1.json OG_CONFIG_SETTINGS_VECTORS=/home/akatovda/sync/stuff/glance/test/fixtures/config-settings-v1.json eask run command test
+#+end_src
+
+813 passed, zero failed, four macOS clipboard tests skipped on Linux.
+Schema migration, strict staged reads, fingerprint ownership for incremental
+writes, JSON revision validation and stale source/frontier mutation tests
+passed. Source inspection confirmed that saving observes canonical family
+frontiers and source digests before publishing the immutable child.
+
+* Performance
+Independently recomputed stale-read medians from all nine samples per arm.
+The available-slot case fell from 725.515 to 4.921 ms and the active-worker
+case from 1901.666 to 0.364 ms. The candidate made zero foreground wait or
+census calls in all samples and launched one worker only for a free slot.
+All graph and reader comparison fingerprints match; all paired warm intervals
+include zero. Foreground stale samples recorded zero collections and a 0 ms
+maximum pause. The retained harness omits worker RSS, CPU and GC pauses.
+The explicit rebuild race incurs a duplicate publication workload and requires
+a repair before this candidate passes.

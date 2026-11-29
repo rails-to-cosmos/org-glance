@@ -1,0 +1,14 @@
+#+TITLE: Explicit cache rebuild races the worker its settings reload schedules
+#+DATE: 2026-11-29
+
+1. Open a graph and add =PLAN Title= before PLAN is a TODO state.
+2. Write the new TODO cycle to JSON and call =org-glance-cache:rebuild= with the open graph.
+3. Let the worker queued by settings reload finish between staging and publication.
+
+The explicit rebuild fails with “live generation changed before publication”.
+Its [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L1309][settings reload]] observes the change and schedules a competing publisher in the
+[[file:../../tasks/done/cache-configuration-read/conversation/02-author.org][candidate]]. The [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L1127][publication guard]] correctly refuses to replace its newer snapshot.
+The [[file:../../tasks/done/cache-configuration-read/conversation/03-review.org][review]] records the failing real SQLite and batch Emacs regression.
+
+* Resolution
+The configuration worker serves committed reads during refresh. Explicit rebuilds own refresh for their graph until publication. The [[file:../../tasks/done/cache-configuration-read/conversation/05-review.org][final review]] verified both regressions.

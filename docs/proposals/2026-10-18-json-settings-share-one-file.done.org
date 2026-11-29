@@ -47,12 +47,10 @@ import and leave JSON absent.
 An existing cache with an empty, missing or obsolete configuration dependency
 requires a complete family reconciliation before notification folding can read
 Rows. =org-glance-cache:refresh-batch= performs that repair first; a current
-dependency retains notification-first ordering. Compatible foreground reads
-remain passive. A configuration mismatch closes the read, waits for an active
-worker, observes current JSON and repairs the dependency before retrying once.
-This exceptional read can wait for a complete census. A worker publication
-already using the observed settings avoids another rebuild. Failed repair
-names =org-glance-reindex= as a recovery action.
+dependency retains notification-first ordering. Foreground reads serve the
+last committed Rows during a configuration mismatch. A stale read or changed
+parsing settings queues a worker, subject to failure backoff. Configuration
+and staged publication checks still guard the complete census.
 
 The former foreground refusal in =src/data/org-glance-cache.el=, function
 =org-glance-cache--read-db=, is recorded in

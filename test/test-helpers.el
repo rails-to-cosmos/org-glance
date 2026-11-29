@@ -47,6 +47,14 @@
       (ert-run-tests-batch-and-exit)
     (advice-remove 'ert-run-test #'org-glance-test--run-isolated)))
 
+(defun org-glance-test:await-cache-worker (graph)
+  "Await GRAPH's scheduled worker and require a successful exit."
+  (let ((process (gethash graph org-glance-cache--refresh-processes)))
+    (should (processp process))
+    (with-timeout (30 (ert-fail "Cache worker exceeded its test deadline"))
+      (while (process-live-p process) (accept-process-output process 0.1)))
+    (should (zerop (process-exit-status process)))))
+
 (cl-defun org-glance-test:save ()
   "Save the current buffer without its echo-area noise."
   (let ((inhibit-message t)) (save-buffer)))

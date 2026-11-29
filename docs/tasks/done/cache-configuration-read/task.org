@@ -1,0 +1,5 @@
+#+TODO: TODO NEXT WAITING | DONE CANCELLED
+* DONE Keep configuration-stale cache reads responsive
+Return the committed rows while a background worker refreshes their interpretation. Verify eventual publication and preserve schema and write checks. Baseline 681ff1d.
+
+Verified by [[file:conversation/05-review.org][independent candidate review]]. Historical commands in the handoffs use the task directory name at measurement time.

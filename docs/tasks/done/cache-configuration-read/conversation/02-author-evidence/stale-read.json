@@ -1,0 +1,487 @@
+{
+  "baseline": {
+    "queue-worker": 725.5151271820068,
+    "active-worker": 1901.6661643981934
+  },
+  "size": 100,
+  "samples_per_pair": 3,
+  "pairs": 3,
+  "runs": {
+    "baseline": [
+      [
+        {
+          "workload": "queue-worker",
+          "samples-ms": [
+            697.2024440765381,
+            812.7791881561279,
+            669.2490577697754
+          ],
+          "work": [
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "workload": "active-worker",
+          "samples-ms": [
+            1933.0604076385498,
+            2153.1851291656494,
+            1901.177167892456
+          ],
+          "work": [
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 20,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 22,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 19,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      [
+        {
+          "workload": "queue-worker",
+          "samples-ms": [
+            737.4444007873535,
+            704.6422958374023,
+            853.283166885376
+          ],
+          "work": [
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "workload": "active-worker",
+          "samples-ms": [
+            1976.6771793365479,
+            1949.9499797821045,
+            1901.6661643981934
+          ],
+          "work": [
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 20,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 20,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 19,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      [
+        {
+          "workload": "queue-worker",
+          "samples-ms": [
+            725.5151271820068,
+            744.7288036346436,
+            682.8508377075195
+          ],
+          "work": [
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 106,
+              "foreground-censuses": 1,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "workload": "active-worker",
+          "samples-ms": [
+            1825.8862495422363,
+            1863.651990890503,
+            1880.2244663238525
+          ],
+          "work": [
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 19,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 20,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 1,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 20,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    ],
+    "candidate": [
+      [
+        {
+          "workload": "queue-worker",
+          "samples-ms": [
+            3.2999515533447266,
+            5.064964294433594,
+            5.182743072509766
+          ],
+          "work": [
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "workload": "active-worker",
+          "samples-ms": [
+            0.2796649932861328,
+            0.36406517028808594,
+            0.4112720489501953
+          ],
+          "work": [
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      [
+        {
+          "workload": "queue-worker",
+          "samples-ms": [
+            3.4711360931396484,
+            5.096912384033203,
+            4.920721054077148
+          ],
+          "work": [
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "workload": "active-worker",
+          "samples-ms": [
+            0.29349327087402344,
+            0.2999305725097656,
+            0.3833770751953125
+          ],
+          "work": [
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      [
+        {
+          "workload": "queue-worker",
+          "samples-ms": [
+            5.239248275756836,
+            4.491329193115234,
+            3.516674041748047
+          ],
+          "work": [
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 1
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "workload": "active-worker",
+          "samples-ms": [
+            0.37598609924316406,
+            0.3705024719238281,
+            0.3039836883544922
+          ],
+          "work": [
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            },
+            {
+              "sqlite-opens": 0,
+              "foreground-censuses": 0,
+              "foreground-worker-waits": 0,
+              "worker-launches": 0
+            }
+          ],
+          "gc-counts": [
+            0,
+            0,
+            0
+          ],
+          "max-gc-pause-ms": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    ]
+  },
+  "candidate": {
+    "queue-worker": 4.920721054077148,
+    "active-worker": 0.36406517028808594
+  }
+}
