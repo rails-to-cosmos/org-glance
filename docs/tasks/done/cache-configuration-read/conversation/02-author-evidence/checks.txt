@@ -1,0 +1,19 @@
+
+(Total of 33 files compiled, 0 skipped)
+   passed  1/6  org-glance-config-test-read-repair-reuses-active-worker (1.032397 sec)
+   passed  2/6  org-glance-config-test-explicit-worker-wait-times-out (0.084656 sec)
+   passed  3/6  org-glance-config-test-classification-rebuilds-an-atomic-generation (0.891286 sec)
+   passed  4/6  org-glance-config-test-peer-generation-reconciles-on-read (2.700727 sec)
+   passed  5/6  org-glance-config-test-read-repair-failure-serves-committed-rows (0.428757 sec)
+   passed  6/6  org-glance-config-test-stale-empty-projection-serves-committed-rows (0.031779 sec)
+Ran 6 tests, 6 results as expected, 0 unexpected (2026-11-29 09:13:04+0100, 5.170507 sec)
+   passed   27/817  org-glance-config-file-test-warm-read-work (0.395289 sec)
+   passed  134/817  org-glance-test:cache-point-addresses-use-indexes (0.379725 sec)
+   passed  351/817  org-glance-test:graph-point-read-work-contract (1.281976 sec)
+Ran 817 tests, 811 results as expected, 0 unexpected, 6 skipped (2026-11-29 09:17:18+0100, 248.552769 sec)
+  SKIPPED  org-glance-config-file-test-vectors
+  SKIPPED  org-glance-config-test-shared-settings-vectors
+  SKIPPED  org-glance-test:clipboard-mac-native-cleanup-race
+  SKIPPED  org-glance-test:clipboard-mac-native-expiry
+  SKIPPED  org-glance-test:clipboard-mac-native-helper-termination
+  SKIPPED  org-glance-test:clipboard-mac-native-replacement-preserved

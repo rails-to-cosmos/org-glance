@@ -1,0 +1,21 @@
+
+(Total of 33 files compiled, 0 skipped)
+   passed  1/1  org-glance-config-test-explicit-rebuild-owns-settings-refresh (0.321703 sec)
+Ran 1 tests, 1 results as expected, 0 unexpected (2026-11-29 09:27:58+0100, 0.321866 sec)
+   passed  1/6  org-glance-config-test-read-repair-reuses-active-worker (1.123755 sec)
+   passed  2/6  org-glance-config-test-explicit-worker-wait-times-out (0.081185 sec)
+   passed  3/6  org-glance-config-test-classification-rebuilds-an-atomic-generation (0.825438 sec)
+   passed  4/6  org-glance-config-test-peer-generation-reconciles-on-read (2.478766 sec)
+   passed  5/6  org-glance-config-test-read-repair-failure-serves-committed-rows (0.436931 sec)
+   passed  6/6  org-glance-config-test-stale-empty-projection-serves-committed-rows (0.035220 sec)
+Ran 6 tests, 6 results as expected, 0 unexpected (2026-11-29 09:28:04+0100, 4.982244 sec)
+   passed   26/818  org-glance-config-file-test-vectors (0.001056 sec)
+   passed   27/818  org-glance-config-file-test-warm-read-work (0.299036 sec)
+   passed   69/818  org-glance-config-test-shared-settings-vectors (0.047911 sec)
+   passed  135/818  org-glance-test:cache-point-addresses-use-indexes (0.386179 sec)
+   passed  352/818  org-glance-test:graph-point-read-work-contract (1.410412 sec)
+Ran 818 tests, 814 results as expected, 0 unexpected, 4 skipped (2026-11-29 09:32:09+0100, 243.510442 sec)
+  SKIPPED  org-glance-test:clipboard-mac-native-cleanup-race
+  SKIPPED  org-glance-test:clipboard-mac-native-expiry
+  SKIPPED  org-glance-test:clipboard-mac-native-helper-termination
+  SKIPPED  org-glance-test:clipboard-mac-native-replacement-preserved

@@ -1,0 +1,93 @@
+#+TITLE: Explicit rebuild owns settings reconciliation
+#+DATE: 2026-11-29
+#+AUTHOR: Sol developer
+
+* Candidate
+
+Baseline =681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5=.
+The repair addresses the failure in [[file:03-review.org][the first review]].
+=org-glance-cache:rebuild= owns reconciliation for its graph from preflight
+through staged publication. The existing queue declines requests for that
+graph during the rebuild, including requests from settings reload and its
+hooks. The binding ends on return or error. Other graphs can queue workers.
+SQLite's publication check still rejects a competing generation.
+
+The production diff SHA-256 is
+=96d5c44c8887fe47167cfe8355ebf766cd3261817d7eeadb9655d55197376c84=
+for =git diff -- src/data/org-glance-cache.el src/data/org-glance-config.el=.
+The test diff SHA-256 is
+=3032fc7c9c68679337138c54c8a55a35e0502e1c49662ecb7e4a11f44fd7ce8c=
+for =git diff -- test=, matching the review's frozen tests.
+
+#+begin_example
+2beaec647ee068b8e5414b7b6650379c09a046c06dd1563f11fe1a361561bc3d  AGENTS.md
+16e71b15e7a911a01a779db8dd572546eee7ad1df5d8b13d4dc7697ac5d83fb7  CHANGELOG.org
+b7fda7358d5edbe9d81316b098318f0eb221f2de8c5d8038e5fae4cc7613d958  docs/invariants.org
+a0c804747bb6e8e54bb3cfba5eced471a32585276992ffea4d94b07de889f069  docs/proposals/2026-10-16-passive-cache-publication.done.org
+90aad5a83f1bc993b86ef30a14fd42bad0a6e07f37e102d56914f832a302f10f  docs/proposals/2026-10-18-json-settings-share-one-file.done.org
+e75091bc19a7f8134e31c9245e552259d0720b319dfd203fcc75942da93db981  src/data/org-glance-cache.el
+3776ba5f8ca7a985b877a37c270ee2657fe3fe2b3c536dcfe56bf1badc8a1c13  src/data/org-glance-config.el
+dd1c917db56c734c2c52c305189608999950a37a4d8a3bd5e05fcbf3e15e71a3  test/test-cache.el
+9a008d6f4d4a2545ae99caf070651bfea928edaf00eb497186c38475a896dac9  test/test-config.el
+7e2b5240f0f5359986522d4d6f57c61995314e96501e559961f93aac1f42e8ac  test/test-helpers.el
+278b74a95ecd03110f23f65246e3739aad10d0b748501fa1f179a74f3991cda0  test/test-storage.el
+#+end_example
+
+* Correctness
+
+- =eask recompile= compiled 33 files without warnings.
+- The exact [[file:03-review.org::*New failure][explicit rebuild command]] passed. The exact [[file:01-red.org::*Reproduction command][original command]] passed all six cases.
+- The [[file:03-review.org::*Checks on the original candidate][vector-enabled full suite command]] passed 814 cases with four macOS clipboard skips and zero failures in 243.510 seconds. This includes the warm configuration and indexed point-read work contracts.
+- =git diff --check= passed.
+- [[file:04-author-evidence/checks.txt][Correctness output excerpts]].
+
+* Performance
+
+Compiled baseline and candidate on Linux x86-64, GNU Emacs 31.1.90,
+Eask 0.12.9 and Intel Core i9-10980XE. Comparisons ran serially on logical
+CPU 15 with build and test jobs held. The rebuild fixture uses 101 families
+and alternates two JSON configurations, checking the returned row count,
+reclassified title and current receipt after every run. The stale fixture
+uses 100 families and verifies the returned title and eventual fresh receipt.
+
+#+begin_src sh
+taskset -c 15 python3 -B docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/rebuild.py
+taskset -c 15 python3 -B tools/bench.py readers --baseline 681ff1d --quick --sizes 100 --samples 5 --pairs 3
+taskset -c 15 python3 -B docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/stale-read.py
+#+end_src
+
+| Workload | Baseline median ms | Candidate median ms |
+|-
+| Explicit rebuild after settings edit | 1537.5185 | 755.2347 |
+| Warm UI point read | 0.11025 | 0.10749 |
+| Stale point read, worker slot available | 712.4677 | 3.5818 |
+| Stale point read, worker active | 1820.8339 | 0.3512 |
+
+Explicit rebuilds ran two censuses per baseline sample and one per candidate
+sample, with zero refresh worker launches in either revision. Stale candidate
+reads recorded zero foreground censuses, waits and SQLite opens, and launched
+a worker only when the slot was available. Warm reader work and fingerprints
+match. Its 95% paired delta interval was -0.01100 to +0.00228 ms. The prior
+[[file:02-author.org::*Performance][standard graph comparison]] covers the
+unchanged warm graph point-read path. This iteration remeasured the warm
+reader, stale reader and explicit rebuild.
+
+The explicit rebuild fixture recorded maximum Emacs GC pauses of 62.400 ms
+in the baseline and 0 ms in the candidate through =post-gc-hook=. Both warm
+and stale foreground reader runs recorded zero collections in their timed
+operations. Worker GC pauses, CPU time and RSS were unmeasured.
+
+[[file:04-author-evidence/rebuild.json][Rebuild samples]],
+[[file:04-author-evidence/readers.json][Warm reader samples]] and
+[[file:04-author-evidence/stale-read.json][Stale read samples]].
+The retained [[file:04-author-evidence/rebuild.py][comparison driver]] and
+[[file:04-author-evidence/rebuild.el][Emacs fixture]] rerun the explicit rebuild measure.
+
+#+begin_example
+3f61f85932768c69e84b2deb041861b7cfa2db21ef77739871646699ae70c65c  docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/checks.txt
+ea2367a48748e52afbc4f6b857eda2e1d8b1e1577ab2e3e595b31be406dd4f21  docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/readers.json
+ef500dd15d794f047d1bd1fd63de54784f6d54961b10788e06a82fc129368431  docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/rebuild.el
+a13065a7ecd29e847bb50c1323f9275ce1d2b8e31a097a9b6ebf5be0c742a5db  docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/rebuild.json
+709e831ddf6f0a1e6f5944bcc3f177ec3127b7f6e74ccd7c6b2e9ac7882c7598  docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/rebuild.py
+2454e5c1598b09b0a70cf5de3a28ed6b9c3529d4da0eb640c32bcf31d96052f9  docs/tasks/active/cache-configuration-read/conversation/04-author-evidence/stale-read.json
+#+end_example

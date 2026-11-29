@@ -827,8 +827,12 @@ today, up from 50.
     synchronous commit boundary. Explicit cache refresh and inventory
     reconciliation remain synchronous maintenance operations. Failed workers
     consume the refresh interval before every automatic retry.
-    A configuration mismatch closes the reader, waits for its active worker, refreshes settings, reconciles once and retries a fresh snapshot; nested repair refuses and failure names =org-glance-reindex=.
-    Timer work for that graph waits until the synchronous repair leaves; compatible worker publications prevent duplicate rebuilds.
+    Schema-compatible reads pin the last committed Rows during a configuration mismatch.
+    A stale read or changed parsing settings requests the same deduplicated worker as startup, with the usual failure backoff.
+    Successful workers observe current settings and invalidate affected views after publication.
+    An explicit rebuild owns settings reconciliation for its graph until publication or failure.
+    Staged reads retain their configuration checks.
+    Operations that require an active worker to finish use =org-glance-cache-refresh-wait-timeout= and leave the worker running on timeout.
     Pinned by
     =graph-open-queues-cache-refresh-off-caller-thread=,
     =cache-refresh-async-uses-an-isolated-emacs-process=,
@@ -844,10 +848,11 @@ today, up from 50.
     =warm-proof-requires-an-org-glance-family-projection=,
     =headline-read-never-enters-reconciliation=,
     =org-glance-config-test-peer-generation-reconciles-on-read=,
-    =org-glance-config-test-read-repair-refreshes-settings-after-closing-reader=,
+    =org-glance-config-test-classification-rebuilds-an-atomic-generation=,
     =org-glance-config-test-read-repair-reuses-active-worker=,
-    =org-glance-config-test-read-repair-prevents-recursion=,
-    =org-glance-config-test-read-repair-failure-has-an-action=,
+    =org-glance-config-test-stale-staging-read-refuses-incompatible-rows=,
+    =org-glance-config-test-read-repair-failure-serves-committed-rows=,
+    =org-glance-config-test-explicit-worker-wait-times-out=,
     =cache-refresh-never-yields-on-the-caller-thread= and
     =explicit-refresh-detects-after-nonblocking-read=.
     Enforced by
@@ -1124,7 +1129,8 @@ three saves per fixture. Baseline:
 * Storage migrations and empty search contracts
 
 49. Canonical layout versions use =meta/SCHEMA=; private cache versions use SQLite =user_version=; ordered migrations commit after success, preserve immutable event bytes and admitted evidence, and refuse unsupported future schemas.
-50. Empty searchable projections await pending reconciliation and verify canonical inventory before reporting emptiness; stale indexes repair automatically, while empty graphs, filter misses and failed repairs have distinct messages.
+50. Empty searchable projections with current configuration await pending reconciliation and verify canonical inventory before reporting emptiness; stale indexes repair automatically, while empty graphs, filter misses and failed repairs have distinct messages.
+    A configuration-stale committed empty projection returns immediately and reports its status.
 
 - =storage-adoption-is-idempotent-and-preserves-canonical-bytes= verifies layout 0→1, missing-step refusal, retry and unchanged MANIFEST/event bytes.
 - =storage-refuses-future-canonical-formats= refuses newer store markers, MANIFESTs and event envelopes before canonical publication.
@@ -1136,7 +1142,8 @@ three saves per fixture. Baseline:
 - =empty-filtered-views-repair-missing-indexes= requires tag-list and overview recovery; =verified-deleted-graph-stays-empty= covers tombstones before and after compaction without repeated rebuilds.
 - Empty-search verification includes legacy data.org roots and tolerates retained tombstone evidence after canonical directory GC.
 - =storage-format-checks-are-per-operation= requires one preflight per batched mutation; =cache-current-schema-skips-creation-work= forbids DDL in healthy writes and restores missing derived tables.
-- =cache-read-migrates-schema-and-configuration-together= requires a point read to complete both repairs before returning metadata.
+- =cache-read-migrates-schema-and-configuration-together= requires schema migration before metadata returns and eventual configuration publication.
+- =org-glance-config-test-stale-empty-projection-serves-committed-rows= requires an immediate empty result while a worker is gated.
 - Final correctness validation runs 783 ERT tests: 777 passes, six fixture/platform skips, zero failures; 33 production files compile warning-free.
 - Five alternating compiled process pairs against =113814b= at N=100 and five samples retain equal fingerprints and semantic work; compatibility lookups measure 20.006→17.777 ms per 100 and materialize measures 5.149→5.151 ms.
 - The same comparison measures compaction 2.677→2.814 ms (paired 95% delta interval +0.032…+0.244 ms) and plain editor open 2.078→2.150 ms (+0.008…+0.101 ms); warm editor lookups increase below one microsecond; the user accepted these latency costs on 2026-11-09.

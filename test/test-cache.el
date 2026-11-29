@@ -2164,6 +2164,20 @@ body
                (should-not (sqlite-select db "SELECT name FROM sqlite_master WHERE name='obsolete_cache'"))))
       (should (eq 'current (org-glance-cache-status (org-glance-graph:directory graph)))))))
 
+(ert-deftest org-glance-config-test-explicit-rebuild-owns-settings-refresh ()
+  "Publish the fresh schema even when the rebuild discovers new settings."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
+    (org-glance-test:write (org-glance-config-file:path dir)
+     "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+    (let ((org-glance-cache--recovery-publication-hook
+           (lambda ()
+             (when (gethash graph org-glance-cache--refresh-processes)
+               (org-glance-test:await-cache-worker graph)))))
+      (should (= 1 (org-glance-cache:rebuild graph))))
+    (should (equal "Title" (org-glance-headline-metadata:title
+                           (org-glance-cache:headline graph "cached"))))))
+
 (ert-deftest org-glance-test:cache-rebuild-keeps-live-state-on-failure-and-evidence ()
   "Preserve committed rows on failure and retain missing admitted events."
   (org-glance-test:with-graph graph

@@ -145,9 +145,15 @@
        (org-glance-test:org-with-id "* PLAN Title" id) 10)
       (org-glance-cache:reconcile-inventory graph t)
       (should (equal "PLAN Title" (org-glance-headline-metadata:title (org-glance-cache:headline graph id))))
-      (org-glance-test:publish-config graph
+      (org-glance-test:write (org-glance-config-file:path dir)
        "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+      (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
+                 (lambda (&rest _) (ert-fail "Timer ran a foreground inventory census"))))
+        (org-glance-cache--inventory-tick)
+        (should (equal "PLAN Title" (org-glance-headline-metadata:title
+                                     (org-glance-cache:headline graph id)))))
       (should-not (org-glance-graph:-config-error graph))
+      (org-glance-test:await-cache-worker graph)
       (should (org-glance-cache--configuration-current-p graph))
       (let ((row (org-glance-cache:headline graph id)))
         (should (equal "Title" (org-glance-headline-metadata:title row)))
@@ -183,74 +189,36 @@
       (sqlite-close db))))
 
 (ert-deftest org-glance-config-test-peer-generation-reconciles-on-read ()
-  "Read every row after one automatic repair of an incompatible dependency."
+  "Read committed rows while a worker repairs an incompatible dependency."
   (dolist (fingerprint '("" "peer" nil))
     (org-glance-test:with-graph graph
       (org-glance-graph:add graph (org-glance-test:headline "cached" "* TODO Cached"))
       (org-glance-cache:reconcile-inventory graph t)
       (org-glance-config-test--cache-dependency graph fingerprint)
-      (let ((repairs 0)
-            (reconcile (symbol-function 'org-glance-cache:reconcile-inventory)))
-        (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
-                   (lambda (&rest args) (cl-incf repairs) (apply reconcile args))))
-          (dotimes (_ 2)
-            (let ((rows (org-glance-cache:headlines graph)))
-              (should (= 1 (length rows)))
-              (should (equal "Cached" (org-glance-headline-metadata:title (car rows)))))))
-        (should (= 1 repairs)))
+      (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
+                 (lambda (&rest _) (ert-fail "Read ran a foreground inventory census"))))
+        (let ((rows (org-glance-cache:headlines graph)))
+          (should (equal '("Cached") (mapcar #'org-glance-headline-metadata:title rows))))
+        (org-glance-test:await-cache-worker graph))
       (should (org-glance-cache--configuration-current-p graph)))))
 
-(ert-deftest org-glance-config-test-read-repair-refreshes-settings-after-closing-reader ()
-  "Reparse with current settings after closing the failed reader exactly once."
+(ert-deftest org-glance-config-test-read-repair-failure-serves-committed-rows ()
+  "Keep committed rows available after a worker launch failure and back off."
   (org-glance-test:with-graph graph
-    (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
+    (org-glance-graph:add graph (org-glance-test:headline "cached" "* Cached"))
     (org-glance-cache:reconcile-inventory graph t)
     (org-glance-config-test--cache-dependency graph "peer")
-    (org-glance-test:write (org-glance-config-file:path dir)
-     "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
-    (let ((held-db (org-glance-cache--read-db graph #'identity t))
-          (reconcile (symbol-function 'org-glance-cache:reconcile-inventory))
-          (repairs 0))
+    (let ((attempts 0))
       (cl-letf (((symbol-function 'make-process)
-                 (lambda (&rest _) (ert-fail "Repair spawned a competing worker")))
-                ((symbol-function 'org-glance-cache:reconcile-inventory)
-                 (lambda (&rest args)
-                   (cl-incf repairs)
-                   (should-error (sqlite-select held-db "SELECT 1"))
-                   (org-glance-cache:refresh-async graph t)
-                   (org-glance-cache--inventory-tick)
-                   (apply reconcile args))))
-        (let ((row (org-glance-cache:headline graph "cached")))
-          (should (equal "Title" (org-glance-headline-metadata:title row)))
-          (should (equal "PLAN" (org-glance-headline-metadata:state row)))))
-      (should (= 1 repairs)))))
-
-(ert-deftest org-glance-config-test-read-repair-failure-has-an-action ()
-  "Bound repair attempts and retain a manual action when recovery fails."
-  (dolist (failure '(nil t))
-    (org-glance-test:with-graph graph
-      (org-glance-cache:reconcile-inventory graph t)
-      (org-glance-config-test--cache-dependency graph "peer")
-      (let ((repairs 0))
-        (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
-                   (lambda (&rest _)
-                     (cl-incf repairs)
-                     (when failure (error "Source changed")))))
-          (let ((error (should-error
-                        (org-glance-cache--read-db
-                         graph (lambda (_) (ert-fail "Read incompatible rows")))
-                        :type 'user-error)))
-            (should (string-match-p "M-x org-glance-reindex" (error-message-string error)))
-            (when failure
-              (should (string-match-p "Source changed" (error-message-string error))))))
-        (should (= 1 repairs)))
-      (should-not (memq graph org-glance-cache--configuration-repairs))
-      (should-not (org-glance-cache--configuration-current-p graph))
-      (should-not (org-glance-cache:headlines graph))
-      (should (org-glance-cache--configuration-current-p graph)))))
+                 (lambda (&rest _) (cl-incf attempts) (error "Injected launch failure"))))
+        (dotimes (_ 2)
+          (should (equal "Cached" (org-glance-headline-metadata:title
+                                   (org-glance-cache:headline graph "cached")))))
+        (should (= 1 attempts))))
+    (should-not (org-glance-cache--configuration-current-p graph))))
 
 (ert-deftest org-glance-config-test-read-repair-reuses-active-worker ()
-  "Wait for an active worker and adopt its settings without a second rebuild."
+  "Serve the committed title while a worker awaits release, then its new row."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
     (org-glance-cache:reconcile-inventory graph t)
@@ -258,50 +226,73 @@
     (org-glance-test:write (org-glance-config-file:path dir)
      "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
     (let* ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
-           (buffer (generate-new-buffer " *org-glance-config-worker-test*"))
-           (process (make-process
-                     :name "org-glance-config-worker-test" :buffer buffer
-                     :command (org-glance-cache--worker-command graph)
-                     :connection-type 'pipe :noquery t :sentinel #'ignore)))
-      (puthash graph process org-glance-cache--refresh-processes)
+           (command (org-glance-cache--worker-command graph))
+           (process
+            (cl-letf (((symbol-function 'org-glance-cache--worker-command)
+                       (lambda (_graph)
+                         (append '("sh" "-c" "read -r gate && exec \"$@\"" "sh") command))))
+              (org-glance-cache:refresh-async graph t)
+              (gethash graph org-glance-cache--refresh-processes)))
+           (buffer (process-buffer process)))
       (unwind-protect
-          (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
-                     (lambda (&rest _) (ert-fail "Read duplicated the worker rebuild"))))
+          (progn
+            (with-timeout (2 (ert-fail "Point read waited for the gated worker"))
+              (should (equal "PLAN Title" (org-glance-headline-metadata:title
+                                           (org-glance-cache:headline graph "cached")))))
+            (should (eq process (gethash graph org-glance-cache--refresh-processes)))
+            (process-send-string process "release\n")
+            (with-timeout (30 (ert-fail "Worker failed to publish after release"))
+              (while (process-live-p process) (accept-process-output process 0.1)))
+            (should (zerop (process-exit-status process)))
             (let ((row (org-glance-cache:headline graph "cached")))
               (should (equal "PLAN" (org-glance-headline-metadata:state row)))
               (should (equal "Title" (org-glance-headline-metadata:title row))))
-            (should (= 0 (process-exit-status process)))
             (should (org-glance-cache--configuration-current-p graph)))
         (when (process-live-p process) (delete-process process))
         (kill-buffer buffer)))))
 
-(ert-deftest org-glance-config-test-read-repair-prevents-recursion ()
-  "Refuse nested repairs and stale staging reads before starting maintenance."
+(ert-deftest org-glance-config-test-stale-staging-read-refuses-incompatible-rows ()
+  "Refuse stale staging rows before publication."
   (org-glance-test:with-graph graph
     (org-glance-cache:reconcile-inventory graph t)
     (org-glance-config-test--cache-dependency graph "peer")
-    (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
-               (lambda (&rest _) (ert-fail "Nested read started a rebuild"))))
-      (let ((org-glance-cache--configuration-repairs (list graph)))
-        (should-error (org-glance-cache:headlines graph)
-                      :type 'org-glance-cache-configuration-stale))
-      (let ((org-glance-cache--staging-path (org-glance-cache:path graph)))
-        (should-error (org-glance-cache:headlines graph)
-                      :type 'org-glance-cache-configuration-stale)))))
+    (let ((org-glance-cache--staging-path (org-glance-cache:path graph)))
+      (should-error (org-glance-cache:headlines graph)
+                    :type 'org-glance-cache-configuration-stale))))
 
-(ert-deftest org-glance-config-test-read-repair-adopts-a-winning-publication ()
-  "A compatible competing publication permits the read after a lost build."
+(ert-deftest org-glance-config-test-stale-empty-projection-serves-committed-rows ()
+  "Return an empty committed projection while a worker holds the graph."
   (org-glance-test:with-graph graph
-    (org-glance-graph:add graph (org-glance-test:headline "cached" "* TODO Cached"))
     (org-glance-cache:reconcile-inventory graph t)
     (org-glance-config-test--cache-dependency graph "peer")
-    (let ((reconcile (symbol-function 'org-glance-cache:reconcile-inventory)))
-      (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
-                 (lambda (&rest args)
-                   (apply reconcile args)
-                   (error "Live generation changed before publication"))))
-        (should (equal "Cached" (org-glance-headline-metadata:title
-                                 (org-glance-cache:headline graph "cached"))))))))
+    (let ((process (make-process :name "org-glance-empty-worker"
+                                 :command '("cat") :connection-type 'pipe :noquery t)))
+      (puthash graph process org-glance-cache--refresh-processes)
+      (unwind-protect
+          (with-timeout (2 (ert-fail "Empty projection waited for the gated worker"))
+            (should-not (org-glance-cache:headlines graph))
+            (should (process-live-p process)))
+        (delete-process process)
+        (remhash graph org-glance-cache--refresh-processes)))))
+
+(defvar org-glance-cache-refresh-wait-timeout)
+
+(ert-deftest org-glance-config-test-explicit-worker-wait-times-out ()
+  "Bound a required wait and leave the active worker running."
+  (org-glance-test:with-graph graph
+    (let ((process (make-process :name "org-glance-gated-worker"
+                                 :command '("cat") :connection-type 'pipe :noquery t))
+          (org-glance-cache-refresh-wait-timeout 0.05))
+      (puthash graph process org-glance-cache--refresh-processes)
+      (unwind-protect
+          (progn
+            (let ((err (with-timeout (2 (ert-fail "Required wait has no deadline"))
+                         (should-error (org-glance-cache--wait-for-refresh graph)
+                                       :type 'user-error))))
+              (should (string-match-p "timed out" (downcase (error-message-string err)))))
+            (should (process-live-p process)))
+        (delete-process process)
+        (remhash graph org-glance-cache--refresh-processes)))))
 
 (ert-deftest org-glance-config-test-worker-repairs-dependency-before-relay ()
   "Repair stale dependencies before folding a pending external Snapshot."
@@ -349,6 +340,7 @@
       (org-glance-cache:reconcile-families graph (list id))
       (should-not (org-glance-cache--configuration-current-p graph))
       (should (= 1 (length (org-glance-cache:headlines graph))))
+      (org-glance-test:await-cache-worker graph)
       (should (org-glance-cache--configuration-current-p graph)))))
 
 (ert-deftest org-glance-config-test-publication-rejects-changed-json-revision ()

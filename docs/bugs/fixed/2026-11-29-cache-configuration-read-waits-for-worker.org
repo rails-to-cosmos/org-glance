@@ -1,0 +1,25 @@
+#+TITLE: A stale configuration freezes interactive cache reads
+#+DATE: 2026-11-29
+
+* Symptom
+A point read displays “reconciling cache configuration; waiting for current
+rows...” and stops accepting input until the active worker finishes. The
+session inventory timer can also run the entire census on the editor thread.
+
+* Reproduction
+1. Publish a headline named =PLAN Title= before defining PLAN as a TODO state.
+2. Mark the SQLite configuration receipt stale and write the updated TODO
+   configuration to disk.
+3. Start the normal cache worker behind a pipe gate and read the headline.
+   The read waits for the gate. The committed row should return with its old
+   title. Once released, the worker should publish =Title= with state =PLAN=.
+
+* Evidence
+The [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L281][read handler]]
+calls the [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L999][synchronous repair and unbounded wait]].
+The [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-config.el#L668][settings reload]]
+also calls the census. The [[file:../../tasks/done/cache-configuration-read/conversation/01-red.org][regression handoff]]
+records the executable reproduction.
+
+* Resolution
+The configuration worker serves committed reads during refresh. Explicit rebuilds own refresh for their graph until publication. The [[file:../../tasks/done/cache-configuration-read/conversation/05-review.org][final review]] verified both regressions.

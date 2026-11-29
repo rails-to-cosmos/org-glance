@@ -1,0 +1,45 @@
+#+TITLE: Final review of configuration-stale cache reads
+#+DATE: 2026-11-29
+#+AUTHOR: Astra reviewer
+#+VERDICT: pass
+
+* Candidate
+Pass for the production diff
+=96d5c44c8887fe47167cfe8355ebf766cd3261817d7eeadb9655d55197376c84=
+on =681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5= with frozen test diff
+=3032fc7c9c68679337138c54c8a55a35e0502e1c49662ecb7e4a11f44fd7ce8c=.
+Verified both diffs, the [[file:04-author.org][revised handoff]]
+=771165b18bf0c5eb4eaaf1d86f209875a586cbfb4e0baaff5c15023ef6e87e01=
+and all listed file and measurement digests.
+
+* Correctness
+Independently reran the exact [[file:01-red.org::*Reproduction command][six regression command]] (6/6)
+and [[file:03-review.org::*New failure][explicit rebuild command]] (1/1). The point read returned
+the prior title while the worker was gated and the updated classification
+after release. The explicit rebuild observed new settings and published its
+own fresh generation. Its dynamic graph-scoped binding covers configuration
+reload, hooks and staged publication and unwinds on success or error.
+The queue checks graph identity. An independent writer's competing
+publication still fails the SQLite version check.
+
+Seven additional cases passed independently, including canonical rebuild
+work, failure recovery, combined schema/config migration, staged commit
+rejection, incremental writer fingerprint ownership and both shared
+configuration vectors. The author ran the full 818-case suite with both
+fixtures, yielding 814 passes and four macOS clipboard skips on Linux.
+The source, tests and evidence matched their frozen identities throughout
+the review. Both reported defects have passing regressions.
+
+* Performance
+Recomputed the medians and work counts from the nine samples per revision
+and workload in the [[file:04-author-evidence/rebuild.json][explicit rebuild]]
+and [[file:04-author-evidence/stale-read.json][stale read measurements]].
+Rebuild latency fell from 1537.52 ms to 755.23 ms as two censuses became one.
+Each candidate rebuild launched zero refresh workers. A stale read that
+queued the worker fell from 712.47 ms to 3.58 ms. With a worker active, it
+fell from 1820.83 ms to 0.35 ms with zero foreground waits, censuses or
+additional launches. The [[file:04-author-evidence/readers.json][warm point read]]
+retained equal fingerprints, with a paired 95% delta interval of -0.0110 to
++0.0023 ms. Maximum foreground GC pause for the rebuild fell from 62.400 ms
+to 0 ms. Warm and stale read timings saw zero collections. RSS, worker CPU
+and worker GC pauses were unmeasured.

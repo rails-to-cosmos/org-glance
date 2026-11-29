@@ -151,7 +151,7 @@
         (should (= 2 checks))))))
 
 (ert-deftest org-glance-test:cache-read-migrates-schema-and-configuration-together ()
-  "Repair both dependencies before a point read returns committed metadata."
+  "Migrate the schema before reading and converge on current configuration."
   (org-glance-test:with-graph graph
     (org-glance-test:publish-config graph "{\"format\":1}")
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
@@ -164,6 +164,8 @@
             (sqlite-execute db "UPDATE configuration_dependency SET fingerprint='stale'")
             (should (equal "Alpha" (org-glance-headline-metadata:title
                                     (org-glance-cache:headline graph "a"))))
+            (unless (org-glance-cache--configuration-current-p graph)
+              (org-glance-test:await-cache-worker graph))
             (should (org-glance-cache--configuration-current-p graph))
             (should (equal '((12)) (sqlite-select db "PRAGMA user_version"))))
         (sqlite-close db)))))

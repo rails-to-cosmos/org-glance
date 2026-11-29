@@ -1,0 +1,95 @@
+#+TITLE: Configuration-stale cache read repair
+#+DATE: 2026-11-29
+#+AUTHOR: Sol developer
+
+* Candidate
+
+Baseline =681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5=.
+The production diff SHA-256 is
+=c95a52f21ceb27d2b7dd6d00fcf377f9466b0e4b7ee8ceb74d4b35a5c291415f=
+for =git diff -- src/data/org-glance-cache.el src/data/org-glance-config.el=.
+The test diff SHA-256 is
+=170eabcf9c0d66c3326400b04a30036f97e5cafeee7825b57733e46ce129ae77=
+for =git diff -- test=, matching the [[file:01-red.org][red handoff]].
+
+- =org-glance-cache--call-reader= finishes the compatible committed snapshot and requests the existing isolated refresh worker when its configuration receipt differs.
+- =org-glance-config:refresh= requests the same worker on a parsing dependency change. A successful worker updates the parent's settings observation and notifies views of a changed publication.
+- The worker slot and failure backoff apply to both entry points. A foreground read serves its committed Rows even when the worker fails to start.
+- A stale empty snapshot returns immediately with status feedback. An empty snapshot using current configuration follows the existing verification path.
+- Schema migration and staged configuration admission retain their guards. Required waits time out after five seconds by default via =org-glance-cache-refresh-wait-timeout= and leave the active worker running.
+
+#+begin_example
+2beaec647ee068b8e5414b7b6650379c09a046c06dd1563f11fe1a361561bc3d  AGENTS.md
+16e71b15e7a911a01a779db8dd572546eee7ad1df5d8b13d4dc7697ac5d83fb7  CHANGELOG.org
+29fac01b4e2639ae51f5f1f1c28a27dd53e72980074e95f53b18401d7e0b8af8  docs/invariants.org
+a0c804747bb6e8e54bb3cfba5eced471a32585276992ffea4d94b07de889f069  docs/proposals/2026-10-16-passive-cache-publication.done.org
+90aad5a83f1bc993b86ef30a14fd42bad0a6e07f37e102d56914f832a302f10f  docs/proposals/2026-10-18-json-settings-share-one-file.done.org
+68a8402050f391fa1a3dc8d61b795e7fac8823784f4b369fe3dcc9ed928f5658  src/data/org-glance-cache.el
+3776ba5f8ca7a985b877a37c270ee2657fe3fe2b3c536dcfe56bf1badc8a1c13  src/data/org-glance-config.el
+9a008d6f4d4a2545ae99caf070651bfea928edaf00eb497186c38475a896dac9  test/test-config.el
+7e2b5240f0f5359986522d4d6f57c61995314e96501e559961f93aac1f42e8ac  test/test-helpers.el
+278b74a95ecd03110f23f65246e3739aad10d0b748501fa1f179a74f3991cda0  test/test-storage.el
+#+end_example
+
+* Correctness
+
+- =eask recompile= compiled 33 files with zero warnings.
+- The exact selector and command in [[file:01-red.org::*Reproduction command][the red handoff]] passed all six regressions. A source-only attempt before recompilation loaded older bytecode in the child Emacs and failed receipt convergence. The command passed with both caller and worker rebuilt from the candidate.
+- =eask run command test= finished in 248.553 seconds with 811 passes, zero failures and six skips. Two cases require opt-in shared vector fixtures and four require macOS. The warm configuration read and both point-read work contracts passed.
+- =git diff --check= passed.
+- [[file:02-author-evidence/checks.txt][Correctness output excerpts]].
+
+* Performance
+
+Compiled checkout and pinned baseline on Linux x86-64, GNU Emacs 31.1.90,
+Eask 0.12.9 and Intel Core i9-10980XE. Runs were serial on logical CPU 15
+with ordinary desktop processes active on the host. The comparative timing
+window excluded build and test jobs apart from each driver's own setup
+compilations. All workloads used disposable 100-family stores.
+
+#+begin_src sh
+taskset -c 15 python3 tools/bench.py graph --baseline 681ff1d --quick --sizes 100 --samples 5 --pairs 3
+taskset -c 15 python3 tools/bench.py readers --baseline 681ff1d --quick --sizes 100 --samples 5 --pairs 3
+taskset -c 15 python3 docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/stale-read.py
+#+end_src
+
+| Workload | Baseline ms | Candidate ms | Paired 95% delta interval (ms) |
+|-
+| Graph UI point read, 100 lookups | 11.0483 | 11.4703 | -0.7105 to +0.9487 |
+| Graph compatibility point read, 100 lookups | 17.4217 | 18.0905 | -0.8712 to +2.1944 |
+| Warm UI reader, per lookup | 0.1118 | 0.1127 | -0.0047 to +0.0059 |
+| Stale point read, worker slot available | 725.5151 | 4.9207 | unmeasured |
+| Stale point read, worker active | 1901.6662 | 0.3641 | unmeasured |
+
+Graph and reader fingerprints and work counters match across all rows and
+paired intervals span zero. The stale experiment uses three alternating pairs
+with three samples per process. It keeps the source and result title fixed,
+invalidates the receipt before each measure and checks that a fresh receipt
+is published afterward. The active-worker experiment inserts a 350 ms shell
+gate before starting the real batch Emacs. The no-worker baseline executes
+one foreground census with 106 SQLite opens, while the candidate opens zero
+SQLite connections and launches one worker. With an active worker, the
+baseline records 19–22 foreground wait calls and one SQLite open, while
+the candidate records zero waits, censuses, opens and additional launches.
+
+The warmed and stale foreground point reads recorded no Emacs collections
+in either revision, so maximum observed GC pause was 0 ms for those timed
+operations. The stale harness captures individual pauses through the
+foreground Emacs =post-gc-hook=. Child-process GC pauses and RSS were
+unmeasured. The graph insertion control had collections; its standard
+harness records sums per sample and leaves individual pause maxima unmeasured.
+
+[[file:02-author-evidence/graph.json][Graph samples]],
+[[file:02-author-evidence/readers.json][Reader samples]] and
+[[file:02-author-evidence/stale-read.json][Stale read samples]].
+The retained [[file:02-author-evidence/stale-read.py][comparison driver]] and
+[[file:02-author-evidence/stale-read.el][Emacs fixture]] rerun the stale measure.
+
+#+begin_example
+2ed1054ebefedf9e7a97d15db40adbf746b57680b754890951b5fc23eacd4fea  docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/checks.txt
+0bad946f9968b41a71611ad6f89b914b3b7db9e2a2fede28707f0fc1d39c275c  docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/graph.json
+a4b30519b3e19d9a9f510f173f9ab0f72ed0798ac87d6f13499a9c3610c6bf93  docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/readers.json
+3765af93f4747c59446b4d0d7d8f02787f9464c38ec35e26b1c0fb4d83621fbc  docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/stale-read.el
+705dc97abd0e118bf33a12a2edd39a656d6450d90c12086a1c51f5f07ca72df1  docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/stale-read.json
+d9e2be38186af3021ec1f688d2f105a7d9b91e59b4321cf1fd06360c6d0509c0  docs/tasks/active/cache-configuration-read/conversation/02-author-evidence/stale-read.py
+#+end_example

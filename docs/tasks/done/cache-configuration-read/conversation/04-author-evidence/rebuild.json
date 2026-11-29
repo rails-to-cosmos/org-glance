@@ -1,0 +1,202 @@
+{
+  "baseline": "681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5",
+  "size": 101,
+  "samples_per_pair": 3,
+  "pairs": 3,
+  "runs": {
+    "baseline": [
+      {
+        "samples-ms": [
+          1537.5185012817383,
+          1513.9470100402832,
+          1512.1769905090332
+        ],
+        "work": [
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          }
+        ],
+        "gc-counts": [
+          1,
+          1,
+          1
+        ],
+        "max-gc-pause-ms": [
+          54.46005800000003,
+          58.93970799999998,
+          61.17113299999999
+        ]
+      },
+      {
+        "samples-ms": [
+          1601.1793613433838,
+          1693.5374736785889,
+          1485.220193862915
+        ],
+        "work": [
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          }
+        ],
+        "gc-counts": [
+          1,
+          1,
+          1
+        ],
+        "max-gc-pause-ms": [
+          56.47524400000003,
+          55.529740999999966,
+          58.04110499999998
+        ]
+      },
+      {
+        "samples-ms": [
+          1779.8042297363281,
+          1574.4552612304688,
+          1526.9298553466797
+        ],
+        "work": [
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 2,
+            "refresh-worker-launches": 0
+          }
+        ],
+        "gc-counts": [
+          1,
+          1,
+          1
+        ],
+        "max-gc-pause-ms": [
+          58.358277000000015,
+          60.45088100000001,
+          62.400204000000016
+        ]
+      }
+    ],
+    "candidate": [
+      {
+        "samples-ms": [
+          755.2347183227539,
+          1065.7005310058594,
+          831.7015171051025
+        ],
+        "work": [
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          }
+        ],
+        "gc-counts": [
+          0,
+          0,
+          0
+        ],
+        "max-gc-pause-ms": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "samples-ms": [
+          813.3466243743896,
+          717.6558971405029,
+          817.9423809051514
+        ],
+        "work": [
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          }
+        ],
+        "gc-counts": [
+          0,
+          0,
+          0
+        ],
+        "max-gc-pause-ms": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "samples-ms": [
+          722.3265171051025,
+          714.0817642211914,
+          738.4045124053955
+        ],
+        "work": [
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          },
+          {
+            "censuses": 1,
+            "refresh-worker-launches": 0
+          }
+        ],
+        "gc-counts": [
+          0,
+          0,
+          0
+        ],
+        "max-gc-pause-ms": [
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "median_ms": {
+    "baseline": 1537.5185012817383,
+    "candidate": 755.2347183227539
+  }
+}
