@@ -14,6 +14,7 @@ Notable user-facing changes.  Versions date-based
 ** Fixed
 
 - Open Overview buffers in change-log mode recover peer title edits when their Snapshot payload arrives after the notice.
+- Change-log readers reconcile source after a consumed log segment changes or disappears and keep retrying its pending payloads.
 - =org-glance-cache.el= serves committed rows while changed workflow settings reconcile in a background process.
 - =org-glance-cache-refresh-wait-timeout= bounds required waits for an active reconciliation process.
 

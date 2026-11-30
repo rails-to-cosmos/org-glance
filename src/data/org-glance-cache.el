@@ -1890,6 +1890,9 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defvar org-glance-cache--pending-log-position nil
   "Last pending key inspected by the resident refresh process and its root.")
 
+(defvar org-glance-cache--known-log-segments nil
+  "Segment keys observed by the resident refresh process and their root.")
+
 (defun org-glance-cache--change-log-crash (phase)
   (when (equal (getenv "ORG_GLANCE_TEST_CHANGE_LOG_CRASH") phase)
     (signal-process (emacs-pid) 9)))
@@ -1953,7 +1956,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
           (org-glance-cache--prepare-family graph id))))))
 
 (defun org-glance-cache--retry-log-row (db graph directory row)
-  (pcase-let ((`(,key ,_ ,line) row))
+  (pcase-let ((`(,key ,_ ,line ,_) row))
     (pcase (org-glance-change-log:pending-record line)
       (`("put" ,id ,event)
        (when-let* ((plan (org-glance-cache--pending-log-plan graph directory key id event)))
@@ -1970,10 +1973,11 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
   "Re-observe ready work in one pending page and return changed family IDs."
   (let* ((held (and (equal directory (car org-glance-cache--pending-log-position))
                     (cdr org-glance-cache--pending-log-position)))
-         (page (org-glance-change-log:pending-page db (or held '("" 0))))
+         (page (org-glance-change-log:pending-page db (or held '("" 0 ""))))
          changed)
     (setq org-glance-cache--pending-log-position
-          (when page (cons directory (seq-take (car (last page)) 2))))
+          (when-let* ((last-row (car (last page))))
+            (list directory (nth 0 last-row) (nth 1 last-row) (nth 3 last-row))))
     (dolist (row page)
       (condition-case problem
           (when-let* ((id (org-glance-cache--retry-log-row db graph directory row)))
@@ -1982,12 +1986,47 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                         (car row) (cadr row) (error-message-string problem)))))
     changed))
 
+(defun org-glance-cache--missing-log-cursors (db root keys)
+  "Return held cursors whose keys are missing from the current discovery."
+  (if (equal root (car org-glance-cache--known-log-segments))
+      (cl-loop for key in (cl-set-difference (cdr org-glance-cache--known-log-segments)
+                                            keys :test #'equal)
+               for held = (org-glance-change-log:cursor db key)
+               when held collect (cons key held))
+    (cl-remove-if (lambda (entry) (member (car entry) keys))
+                  (org-glance-change-log:cursors db))))
+
+(defun org-glance-cache--change-log-reset-crash (phase)
+  (when (equal (getenv "ORG_GLANCE_TEST_CHANGE_LOG_RESET_CRASH") phase)
+    (signal-process (emacs-pid) 9)))
+
+(defun org-glance-cache--recover-log-cursors (graph expired)
+  "Reconcile GRAPH's source and retire EXPIRED in the staged publication."
+  (let* ((previous-hook org-glance-cache--recovery-publication-hook)
+         (org-glance-cache--recovery-publication-hook
+          (lambda ()
+            (when previous-hook (funcall previous-hook))
+            (org-glance-cache--change-log-reset-crash "before"))))
+    (org-glance-cache--with-staged-generation
+     graph
+     (lambda ()
+       (org-glance-cache--reconcile-in-stage graph t :include-legacy t)
+       (org-glance-cache--with-db
+        graph
+        (lambda (db)
+          (org-glance-cache--transaction
+           db (lambda ()
+                (org-glance-change-log:reset-cursors db expired)
+                (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1")))))))
+    (org-glance-cache--change-log-reset-crash "after")))
+
 (defun org-glance-cache--refresh-change-log (directory)
   (let* ((org-glance-graph-after-open-functions nil)
          (graph (org-glance-graph directory))
          (published 0)
          changed
-         owned-stamps)
+         owned-stamps
+         expired)
     (unless (file-exists-p (org-glance-cache:path graph))
       (org-glance-cache--reconcile-now graph))
     (org-glance-cache--with-db
@@ -2007,38 +2046,54 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                                 (org-glance-change-log:account-owned-snapshot db appended))))))
                 (setf (alist-get (car stamp) owned-stamps nil nil #'equal) (cdr stamp)))))
          (error (message "org-glance: change-log relay will retry: %s" (error-message-string problem))))
-       (dolist (segment (org-glance-change-log:segments directory))
-         (pcase-let* ((`(,key ,path) segment)
-                      (bytes (org-glance-change-log:read-segment path))
-                      (expected (org-glance-change-log:cursor db key))
-                      (scan (org-glance-change-log:scan
-                             bytes (or expected org-glance-change-log:empty-cursor))))
-           (let ((records (plist-get scan :records)))
-             (while records
-               (pcase-let* ((first (pop records))
-                            (`(,_ ,effect ,id ,_) first)
-                            (group (list first)))
-                 (when (equal effect "put")
-                   (while (and records (equal effect (nth 1 (car records)))
-                               (equal id (nth 2 (car records))))
-                     (push (pop records) group)))
-                 (let* ((end (caar group))
-                        (next (org-glance-change-log:cursor-at bytes end))
-                        (prepared (org-glance-cache--prepare-change-log-group
-                                   graph id bytes (or (car-safe expected) 0) (nreverse group)))
-                        (plan (car prepared))
-                        (pending (cdr prepared)))
-                   (org-glance-cache--transaction
-                    db (lambda ()
-                         (when plan
-                           (org-glance-cache--apply-log-family db graph id plan))
-                         (org-glance-change-log:write-progress db key expected next pending)
-                         (when plan (org-glance-cache--change-log-crash "before"))))
-                   (when plan
-                     (org-glance-cache--change-log-crash "after")
-                     (cl-incf published)
-                     (cl-pushnew id changed :test #'equal))
-                   (setq expected next)))))))
+       (let* ((segments (org-glance-change-log:segments directory))
+              (keys (mapcar #'car segments))
+              (missing (org-glance-cache--missing-log-cursors db directory keys)))
+         (dolist (candidate missing)
+           (if (org-glance-change-log:segment-absent-p directory (car candidate))
+               (push candidate expired)
+             (push (car candidate) keys)))
+         (dolist (segment segments)
+           (pcase-let* ((`(,key ,path) segment)
+                        (bytes (condition-case problem
+                                   (org-glance-change-log:read-segment path)
+                                 (file-error
+                                  (message "org-glance: change-log segment unavailable %s: %s"
+                                           key (error-message-string problem))
+                                  nil)))
+                        (expected (org-glance-change-log:cursor db key))
+                        (scan (and bytes (org-glance-change-log:scan
+                                          bytes (or expected org-glance-change-log:empty-cursor)))))
+             (if (and expected (memq (plist-get scan :blocked) '(replaced segment-too-large)))
+                 (push (cons key expected) expired)
+               (let ((records (plist-get scan :records)))
+                 (while records
+                   (pcase-let* ((first (pop records))
+                                (`(,_ ,effect ,id ,_) first)
+                                (group (list first)))
+                     (when (equal effect "put")
+                       (while (and records (equal effect (nth 1 (car records)))
+                                   (equal id (nth 2 (car records))))
+                         (push (pop records) group)))
+                     (let* ((end (caar group))
+                            (next (org-glance-change-log:cursor-at bytes end))
+                            (prepared (org-glance-cache--prepare-change-log-group
+                                       graph id bytes (or (car-safe expected) 0) (nreverse group)))
+                            (plan (car prepared))
+                            (pending (cdr prepared)))
+                       (org-glance-cache--transaction
+                        db (lambda ()
+                             (when plan
+                               (org-glance-cache--apply-log-family db graph id plan))
+                             (org-glance-change-log:write-progress db key expected next pending)
+                             (when plan (org-glance-cache--change-log-crash "before"))))
+                       (when plan
+                         (org-glance-cache--change-log-crash "after")
+                         (cl-incf published)
+                         (cl-pushnew id changed :test #'equal))
+                       (setq expected next))))))))
+         (when expired (org-glance-cache--recover-log-cursors graph expired))
+         (setq org-glance-cache--known-log-segments (cons directory keys)))
        (dolist (id (org-glance-cache--retry-log-pending db graph directory))
          (cl-incf published)
          (cl-pushnew id changed :test #'equal))
@@ -2047,6 +2102,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                         (json-serialize (list :generation generation :published published
                                               :families (vconcat changed)
                                               :pending (if (org-glance-change-log:pending-p db) t :false)
+                                              :rescan (if expired t :false)
                                               :ownedStamps (vconcat (mapcar #'vconcat owned-stamps))))
                         "\n")))))))
 
@@ -2100,6 +2156,8 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
 (defun org-glance-cache--refresh-published (graph receipt)
   "Notify GRAPH's consumers of the committed cache state in RECEIPT."
   (remhash graph org-glance-cache--refresh-failed-at)
+  (when (eq t (plist-get receipt :rescan))
+    (remhash graph org-glance-cache--change-log-seen))
   (if (eq t (plist-get receipt :pending))
       (puthash graph (+ (float-time) 1) org-glance-cache--change-log-pending)
     (remhash graph org-glance-cache--change-log-pending))

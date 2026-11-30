@@ -3,6 +3,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'org-id)
+(require 'seq)
 (require 'sqlite)
 (require 'subr-x)
 
@@ -118,7 +119,8 @@ An oversized segment returns :segment-too-large."
 (defun org-glance-change-log:initialise (db)
   "Install private change-log cursors and pending observations on DB."
   (sqlite-execute db "CREATE TABLE IF NOT EXISTS change_log_cursor (segment TEXT PRIMARY KEY, byte_offset INTEGER NOT NULL, prefix_sha256 TEXT NOT NULL)")
-  (sqlite-execute db "CREATE TABLE IF NOT EXISTS change_log_pending (segment TEXT NOT NULL, byte_offset INTEGER NOT NULL, notice TEXT NOT NULL, PRIMARY KEY(segment, byte_offset))"))
+  (sqlite-execute db "CREATE TABLE IF NOT EXISTS change_log_pending (segment TEXT NOT NULL, byte_offset INTEGER NOT NULL, notice TEXT NOT NULL, PRIMARY KEY(segment, byte_offset))")
+  (sqlite-execute db "CREATE TABLE IF NOT EXISTS change_log_detached_pending (segment TEXT NOT NULL, byte_offset INTEGER NOT NULL, notice TEXT NOT NULL, retired_prefix TEXT NOT NULL, PRIMARY KEY(segment,byte_offset,retired_prefix))"))
 
 (defun org-glance-change-log:cursor (db segment)
   "Read the committed cursor for SEGMENT from DB."
@@ -126,6 +128,11 @@ An oversized segment returns :segment-too-large."
                         db "SELECT byte_offset,prefix_sha256 FROM change_log_cursor WHERE segment=?"
                         (vector segment)))))
     (cons (car row) (cadr row))))
+
+(defun org-glance-change-log:cursors (db)
+  "Return DB's saved cursor positions by segment key."
+  (mapcar (lambda (row) (cons (car row) (cons (nth 1 row) (nth 2 row))))
+          (sqlite-select db "SELECT segment,byte_offset,prefix_sha256 FROM change_log_cursor")))
 
 (defun org-glance-change-log:write-progress (db segment expected next pending)
   "Write NEXT and PENDING for SEGMENT in the caller's row transaction.
@@ -140,19 +147,35 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
   (sqlite-execute db "INSERT INTO change_log_cursor(segment,byte_offset,prefix_sha256) VALUES(?,?,?) ON CONFLICT(segment) DO UPDATE SET byte_offset=excluded.byte_offset,prefix_sha256=excluded.prefix_sha256"
                   (vector segment (car next) (cdr next))))
 
+(defun org-glance-change-log:reset-cursors (db expired)
+  "Retire EXPIRED cursor positions in the authoritative publication transaction."
+  (dolist (entry expired)
+    (let ((key (car entry))
+          (expected (cdr entry)))
+      (unless (equal expected (org-glance-change-log:cursor db key))
+        (error "Change-log cursor advanced during reset: %s" key))
+      (sqlite-execute db "INSERT OR IGNORE INTO change_log_detached_pending SELECT segment,byte_offset,notice,? FROM change_log_pending WHERE segment=?"
+                      (vector (cdr expected) key))
+      (sqlite-execute db "DELETE FROM change_log_pending WHERE segment=?" (vector key))
+      (sqlite-execute db "DELETE FROM change_log_cursor WHERE segment=?" (vector key)))))
+
 (defun org-glance-change-log:pending-page (db position)
   "Read up to 64 pending rows in DB after POSITION."
-  (sqlite-select db "SELECT segment,byte_offset,notice FROM change_log_pending WHERE (segment,byte_offset)>(?,?) ORDER BY segment,byte_offset LIMIT 64"
-                 (vconcat position)))
+  (pcase-let ((`(,key ,end ,retired) position))
+    (sqlite-select db "SELECT segment,byte_offset,notice,'' AS retired_prefix FROM (SELECT segment,byte_offset,notice FROM change_log_pending WHERE (segment,byte_offset)>(?,?) ORDER BY segment,byte_offset LIMIT 64) UNION ALL SELECT segment,byte_offset,notice,retired_prefix FROM (SELECT segment,byte_offset,notice,retired_prefix FROM change_log_detached_pending WHERE (segment,byte_offset,retired_prefix)>(?,?,?) ORDER BY segment,byte_offset,retired_prefix LIMIT 64) ORDER BY segment,byte_offset,retired_prefix LIMIT 64"
+                   (vector key end key end retired))))
 
 (defun org-glance-change-log:pending-p (db)
   "Return whether DB has any unresolved notices."
-  (sqlite-select db "SELECT 1 FROM change_log_pending LIMIT 1"))
+  (sqlite-select db "SELECT 1 FROM change_log_pending UNION ALL SELECT 1 FROM change_log_detached_pending LIMIT 1"))
 
 (defun org-glance-change-log:retire-pending (db row)
   "Retire ROW from DB in its publishing transaction, when still current."
-  (sqlite-execute db "DELETE FROM change_log_pending WHERE segment=? AND byte_offset=? AND notice=?"
-                  (vconcat row))
+  (if (string-empty-p (nth 3 row))
+      (sqlite-execute db "DELETE FROM change_log_pending WHERE segment=? AND byte_offset=? AND notice=?"
+                      (vconcat (seq-take row 3)))
+    (sqlite-execute db "DELETE FROM change_log_detached_pending WHERE segment=? AND byte_offset=? AND notice=? AND retired_prefix=?"
+                    (vconcat row)))
   (= 1 (caar (sqlite-select db "SELECT changes()"))))
 
 (defun org-glance-change-log:pending-record (line)
@@ -192,6 +215,21 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
                                           directory #'file-regular-p #'org-glance-change-log:segment-number)
                              collect (list (format "%s/%s/%s" scope writer file)
                                            (expand-file-name file directory))))))
+
+(defun org-glance-change-log:segment-absent-p (root key)
+  "Return non-nil when ROOT conclusively lacks the scoped segment KEY."
+  (pcase (split-string key "/")
+    (`(,scope ,writer ,name)
+     (let ((storage (pcase scope ("portable" 'portable) ("local" 'local))))
+       (when (and storage (org-glance-change-log:writer-id-p writer)
+                  (org-glance-change-log:segment-number name))
+         (let* ((base (org-glance-change-log--stream root storage))
+                (directory (expand-file-name writer base)))
+           (unless (or (file-symlink-p base) (file-symlink-p directory))
+             (condition-case nil
+                 (not (member name (directory-files directory nil nil t)))
+               (file-missing t)
+               (file-error nil)))))))))
 
 (defun org-glance-change-log:segment-stamp (key path)
   "Return PATH's observed file stamp under its stream KEY."
