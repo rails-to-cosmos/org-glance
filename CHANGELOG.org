@@ -5,6 +5,8 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.64.1.0.20261130.0
+
 ** Added
 
 - Snapshot publication preserves Message seals and refuses protected content changes and tombstones.
