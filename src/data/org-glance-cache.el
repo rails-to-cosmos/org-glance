@@ -1884,6 +1884,12 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defvar org-glance-cache--change-log-publications (make-hash-table :test #'eq :weakness 'key)
   "Last peer row publication generation announced for each open graph.")
 
+(defvar org-glance-cache--change-log-pending (make-hash-table :test #'eq :weakness 'key)
+  "Time when each graph with pending change-log work can retry.")
+
+(defvar org-glance-cache--pending-log-position nil
+  "Last pending key inspected by the resident refresh process and its root.")
+
 (defun org-glance-cache--change-log-crash (phase)
   (when (equal (getenv "ORG_GLANCE_TEST_CHANGE_LOG_CRASH") phase)
     (signal-process (emacs-pid) 9)))
@@ -1922,6 +1928,59 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
     (equal epoch (org-glance-cache--inventory-proof
                   (org-glance-cache--inventory-event-ids
                    (org-glance-graph:headline-data-path graph id))))))
+
+(defun org-glance-cache--apply-log-family (db graph id plan)
+  (org-glance-cache--apply-family
+   db plan (lambda () (org-glance-cache--prepare-family graph id)))
+  (org-glance-cache--project-family-compatibility-changes db graph (list id))
+  (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1"))
+
+(defun org-glance-cache--pending-log-plan (graph root key id event)
+  (let* ((scope (cond ((string-prefix-p "portable/" key) 'portable)
+                      ((string-prefix-p "local/" key) 'local)))
+         (family (and scope (org-glance-change-log:family-path root scope id)))
+         (version (and family (expand-file-name (concat "versions/" event "/") family))))
+    (when (and version
+               (file-regular-p (expand-file-name "data.org" version))
+               (file-regular-p (expand-file-name "meta.json" version))
+               (equal (file-truename family) (org-glance-graph:headline-data-path graph id)))
+      (org-glance-graph--with-source-context
+        (when (cl-find-if (lambda (entry)
+                           (and (equal (org-glance-version:id entry) event)
+                                (eq (org-glance-version:kind entry) 'snapshot)
+                                (org-glance-version:valid entry)))
+                         (org-glance-version:history family id))
+          (org-glance-cache--prepare-family graph id))))))
+
+(defun org-glance-cache--retry-log-row (db graph directory row)
+  (pcase-let ((`(,key ,_ ,line) row))
+    (pcase (org-glance-change-log:pending-record line)
+      (`("put" ,id ,event)
+       (when-let* ((plan (org-glance-cache--pending-log-plan graph directory key id event)))
+         (when (org-glance-cache--transaction
+                db (lambda ()
+                     (when (org-glance-change-log:retire-pending db row)
+                       (org-glance-cache--apply-log-family db graph id plan)
+                       (org-glance-cache--change-log-crash "before")
+                       t)))
+           (org-glance-cache--change-log-crash "after")
+           id))))))
+
+(defun org-glance-cache--retry-log-pending (db graph directory)
+  "Re-observe ready work in one pending page and return changed family IDs."
+  (let* ((held (and (equal directory (car org-glance-cache--pending-log-position))
+                    (cdr org-glance-cache--pending-log-position)))
+         (page (org-glance-change-log:pending-page db (or held '("" 0))))
+         changed)
+    (setq org-glance-cache--pending-log-position
+          (when page (cons directory (seq-take (car (last page)) 2))))
+    (dolist (row page)
+      (condition-case problem
+          (when-let* ((id (org-glance-cache--retry-log-row db graph directory row)))
+            (push id changed))
+        (error (message "org-glance: change-log observation remains pending at %s:%d: %s"
+                        (car row) (cadr row) (error-message-string problem)))))
+    changed))
 
 (defun org-glance-cache--refresh-change-log (directory)
   (let* ((org-glance-graph-after-open-functions nil)
@@ -1972,10 +2031,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                    (org-glance-cache--transaction
                     db (lambda ()
                          (when plan
-                           (org-glance-cache--apply-family
-                            db plan (lambda () (org-glance-cache--prepare-family graph id)))
-                           (org-glance-cache--project-family-compatibility-changes db graph (list id))
-                           (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1"))
+                           (org-glance-cache--apply-log-family db graph id plan))
                          (org-glance-change-log:write-progress db key expected next pending)
                          (when plan (org-glance-cache--change-log-crash "before"))))
                    (when plan
@@ -1983,10 +2039,14 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                      (cl-incf published)
                      (cl-pushnew id changed :test #'equal))
                    (setq expected next)))))))
+       (dolist (id (org-glance-cache--retry-log-pending db graph directory))
+         (cl-incf published)
+         (cl-pushnew id changed :test #'equal))
        (let ((generation (or (caar (sqlite-select db "SELECT generation FROM change_log_publication")) 0)))
          (princ (concat "org-glance change-log receipt "
                         (json-serialize (list :generation generation :published published
                                               :families (vconcat changed)
+                                              :pending (if (org-glance-change-log:pending-p db) t :false)
                                               :ownedStamps (vconcat (mapcar #'vconcat owned-stamps))))
                         "\n")))))))
 
@@ -2040,6 +2100,9 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
 (defun org-glance-cache--refresh-published (graph receipt)
   "Notify GRAPH's consumers of the committed cache state in RECEIPT."
   (remhash graph org-glance-cache--refresh-failed-at)
+  (if (eq t (plist-get receipt :pending))
+      (puthash graph (+ (float-time) 1) org-glance-cache--change-log-pending)
+    (remhash graph org-glance-cache--change-log-pending))
   (when-let* ((owned (plist-get receipt :ownedStamps)))
     (let ((seen (gethash graph org-glance-cache--change-log-seen)))
       (dolist (stamp owned)
@@ -2207,11 +2270,13 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                     (now (float-time))
                     (relay-due (and (plist-get relay :pending)
                                     (>= (- now (or (plist-get relay :last-start) 0)) 2)))
+                    (pending-at (gethash graph org-glance-cache--change-log-pending))
+                    (pending-due (and pending-at (>= now pending-at)))
                     (active (org-glance-cache--active-refresh graph)))
-               (when (or due relay-due (not (eq mode 'only)))
+               (when (or due relay-due pending-due (not (eq mode 'only)))
                  (unless (eq mode 'only) (org-glance-config:refresh graph))
                  (org-glance-cache:refresh-async
-                  graph (or due relay-due (and (not (eq mode 'only))
+                  graph (or due relay-due pending-due (and (not (eq mode 'only))
                                               (org-glance-graph--external-pending-p graph))))
                  (when (and (not active) (org-glance-cache--active-refresh graph))
                    (when due (puthash graph stamps org-glance-cache--change-log-seen))

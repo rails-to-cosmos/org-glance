@@ -140,6 +140,27 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
   (sqlite-execute db "INSERT INTO change_log_cursor(segment,byte_offset,prefix_sha256) VALUES(?,?,?) ON CONFLICT(segment) DO UPDATE SET byte_offset=excluded.byte_offset,prefix_sha256=excluded.prefix_sha256"
                   (vector segment (car next) (cdr next))))
 
+(defun org-glance-change-log:pending-page (db position)
+  "Read up to 64 pending rows in DB after POSITION."
+  (sqlite-select db "SELECT segment,byte_offset,notice FROM change_log_pending WHERE (segment,byte_offset)>(?,?) ORDER BY segment,byte_offset LIMIT 64"
+                 (vconcat position)))
+
+(defun org-glance-change-log:pending-p (db)
+  "Return whether DB has any unresolved notices."
+  (sqlite-select db "SELECT 1 FROM change_log_pending LIMIT 1"))
+
+(defun org-glance-change-log:retire-pending (db row)
+  "Retire ROW from DB in its publishing transaction, when still current."
+  (sqlite-execute db "DELETE FROM change_log_pending WHERE segment=? AND byte_offset=? AND notice=?"
+                  (vconcat row))
+  (= 1 (caar (sqlite-select db "SELECT changes()"))))
+
+(defun org-glance-change-log:pending-record (line)
+  "Decode saved pending LINE into an effect, family and event."
+  (cdar (plist-get (org-glance-change-log:scan
+                    (encode-coding-string line 'utf-8-unix)
+                    org-glance-change-log:empty-cursor)
+                   :records)))
 
 (defun org-glance-change-log:mode ()
   "Return the session's managed-family delivery mode."
@@ -293,12 +314,17 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
       (error "Invalid change-log obligation"))
     (list scope (cdar records) line)))
 
-(defun org-glance-change-log--relay-source (root scope family event)
+(defun org-glance-change-log:family-path (root scope family)
+  "Return FAMILY's scoped data directory within ROOT."
   (let* ((base (expand-file-name (if (eq scope 'local) ".org-glance/local/data" ".org-glance/data") root))
-         (directory (if (> (length family) 2)
-                        (expand-file-name (concat (substring family 0 2) "/" (substring family 2)) base)
-                      (expand-file-name family base))))
-    (expand-file-name (concat "versions/" event "/meta.json") directory)))
+         (shard (if (> (length family) 2)
+                    (concat (substring family 0 2) "/" (substring family 2))
+                  family)))
+    (expand-file-name shard base)))
+
+(defun org-glance-change-log--relay-source (root scope family event)
+  (expand-file-name (concat "versions/" event "/meta.json")
+                    (org-glance-change-log:family-path root scope family)))
 
 (defun org-glance-change-log:drain-relay (root appended)
   "Deliver ROOT's committed obligations, calling APPENDED after each append."
