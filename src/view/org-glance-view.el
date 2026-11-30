@@ -210,6 +210,21 @@ another view.  STALE-FN and RELOAD-FN register pull refresh, else `g' only."
   (or (org-glance-graph:live-meta graph id)
       (user-error "%s" org-glance-view--stale-message)))
 
+(defvar org-glance-cache-after-peer-commit-functions)
+
+(defun org-glance-view--refresh-visible (graph)
+  (dolist (buffer (buffer-list))
+    (when (and (eq (buffer-local-value 'org-glance-view--graph buffer) graph)
+               (buffer-local-value 'org-glance-view--stale buffer)
+               (get-buffer-window buffer 'visible))
+      (with-current-buffer buffer
+        (org-glance-view--refresh-when-stale)))))
+
+(defun org-glance-view--peer-committed (graph)
+  (run-at-time 0 nil #'org-glance-view--refresh-visible graph))
+
+(add-hook 'org-glance-cache-after-peer-commit-functions #'org-glance-view--peer-committed)
+
 (add-hook 'org-glance-graph-after-commit-functions
           #'org-glance-view--graph-committed)
 

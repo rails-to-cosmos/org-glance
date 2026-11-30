@@ -10,6 +10,7 @@
 (require 'org-glance-utils)
 (require 'org-glance-headline)
 (require 'org-glance-version)
+(require 'org-glance-change-log)
 (require 'org-glance-storage)
 
 (declare-function org-glance-cache:headline "org-glance-cache")
@@ -276,7 +277,8 @@ heal their own git conflicts here.  Errors are demoted (invariant 9).")
       (org-glance-config:current graph)
       (f-mkdir-full-path (org-glance-graph:data-path graph))
       (f-mkdir-full-path (org-glance-graph:meta-path graph))
-      (f-touch (org-glance-graph:headline-meta-path graph))
+      (let ((wal (org-glance-graph:headline-meta-path graph)))
+        (unless (f-file-p wal) (f-touch wal)))
       (org-glance-graph--ensure-gitattributes graph)    ; invariant 8's WAL allowlist
       (org-glance-graph--ensure-gitignore graph)         ; cache/ is per-machine
       (org-glance-graph--resolve-jsonl-conflicts graph)  ; heal markers a pre-driver sync left
@@ -585,7 +587,7 @@ Registering the same CALLBACK for GRAPH more than once has no effect."
 (cl-defstruct (org-glance-publication
                (:conc-name org-glance-publication:))
   graph id version contents metadata revision source-version source-digest
-  (phase 'prepared) frontier (require-candidate t))
+  (phase 'prepared) frontier (require-candidate t) change-log)
 
 (defvar org-glance-graph--edit-publication nil
   "Receipt supplying the exact source during an edit's compatibility projection.")
@@ -853,6 +855,9 @@ Errors and quits leave RECEIPT retryable, including after event rename."
               (user-error "Headline %s changed; save refused" id))
             (when (cl-find "legacy" history :key #'org-glance-version:producer :test #'equal)
               (org-glance-version:migrate-legacy dir id))
+            (setf (org-glance-publication:change-log receipt)
+                  (org-glance-change-log:queue-snapshot
+                   (org-glance-graph:directory graph) final id (org-glance-version:id version)))
             (org-glance-version--publish
              version (org-glance-publication:contents receipt) observation
              (apply-partially #'org-glance-graph--message-digest graph))))

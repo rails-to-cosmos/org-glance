@@ -2,6 +2,7 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'org-id)
 (require 'sqlite)
 (require 'subr-x)
 
@@ -94,7 +95,7 @@ An oversized segment returns :segment-too-large."
      ((or (< from 0) (> from size)
           (and (> from 0) (/= (aref raw (1- from)) ?\n))
           (not (equal (cdr cursor)
-                      (secure-hash 'sha256 (substring raw 0 from)))))
+                      (secure-hash 'sha256 raw 0 from))))
       (list :cursor cursor :blocked 'replaced))
      (t
       (while (and (< from size) (not blocked))
@@ -110,7 +111,7 @@ An oversized segment returns :segment-too-large."
                 (setq from (1+ lf))
                 (push (cons from notice) records)))))))
       (list :cursor (if (= from (car cursor)) cursor
-                      (cons from (secure-hash 'sha256 (substring raw 0 from))))
+                      (org-glance-change-log:cursor-at raw from))
             :records (nreverse records)
             :blocked blocked)))))
 
@@ -138,6 +139,212 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
                     (vector segment (car entry) (cdr entry))))
   (sqlite-execute db "INSERT INTO change_log_cursor(segment,byte_offset,prefix_sha256) VALUES(?,?,?) ON CONFLICT(segment) DO UPDATE SET byte_offset=excluded.byte_offset,prefix_sha256=excluded.prefix_sha256"
                   (vector segment (car next) (cdr next))))
+
+
+(defun org-glance-change-log:mode ()
+  "Return the session's managed-family delivery mode."
+  (pcase (getenv "GLANCE_CHANGE_LOG")
+    ("dual" 'dual)
+    ("only" 'only)
+    (_ 'legacy)))
+
+(defun org-glance-change-log--stream (root scope)
+  (expand-file-name (if (eq scope 'portable) ".org-glance/log" ".org-glance/local/log") root))
+
+(cl-defun org-glance-change-log--entries (directory accepts matches)
+  (when (and (file-directory-p directory) (not (file-symlink-p directory)))
+    (cl-loop for name in (directory-files directory nil nil)
+             for path = (expand-file-name name directory)
+             when (and (funcall matches name) (funcall accepts path) (not (file-symlink-p path)))
+             collect name)))
+
+(defun org-glance-change-log:segments (root)
+  "Return (identity path) entries for ROOT's portable and private streams."
+  (cl-loop for scope in '(portable local)
+           for base = (org-glance-change-log--stream root scope)
+           append
+           (cl-loop for writer in (org-glance-change-log--entries
+                                   base #'file-directory-p #'org-glance-change-log:writer-id-p)
+                    for directory = (expand-file-name writer base)
+                    append
+                    (cl-loop for file in (org-glance-change-log--entries
+                                          directory #'file-regular-p #'org-glance-change-log:segment-number)
+                             collect (list (format "%s/%s/%s" scope writer file)
+                                           (expand-file-name file directory))))))
+
+(defun org-glance-change-log:segment-stamp (key path)
+  "Return PATH's observed file stamp under its stream KEY."
+  (when-let* ((attributes (file-attributes path)))
+    (append (list key (file-attribute-size attributes)
+                  (file-attribute-inode-number attributes))
+            (time-convert (file-attribute-modification-time attributes) 'list)
+            (time-convert (file-attribute-status-change-time attributes) 'list))))
+
+(defun org-glance-change-log:read-segment (path)
+  "Read the bounded raw byte prefix at PATH."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally path nil 0 (1+ org-glance-change-log:segment-limit))
+    (buffer-string)))
+
+(defun org-glance-change-log:cursor-at (raw end)
+  "Return the cursor for byte END of RAW."
+  (cons end (secure-hash 'sha256 raw 0 end)))
+
+(cl-defstruct org-glance-change-log--writer directory (number 0) (bytes 0))
+
+(defvar org-glance-change-log--writers (make-hash-table :test #'equal)
+  "Process-owned writer by stream directory.")
+
+(defun org-glance-change-log--claim-writer (base)
+  (make-directory base t)
+  (when (file-symlink-p base)
+    (error "Change-log directory is a symlink: %s" base))
+  (let ((directory (expand-file-name (downcase (org-id-uuid)) base)))
+    (condition-case nil
+        (progn
+          (make-directory directory)
+          (make-org-glance-change-log--writer :directory directory))
+      (file-already-exists (org-glance-change-log--claim-writer base)))))
+
+(defun org-glance-change-log--writer-path (writer)
+  (expand-file-name (format "%08d.jsonl" (org-glance-change-log--writer-number writer))
+                    (org-glance-change-log--writer-directory writer)))
+
+(defun org-glance-change-log--append (base bytes)
+  (let* ((writer (or (gethash base org-glance-change-log--writers)
+                     (puthash base (org-glance-change-log--claim-writer base)
+                              org-glance-change-log--writers)))
+         (path (org-glance-change-log--writer-path writer))
+         (held (org-glance-change-log--writer-bytes writer))
+         (attributes (file-attributes path)))
+    (when (or (org-glance-change-log:rollover-p held (length bytes))
+              (/= (if attributes (file-attribute-size attributes) 0) held))
+      (if (= (org-glance-change-log--writer-number writer) 99999999)
+          (setq writer (puthash base (org-glance-change-log--claim-writer base)
+                               org-glance-change-log--writers))
+        (cl-incf (org-glance-change-log--writer-number writer))
+        (setf (org-glance-change-log--writer-bytes writer) 0))
+      (setq path (org-glance-change-log--writer-path writer)))
+    (let ((from (org-glance-change-log--writer-bytes writer))
+          (coding-system-for-write 'no-conversion)
+          (write-region-inhibit-fsync nil))
+      (write-region bytes nil path 'append 'silent)
+      (cl-incf (org-glance-change-log--writer-bytes writer) (length bytes))
+      (cons path from))))
+
+(defun org-glance-change-log--relay-directory (root)
+  (expand-file-name ".org-glance/local/relay/org-glance" root))
+
+(defun org-glance-change-log--require-relay-directory (root)
+  (dolist (path '(".org-glance/local" ".org-glance/local/relay" ".org-glance/local/relay/org-glance"))
+    (when (file-symlink-p (expand-file-name path root))
+      (error "Change-log relay directory is a symlink"))))
+
+(defconst org-glance-change-log--pending-name "\\`[0-9a-f]\\{64\\}\\.pending\\'")
+
+(defun org-glance-change-log--pending-name (bytes)
+  (concat (secure-hash 'sha256 bytes) ".pending"))
+
+(defun org-glance-change-log:queue-snapshot (root version-path family event)
+  "Commit the local relay obligation for FAMILY and EVENT before source rename."
+  (unless (eq (org-glance-change-log:mode) 'legacy)
+    (org-glance-change-log--require-relay-directory root)
+    (let* ((local (file-in-directory-p version-path (expand-file-name ".org-glance/local" root)))
+           (scope (encode-coding-string (if local "local\n" "portable\n") 'utf-8-unix))
+           (bytes (concat scope (org-glance-change-log:encode "put" family event)))
+           (directory (org-glance-change-log--relay-directory root)))
+      (make-directory directory t)
+      (let ((temp (make-temp-file (expand-file-name ".queue-" directory)))
+            (coding-system-for-write 'no-conversion)
+            (write-region-inhibit-fsync nil))
+        (unwind-protect
+            (progn
+              (write-region bytes nil temp nil 'silent)
+              (rename-file temp (expand-file-name (org-glance-change-log--pending-name bytes) directory) t)
+              t)
+          (when (file-exists-p temp) (delete-file temp)))))))
+
+(defun org-glance-change-log:relay-stamp (root)
+  "Return the directory identity and mutation stamp for ROOT's outbox."
+  (unless (equal (getenv "GLANCE_TEST_CHANGE_LOG_RELAY") "pause")
+    (let ((directory (org-glance-change-log--relay-directory root)))
+      (when (file-directory-p directory)
+        (org-glance-change-log:segment-stamp 'relay directory)))))
+
+(defun org-glance-change-log:relay-pending-p (root)
+  "Return whether ROOT has a named relay obligation."
+  (let ((case-fold-search nil))
+    (directory-files (org-glance-change-log--relay-directory root) nil
+                     org-glance-change-log--pending-name t 1)))
+
+(defun org-glance-change-log--read-obligation (path name)
+  (let* ((bytes (with-temp-buffer
+                  (set-buffer-multibyte nil)
+                  (insert-file-contents-literally path nil 0 (+ org-glance-change-log:line-limit 10))
+                  (buffer-string)))
+         (at (string-search "\n" bytes))
+         (scope (and at (pcase (substring bytes 0 at) ("portable" 'portable) ("local" 'local))))
+         (line (and scope (substring bytes (1+ at))))
+         (scan (and line (org-glance-change-log:scan line org-glance-change-log:empty-cursor)))
+         (records (plist-get scan :records)))
+    (unless (and (= 1 (length records)) (not (plist-get scan :blocked))
+                 (equal name (org-glance-change-log--pending-name bytes)))
+      (error "Invalid change-log obligation"))
+    (list scope (cdar records) line)))
+
+(defun org-glance-change-log--relay-source (root scope family event)
+  (let* ((base (expand-file-name (if (eq scope 'local) ".org-glance/local/data" ".org-glance/data") root))
+         (directory (if (> (length family) 2)
+                        (expand-file-name (concat (substring family 0 2) "/" (substring family 2)) base)
+                      (expand-file-name family base))))
+    (expand-file-name (concat "versions/" event "/meta.json") directory)))
+
+(defun org-glance-change-log:drain-relay (root appended)
+  "Deliver ROOT's committed obligations, calling APPENDED after each append."
+  (let ((mode (getenv "GLANCE_TEST_CHANGE_LOG_RELAY"))
+        (case-fold-search nil)
+        (directory (org-glance-change-log--relay-directory root)))
+    (unless (equal mode "pause")
+      (org-glance-change-log--require-relay-directory root)
+      (when (file-directory-p directory)
+        (dolist (name (directory-files directory nil org-glance-change-log--pending-name))
+          (let ((path (expand-file-name name directory)))
+            (when (and (file-regular-p path) (not (file-symlink-p path)))
+              (condition-case problem
+                  (pcase-let* ((`(,scope (,_ ,family ,event) ,line)
+                                (org-glance-change-log--read-obligation path name)))
+                    (when (file-regular-p (org-glance-change-log--relay-source root scope family event))
+                      (let* ((written (org-glance-change-log--append (org-glance-change-log--stream root scope) line))
+                             (segment (car written))
+                             (writer (file-name-nondirectory (directory-file-name (file-name-directory segment))))
+                             (key (format "%s/%s/%s" scope writer (file-name-nondirectory segment))))
+                        (when (equal mode "after-append") (signal-process (emacs-pid) 9))
+                        (let* ((before (org-glance-change-log:segment-stamp key segment))
+                               (bytes (org-glance-change-log:read-segment segment))
+                               (stable (and (equal before (org-glance-change-log:segment-stamp key segment))
+                                            (equal (cadr before) (length bytes))
+                                            before)))
+                          (funcall appended family event (list key (cdr written) line bytes stable)))
+                        (delete-file path))))
+                (file-missing nil)
+                (error (message "org-glance: change-log relay will retry: %s" (error-message-string problem)))))))))))
+
+(defun org-glance-change-log:account-owned-snapshot (db appended)
+  "Account contiguous APPENDED bytes when their exact projection is current.
+A gap or changed prefix leaves the offset for the ordinary reader.
+Return the observed stamp if the complete segment was accounted."
+  (pcase-let* ((`(,key ,start ,record ,bytes ,stamp) appended)
+               (end (+ start (length record)))
+               (held (org-glance-change-log:cursor db key))
+               (cursor (or held org-glance-change-log:empty-cursor)))
+    (when (and (= (car cursor) start)
+               (<= end (length bytes) org-glance-change-log:segment-limit)
+               (or (zerop start) (= (aref bytes (1- start)) ?\n))
+               (equal cursor (org-glance-change-log:cursor-at bytes start))
+               (eq t (compare-strings record 0 nil bytes start end)))
+      (org-glance-change-log:write-progress db key held (org-glance-change-log:cursor-at bytes end) nil)
+      (when (= end (length bytes)) stamp))))
 
 (provide 'org-glance-change-log)
 ;;; org-glance-change-log.el ends here
