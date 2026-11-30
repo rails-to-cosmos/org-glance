@@ -1074,6 +1074,8 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
            db "INSERT INTO inventory_directory(path,stamp) VALUES(?,?)"
            (vector (car entry) (json-serialize (vconcat (cdr entry)))))))))))
 
+(define-error 'org-glance-cache-census-changed "org-glance: source inventory changed before publication")
+
 (cl-defun org-glance-cache--record-complete-inventory (graph thunk)
   "Call THUNK and retain GRAPH's stable directory-entry proof on success."
   (let ((org-glance-cache--collect-inventory-proof t)
@@ -1084,7 +1086,7 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
           (setq org-glance-cache--publication-check
                 (lambda ()
                   (unless (org-glance-cache--directory-proof-current-p proof)
-                    (error "org-glance: source inventory changed before publication")))))
+                    (signal 'org-glance-cache-census-changed nil)))))
         (puthash graph proof org-glance-cache--inventory-directory-proofs)
         (org-glance-cache--persist-inventory-proof graph proof)
         (org-glance-cache--with-db
@@ -1274,8 +1276,9 @@ Preserve admitted evidence; reconstruct pre-configuration projections."
       (org-glance-cache--with-staged-generation
        graph (lambda () (org-glance-cache--with-db graph #'ignore)))))))
 
-(cl-defun org-glance-cache:recover (graph)
-  "Rebuild GRAPH into a separate generation and publish it atomically."
+(cl-defun org-glance-cache:recover (graph &optional prepare)
+  "Rebuild GRAPH into a separate generation and publish it atomically.
+Call PREPARE with the staged database after rebuilding the source rows."
   (let ((org-glance-cache--recovery-publication-hook
          (let ((hook org-glance-cache--recovery-publication-hook))
            (lambda ()
@@ -1289,7 +1292,8 @@ Preserve admitted evidence; reconstruct pre-configuration projections."
        (cl-letf (((symbol-function 'org-glance-cache--inventory-proof-current-p)
                   (lambda (_graph) nil)))
          (org-glance-cache--clear-ordinary-projection graph)
-         (org-glance-cache:refresh graph)))))
+         (org-glance-cache:refresh graph))
+       (when prepare (org-glance-cache--with-db graph prepare)))))
   (when org-glance-cache--recovery-phase-hook
     (funcall org-glance-cache--recovery-phase-hook 'after-publication))
   (org-glance-graph--invalidate-cache graph))
@@ -1893,6 +1897,22 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defvar org-glance-cache--known-log-segments nil
   "Segment keys observed by the resident refresh process and their root.")
 
+(defvar org-glance-cache--oversized-log-segments nil
+  "Native file identities and bounded digests of reconciled oversized segments.")
+
+(defvar org-glance-cache--next-safety-census (make-hash-table :test #'eq :weakness 'key)
+  "Next due source census for each open change-log graph.")
+
+(defvar org-glance-cache--safety-census-interval
+  (let ((selected (getenv "GLANCE_TEST_CHANGE_LOG_CENSUS_MS")))
+    (if (and selected (string-match-p "\\`[0-9]+\\'" selected))
+        (/ (string-to-number selected) 1000.0)
+      60.0))
+  "Safety census interval in seconds for log-only delivery.")
+
+(defvar org-glance-cache--request-census nil
+  "Whether the next resident refresh should check authoritative inventory.")
+
 (defun org-glance-cache--change-log-crash (phase)
   (when (equal (getenv "ORG_GLANCE_TEST_CHANGE_LOG_CRASH") phase)
     (signal-process (emacs-pid) 9)))
@@ -1936,6 +1956,9 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
   (org-glance-cache--apply-family
    db plan (lambda () (org-glance-cache--prepare-family graph id)))
   (org-glance-cache--project-family-compatibility-changes db graph (list id))
+  (org-glance-cache--advance-log-publication db))
+
+(defun org-glance-cache--advance-log-publication (db)
   (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1"))
 
 (defun org-glance-cache--pending-log-plan (graph root key id event)
@@ -2006,7 +2029,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
          (org-glance-cache--recovery-publication-hook
           (lambda ()
             (when previous-hook (funcall previous-hook))
-            (org-glance-cache--change-log-reset-crash "before"))))
+            (when expired (org-glance-cache--change-log-reset-crash "before")))))
     (org-glance-cache--with-staged-generation
      graph
      (lambda ()
@@ -2017,18 +2040,92 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
           (org-glance-cache--transaction
            db (lambda ()
                 (org-glance-change-log:reset-cursors db expired)
-                (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1")))))))
-    (org-glance-cache--change-log-reset-crash "after")))
+                (org-glance-cache--advance-log-publication db)))))))
+    (when expired (org-glance-cache--change-log-reset-crash "after"))))
 
-(defun org-glance-cache--refresh-change-log (directory)
+(defun org-glance-cache--change-log-safety-census (graph)
+  (when-let* ((reason (org-glance-cache:needs-reconciliation-p graph)))
+    (org-glance-cache--with-staged-generation
+     graph
+     (lambda ()
+       (when (> (org-glance-cache--reconcile-in-stage graph (eq reason 'projection) :include-legacy t) 0)
+         (org-glance-cache--with-db graph #'org-glance-cache--advance-log-publication))))))
+
+(defun org-glance-cache--seed-log-prefixes (db directory captured)
+  "Write CAPTURED census cursors and pending notices inside staged DB."
+  (org-glance-change-log:initialise db)
+  (sqlite-execute db "CREATE TABLE IF NOT EXISTS change_log_publication (singleton INTEGER PRIMARY KEY CHECK(singleton=1), generation INTEGER NOT NULL)")
+  (org-glance-cache--transaction
+   db (lambda ()
+        (dolist (prefix captured)
+          (pcase-let ((`(,key ,cursor ,records) prefix))
+            (unless (org-glance-change-log:cursor db key)
+              (let* ((scope (if (string-prefix-p "local/" key) 'local 'portable))
+                     (pending
+                      (cl-loop for (end effect family event line) in records
+                               for path = (expand-file-name
+                                           (concat "versions/" event "/data.org")
+                                           (org-glance-change-log:family-path directory scope family))
+                               unless (and (equal effect "put")
+                                           (sqlite-select
+                                            db "SELECT 1 FROM headline_event e JOIN headline_payload_observation p USING(logical_id,event_id) WHERE e.logical_id=? AND e.event_id=? AND e.kind='snapshot-published' AND p.path=? AND p.payload_state='available' AND p.observed_digest=e.payload_digest"
+                                            (vector family event path)))
+                               collect (cons end line))))
+                (org-glance-change-log:write-progress db key nil cursor pending)))))
+        (org-glance-cache--advance-log-publication db))))
+
+(defun org-glance-cache--bootstrap-change-log (graph directory)
+  "Recover GRAPH and account for prefixes visible before the census."
+  (let ((captured (org-glance-change-log:capture-prefixes directory))
+        (older-hook org-glance-cache--recovery-phase-hook)
+        succeeded)
+    (let ((org-glance-cache--recovery-phase-hook
+           (lambda (phase)
+             (when older-hook (funcall older-hook phase))
+             (when (and captured
+                        (equal (getenv "ORG_GLANCE_TEST_CHANGE_LOG_BOOTSTRAP_CRASH")
+                               (pcase phase ('before-publication "before") ('after-publication "after"))))
+               (signal-process (emacs-pid) 9)))))
+      (cl-loop for remaining downfrom 3 to 1
+               until succeeded
+               do (condition-case issue
+                      (progn
+                        (org-glance-cache:recover
+                         graph (when captured
+                                 (lambda (db)
+                                   (org-glance-cache--seed-log-prefixes db directory captured))))
+                        (setq succeeded t))
+                    (org-glance-cache-census-changed
+                     (when (= remaining 1)
+                       (signal (car issue) (cdr issue)))))))))
+
+(defun org-glance-cache--empty-log-bootstrap-p (graph directory)
+  (let ((path (org-glance-cache:path graph)))
+    (or (not (file-exists-p path))
+        (and (not (equal directory (car org-glance-cache--known-log-segments)))
+             (condition-case nil
+                 (let ((db (sqlite-open path t)))
+                   (unwind-protect
+                       (let ((tables
+                              (mapcar #'car (sqlite-select db "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"))))
+                         (or (null tables)
+                             (and (= org-glance-cache:version (caar (sqlite-select db "PRAGMA user_version")))
+                                  (cl-notany (lambda (table)
+                                               (and (member table tables)
+                                                    (sqlite-select db (format "SELECT 1 FROM %s LIMIT 1" table))))
+                                             '("source" "headline_family" "change_log_cursor")))))
+                     (sqlite-close db)))
+               (sqlite-error nil))))))
+
+(defun org-glance-cache--refresh-change-log (directory &optional census)
   (let* ((org-glance-graph-after-open-functions nil)
          (graph (org-glance-graph directory))
          (published 0)
          changed
          owned-stamps
          expired)
-    (unless (file-exists-p (org-glance-cache:path graph))
-      (org-glance-cache--reconcile-now graph))
+    (when (org-glance-cache--empty-log-bootstrap-p graph directory)
+      (org-glance-cache--bootstrap-change-log graph directory))
     (org-glance-cache--with-db
      graph
      (lambda (db)
@@ -2048,7 +2145,11 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
          (error (message "org-glance: change-log relay will retry: %s" (error-message-string problem))))
        (let* ((segments (org-glance-change-log:segments directory))
               (keys (mapcar #'car segments))
-              (missing (org-glance-cache--missing-log-cursors db directory keys)))
+              (missing (org-glance-cache--missing-log-cursors db directory keys))
+              (known-oversized (when (equal directory (car org-glance-cache--oversized-log-segments))
+                                 (cdr org-glance-cache--oversized-log-segments)))
+              oversized
+              reconcile-oversized)
          (dolist (candidate missing)
            (if (org-glance-change-log:segment-absent-p directory (car candidate))
                (push candidate expired)
@@ -2063,8 +2164,21 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                                   nil)))
                         (expected (org-glance-change-log:cursor db key))
                         (scan (and bytes (org-glance-change-log:scan
-                                          bytes (or expected org-glance-change-log:empty-cursor)))))
-             (if (and expected (memq (plist-get scan :blocked) '(replaced segment-too-large)))
+                                          bytes (or expected org-glance-change-log:empty-cursor))))
+                        (blocked (plist-get scan :blocked)))
+             (when (eq blocked 'segment-too-large)
+               (when-let* ((attributes (file-attributes path))
+                           (fingerprint
+                            (list (file-attribute-device-number attributes)
+                                  (file-attribute-inode-number attributes)
+                                  (file-attribute-size attributes)
+                                  (file-attribute-modification-time attributes)
+                                  (file-attribute-status-change-time attributes)
+                                  (secure-hash 'sha256 bytes))))
+                 (push (cons key fingerprint) oversized)
+                 (unless (equal fingerprint (cdr (assoc key known-oversized)))
+                   (setq reconcile-oversized t))))
+             (if (and expected (memq blocked '(replaced segment-too-large)))
                  (push (cons key expected) expired)
                (let ((records (plist-get scan :records)))
                  (while records
@@ -2092,11 +2206,14 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                          (cl-incf published)
                          (cl-pushnew id changed :test #'equal))
                        (setq expected next))))))))
-         (when expired (org-glance-cache--recover-log-cursors graph expired))
-         (setq org-glance-cache--known-log-segments (cons directory keys)))
+         (when (or expired reconcile-oversized)
+           (org-glance-cache--recover-log-cursors graph expired))
+         (setq org-glance-cache--known-log-segments (cons directory keys)
+               org-glance-cache--oversized-log-segments (cons directory oversized)))
        (dolist (id (org-glance-cache--retry-log-pending db graph directory))
          (cl-incf published)
          (cl-pushnew id changed :test #'equal))
+       (when census (org-glance-cache--change-log-safety-census graph))
        (let ((generation (or (caar (sqlite-select db "SELECT generation FROM change_log_publication")) 0)))
          (princ (concat "org-glance change-log receipt "
                         (json-serialize (list :generation generation :published published
@@ -2106,14 +2223,14 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                                               :ownedStamps (vconcat (mapcar #'vconcat owned-stamps))))
                         "\n")))))))
 
-(cl-defun org-glance-cache:refresh-worker (directory)
+(cl-defun org-glance-cache:refresh-worker (directory &optional census)
   "Reconcile DIRECTORY in a batch worker and report a concise failure."
   (condition-case err
       (pcase (org-glance-change-log:mode)
         ('legacy (org-glance-cache:refresh-batch directory))
         ('dual (org-glance-cache:refresh-batch directory)
                (org-glance-cache--refresh-change-log directory))
-        ('only (org-glance-cache--refresh-change-log directory)))
+        ('only (org-glance-cache--refresh-change-log directory census)))
     (error
      (princ (format "org-glance: cache reconciliation failed: %s
 "
@@ -2123,10 +2240,11 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
 (defun org-glance-cache:refresh-service (directory)
   "Reconcile DIRECTORY on each refresh request until the editor closes stdin."
   (condition-case nil
-      (while (equal (read-string "") "refresh")
-        (let ((org-glance-graph:list (make-hash-table :test #'equal))
-              (org-glance-cache--retain-new-readers nil))
-          (org-glance-cache:refresh-worker directory)))
+      (cl-loop for request = (read-string "")
+               while (member request '("refresh" "census"))
+               do (let ((org-glance-graph:list (make-hash-table :test #'equal))
+                        (org-glance-cache--retain-new-readers nil))
+                    (org-glance-cache:refresh-worker directory (equal request "census"))))
     (end-of-file nil)))
 
 (defun org-glance-cache--change-log-receipt (process)
@@ -2200,7 +2318,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
   (with-current-buffer (process-buffer process)
     (let ((inhibit-read-only t)) (erase-buffer)))
   (process-put process 'org-glance-cache-refresh-active t)
-  (process-send-string process "refresh\n"))
+  (process-send-string process (if org-glance-cache--request-census "census\n" "refresh\n")))
 
 (cl-defun org-glance-cache--refresh-finished (graph process event)
   "Retire GRAPH's PROCESS and report its terminal EVENT."
@@ -2330,14 +2448,23 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                                     (>= (- now (or (plist-get relay :last-start) 0)) 2)))
                     (pending-at (gethash graph org-glance-cache--change-log-pending))
                     (pending-due (and pending-at (>= now pending-at)))
+                    (census-at (when (and (eq mode 'only) (> org-glance-cache--safety-census-interval 0))
+                                 (or (gethash graph org-glance-cache--next-safety-census)
+                                     (puthash graph (+ now org-glance-cache--safety-census-interval)
+                                              org-glance-cache--next-safety-census))))
+                    (census-due (and census-at (>= now census-at)))
                     (active (org-glance-cache--active-refresh graph)))
-               (when (or due relay-due pending-due (not (eq mode 'only)))
+               (when (or due relay-due pending-due census-due (not (eq mode 'only)))
                  (unless (eq mode 'only) (org-glance-config:refresh graph))
-                 (org-glance-cache:refresh-async
-                  graph (or due relay-due pending-due (and (not (eq mode 'only))
-                                              (org-glance-graph--external-pending-p graph))))
+                 (let ((org-glance-cache--request-census census-due))
+                   (org-glance-cache:refresh-async
+                    graph (or due relay-due pending-due census-due (and (not (eq mode 'only))
+                                                        (org-glance-graph--external-pending-p graph)))))
                  (when (and (not active) (org-glance-cache--active-refresh graph))
                    (when due (puthash graph stamps org-glance-cache--change-log-seen))
+                   (when census-due
+                     (puthash graph (+ now org-glance-cache--safety-census-interval)
+                              org-glance-cache--next-safety-census))
                    (when relay-due
                      (puthash graph (plist-put relay :last-start now)
                               org-glance-cache--relay-observations))))))

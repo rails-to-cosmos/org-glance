@@ -246,6 +246,20 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
     (insert-file-contents-literally path nil 0 (1+ org-glance-change-log:segment-limit))
     (buffer-string)))
 
+(defun org-glance-change-log:capture-prefixes (root)
+  "Capture the complete supported prefixes visible in ROOT before its census."
+  (cl-loop for (key path) in (condition-case nil (org-glance-change-log:segments root) (file-error nil))
+           for bytes = (condition-case nil (org-glance-change-log:read-segment path) (file-error nil))
+           for scan = (and bytes (org-glance-change-log:scan bytes org-glance-change-log:empty-cursor))
+           for records = (plist-get scan :records)
+           when records collect
+           (let ((begin 0))
+             (list key (plist-get scan :cursor)
+                   (cl-loop for (end effect family event) in records
+                            collect (list end effect family event
+                                          (decode-coding-string (substring bytes begin end) 'utf-8-unix))
+                            do (setq begin end))))))
+
 (defun org-glance-change-log:cursor-at (raw end)
   "Return the cursor for byte END of RAW."
   (cons end (secure-hash 'sha256 raw 0 end)))
