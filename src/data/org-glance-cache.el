@@ -129,7 +129,7 @@
                      (sqlite-execute db "DELETE FROM source WHERE producer!='org-glance' AND NOT EXISTS(SELECT 1 FROM headline WHERE headline.path=source.path)")
                      (sqlite-execute db "DELETE FROM headline_projection WHERE parser_contract NOT LIKE 'org-glance:%'")
                      (sqlite-execute db "INSERT OR IGNORE INTO headline_projection(logical_id,event_id,role,source_digest,parser_contract,record_payload) SELECT f.logical_id,f.current_version_id,'recovery',o.digest,'org-glance:1',o.record FROM headline_family f JOIN headline h ON h.id=f.logical_id||'/'||f.current_version_id JOIN org_headline o ON o.id=h.id AND o.path=h.path AND o.digest=h.digest JOIN headline_event e ON e.logical_id=f.logical_id AND e.event_id=f.current_version_id AND e.payload_digest=o.digest WHERE NOT EXISTS(SELECT 1 FROM headline_projection p WHERE p.logical_id=f.logical_id)")
-                     (dolist (row (sqlite-select db "SELECT logical_id FROM headline_family WHERE state NOT IN ('empty','deleted') AND NOT EXISTS(SELECT 1 FROM headline_projection p WHERE p.logical_id=headline_family.logical_id)"))
+                     (dolist (row (sqlite-select db "SELECT logical_id FROM headline_family WHERE state NOT IN ('empty','deleted','departed') AND NOT EXISTS(SELECT 1 FROM headline_projection p WHERE p.logical_id=headline_family.logical_id)"))
                        (let* ((id (car row))
                               (metadata (make-org-glance-headline-metadata
                                          :id id :title (concat id " — recovery")
@@ -1038,7 +1038,7 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
          (caar
           (sqlite-select
            db
-           "SELECT NOT EXISTS (SELECT 1 FROM headline LEFT JOIN headline_family ON headline_family.logical_id=headline.org_id WHERE headline.org_id IS NOT NULL AND headline.id!=headline.org_id AND headline_family.logical_id IS NULL UNION ALL SELECT 1 FROM headline_family WHERE state NOT IN ('deleted','empty') AND (verified!=1 OR NOT EXISTS (SELECT 1 FROM headline_projection WHERE headline_projection.logical_id=headline_family.logical_id AND headline_projection.parser_contract='org-glance:3')))"))) t)
+           "SELECT NOT EXISTS (SELECT 1 FROM headline LEFT JOIN headline_family ON headline_family.logical_id=headline.org_id WHERE headline.org_id IS NOT NULL AND headline.id!=headline.org_id AND headline_family.logical_id IS NULL UNION ALL SELECT 1 FROM headline_family WHERE state NOT IN ('deleted','empty','departed') AND (verified!=1 OR NOT EXISTS (SELECT 1 FROM headline_projection WHERE headline_projection.logical_id=headline_family.logical_id AND headline_projection.parser_contract='org-glance:3')))"))) t)
       0)))
 
 (cl-defun org-glance-cache--directory-proof-current-p (proof)
@@ -1920,6 +1920,11 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defun org-glance-cache--log-event-kind (effect)
   (pcase effect ("put" 'snapshot) ("delete" 'tombstone)))
 
+(defun org-glance-cache--log-family-locations (root id key)
+  (let ((local (string-prefix-p "local/" key)))
+    (cons (org-glance-change-log:family-path root (if local 'local 'portable) id)
+          (org-glance-change-log:family-path root (if local 'portable 'local) id))))
+
 (defun org-glance-cache--scoped-log-family (graph id key)
   (let* ((scope (if (string-prefix-p "local/" key) 'local 'portable))
          (family (org-glance-change-log:family-path (org-glance-graph:directory graph) scope id))
@@ -1930,15 +1935,38 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defun org-glance-cache--verified-log-event (family id kind event)
   (cl-find-if (lambda (entry)
                 (and (equal (org-glance-version:id entry) event)
-                     (eq (org-glance-version:kind entry) kind)
+                     (memq (org-glance-version:kind entry) kind)
                      (org-glance-version:valid entry)))
               (org-glance-version:history family id)))
+
+(defun org-glance-cache--observe-move (graph key effect id event)
+  (pcase-let* ((`(,named . ,other) (org-glance-cache--log-family-locations
+                                  (org-glance-graph:directory graph) id key))
+               (departure (if (equal effect "move-in") other named))
+               (arrival (if (equal effect "move-in") named other)))
+    (when (org-glance-change-log:path-absent-p departure)
+      (cond
+       ((and (equal effect "move-out") (org-glance-change-log:path-absent-p arrival))
+        (list (list departure arrival) nil))
+       ((and (equal (file-truename arrival)
+                    (ignore-errors (org-glance-graph:headline-data-path graph id)))
+             (org-glance-cache--verified-log-event arrival id '(snapshot tombstone) event))
+        (list (list departure) arrival))))))
+
+(defun org-glance-cache--prepare-move (graph key effect id event)
+  (when-let* ((observation (org-glance-cache--observe-move graph key effect id event)))
+    (list (car observation)
+          (when (cadr observation) (org-glance-cache--prepare-family graph id)))))
 
 (defun org-glance-cache--prepare-change-log-group (graph id key bytes offset records)
   "Prepare one family projection and the pending offsets for RECORDS."
   (org-glance-graph--with-source-context
-    (let ((available (make-hash-table :test #'equal))
+    (let* ((effect (nth 1 (car records)))
+           (movement (member effect '("move-in" "move-out")))
+           (available (make-hash-table :test #'equal))
           (kind (org-glance-cache--log-event-kind (nth 1 (car records))))
+          (move (when movement
+                  (org-glance-cache--prepare-move graph key effect id (nth 3 (car records)))))
           ready pending)
       (when-let* ((family (and kind (org-glance-cache--scoped-log-family graph id key))))
         (dolist (event (org-glance-version:history family id))
@@ -1947,12 +1975,12 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
             (puthash (org-glance-version:id event) t available))))
       (dolist (record records)
         (let ((end (car record)))
-          (if (gethash (nth 3 record) available)
+          (if (or move (gethash (nth 3 record) available))
               (setq ready t)
             (push (cons end (decode-coding-string (substring bytes offset end) 'utf-8-unix))
                   pending))
           (setq offset end)))
-      (cons (and ready (org-glance-cache--prepare-family graph id))
+      (cons (and ready (or move (org-glance-cache--prepare-family graph id)))
             (nreverse pending)))))
 
 (defun org-glance-cache--projected-obligation-p (db graph id event)
@@ -1971,8 +1999,18 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                    (org-glance-graph:headline-data-path graph id))))))
 
 (defun org-glance-cache--apply-log-family (db graph id plan)
-  (org-glance-cache--apply-family
-   db plan (lambda () (org-glance-cache--prepare-family graph id)))
+  (when (consp plan)
+    (pcase-let ((`(,departures ,arrival) plan))
+      (unless (cl-every #'org-glance-change-log:path-absent-p departures)
+        (signal 'org-glance-cache-census-changed nil))
+      (unless arrival
+        (sqlite-execute db "UPDATE headline_family SET state='departed',current_version_id=NULL,reconciled_epoch=?,verified=0,revived=0 WHERE logical_id=?"
+                        (vector (org-glance-cache--inventory-proof nil) id))
+        (sqlite-execute db "UPDATE headline_projection SET role='departed' WHERE logical_id=?" (vector id)))
+      (setq plan arrival)))
+  (when plan
+    (org-glance-cache--apply-family
+     db plan (lambda () (org-glance-cache--prepare-family graph id))))
   (org-glance-cache--project-family-compatibility-changes db graph (list id))
   (org-glance-cache--advance-log-publication db))
 
@@ -1980,7 +2018,10 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
   (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1"))
 
 (defun org-glance-cache--pending-log-plan (graph key effect id event)
-  (let* ((kind (org-glance-cache--log-event-kind effect))
+  (if (member effect '("move-in" "move-out"))
+      (org-glance-graph--with-source-context
+        (org-glance-cache--prepare-move graph key effect id event))
+    (let* ((kind (org-glance-cache--log-event-kind effect))
          (family (and kind (org-glance-cache--scoped-log-family graph id key)))
          (version (and family (expand-file-name (concat "versions/" event "/") family))))
     (when (and version
@@ -1988,8 +2029,8 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                (or (eq kind 'tombstone)
                    (file-regular-p (expand-file-name "data.org" version))))
       (org-glance-graph--with-source-context
-        (when (org-glance-cache--verified-log-event family id kind event)
-          (org-glance-cache--prepare-family graph id))))))
+        (when (org-glance-cache--verified-log-event family id (list kind) event)
+          (org-glance-cache--prepare-family graph id)))))))
 
 (defun org-glance-cache--retry-log-row (db graph row)
   (pcase-let ((`(,key ,_ ,line ,_) row))
@@ -2086,10 +2127,17 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                                           (vector family event (expand-file-name "data.org" version))))
                                         ("delete"
                                          (and (when-let* ((scoped (org-glance-cache--scoped-log-family graph family key)))
-                                                (org-glance-cache--verified-log-event scoped family 'tombstone event))
+                                                (org-glance-cache--verified-log-event scoped family '(tombstone) event))
                                               (sqlite-select
                                                db "SELECT 1 FROM headline_event WHERE logical_id=? AND event_id=? AND kind='tombstone-published'"
-                                               (vector family event)))))
+                                               (vector family event))))
+                                        ((or "move-in" "move-out")
+                                         (when-let* ((observed
+                                                      (org-glance-cache--observe-move graph key effect family event)))
+                                           (or (null (cadr observed))
+                                               (sqlite-select
+                                                db "SELECT 1 FROM headline_event WHERE logical_id=? AND event_id=?"
+                                                (vector family event))))))
                                collect (cons end line))))
                 (org-glance-change-log:write-progress db key nil cursor pending)))))
         (org-glance-cache--advance-log-publication db))))

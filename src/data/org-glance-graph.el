@@ -1104,7 +1104,7 @@ destructively; the read-only structs are shared with the cache."
                      (state (gethash id states))
                      (family (gethash id family-rows)))
                 (cond
-                 ((equal state "deleted") nil)
+                 ((member state '("deleted" "departed")) nil)
                  (family
                   (org-glance-graph--prefer-family-metadata family meta))
                  (t meta))))

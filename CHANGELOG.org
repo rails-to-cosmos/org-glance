@@ -19,6 +19,7 @@ Notable user-facing changes.  Versions date-based
 - Rebuilding an empty change-log cache commits verified stream positions with the source rows and keeps unavailable snapshots pending.
 - Change-log-only mode periodically recovers source changes whose notices did not arrive.
 - Change-log readers apply remote Tombstones and recover a deletion when its History event arrives after the notice.
+- Change-log readers update the current location after a family moves. Earlier History evidence remains available to recovery.
 - =org-glance-cache.el= serves committed rows while changed workflow settings reconcile in a background process.
 - =org-glance-cache-refresh-wait-timeout= bounds required waits for an active reconciliation process.
 

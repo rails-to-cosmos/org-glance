@@ -225,11 +225,19 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
                   (org-glance-change-log:segment-number name))
          (let* ((base (org-glance-change-log--stream root storage))
                 (directory (expand-file-name writer base)))
-           (unless (or (file-symlink-p base) (file-symlink-p directory))
-             (condition-case nil
-                 (not (member name (directory-files directory nil nil t)))
-               (file-missing t)
-               (file-error nil)))))))))
+           (unless (file-symlink-p base)
+             (org-glance-change-log:path-absent-p (expand-file-name name directory)))))))))
+
+(defun org-glance-change-log:path-absent-p (path)
+  "Return non-nil when PATH's parent's listing proves absence."
+  (let* ((path (directory-file-name path))
+         (parent (file-name-directory path))
+         (name (file-name-nondirectory path)))
+    (unless (file-symlink-p (directory-file-name parent))
+      (condition-case nil
+          (not (directory-files parent nil (concat "\\`" (regexp-quote name) "\\'") t 1))
+        (file-missing t)
+        (file-error nil)))))
 
 (defun org-glance-change-log:segment-stamp (key path)
   "Return PATH's observed file stamp under its stream KEY."
