@@ -288,12 +288,12 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
     version))
 
 (cl-defun org-glance-version--write
-    (headline-dir headline parents producer kind contents observation digest)
+    (headline-dir headline parents producer kind contents observation digest before-rename)
   "Create one immutable KIND version, optionally holding CONTENTS."
   (org-glance-version--publish
    (org-glance-version:prepare headline-dir headline :parents parents
                               :producer producer :kind kind :contents contents)
-   contents observation digest))
+   contents observation digest before-rename))
 
 (defvar org-glance-version--publication-hook nil
   "Function called with each immutable event publication phase.")
@@ -330,7 +330,7 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
           (body (buffer-substring-no-properties (1+ (line-end-position)) (point-max))))
       (secure-hash 'sha256 (encode-coding-string (concat "* " title "\n" body) 'utf-8-unix)))))
 
-(cl-defun org-glance-version--publish (version contents &optional observation digest)
+(cl-defun org-glance-version--publish (version contents &optional observation digest before-rename)
   "Publish VERSION atomically, optionally storing CONTENTS."
   (let* ((final (org-glance-version:directory version))
          (parent (f-parent final))
@@ -380,6 +380,7 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
                        (encode-coding-string envelope 'utf-8-unix)
                        (org-glance-version--payload-attributes-at (f-join temp "meta.json"))))))
             (org-glance-version--publication-point 'after-envelope-write)
+            (when before-rename (funcall before-rename version))
             (rename-file temp final)
             (org-glance-version--invalidate-observation
              (f-parent parent) (org-glance-version:headline version))
@@ -395,16 +396,17 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
     version))
 
 (cl-defun org-glance-version:write-snapshot
-    (headline-dir headline parents producer contents &optional _depth observation digest)
+    (headline-dir headline parents producer contents &optional _depth observation digest
+                  &key before-rename)
   "Create a snapshot version below HEADLINE-DIR."
   (org-glance-version--write
-   headline-dir headline parents producer 'snapshot contents observation digest))
+   headline-dir headline parents producer 'snapshot contents observation digest before-rename))
 
 (cl-defun org-glance-version:write-tombstone
-    (headline-dir headline parents producer &optional _depth observation)
+    (headline-dir headline parents producer &optional _depth observation &key before-rename)
   "Create a tombstone version below HEADLINE-DIR."
   (org-glance-version--write
-   headline-dir headline parents producer 'tombstone nil observation nil))
+   headline-dir headline parents producer 'tombstone nil observation nil before-rename))
 
 (cl-defun org-glance-version:read (headline-dir headline)
   "Read HEADLINE's valid version metadata below HEADLINE-DIR."

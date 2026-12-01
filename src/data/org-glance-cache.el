@@ -1917,14 +1917,32 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
   (when (equal (getenv "ORG_GLANCE_TEST_CHANGE_LOG_CRASH") phase)
     (signal-process (emacs-pid) 9)))
 
-(defun org-glance-cache--prepare-change-log-group (graph id bytes offset records)
+(defun org-glance-cache--log-event-kind (effect)
+  (pcase effect ("put" 'snapshot) ("delete" 'tombstone)))
+
+(defun org-glance-cache--scoped-log-family (graph id key)
+  (let* ((scope (if (string-prefix-p "local/" key) 'local 'portable))
+         (family (org-glance-change-log:family-path (org-glance-graph:directory graph) scope id))
+         (authority (ignore-errors (org-glance-graph:headline-data-path graph id))))
+    (when (and authority (equal (file-truename family) authority))
+      family)))
+
+(defun org-glance-cache--verified-log-event (family id kind event)
+  (cl-find-if (lambda (entry)
+                (and (equal (org-glance-version:id entry) event)
+                     (eq (org-glance-version:kind entry) kind)
+                     (org-glance-version:valid entry)))
+              (org-glance-version:history family id)))
+
+(defun org-glance-cache--prepare-change-log-group (graph id key bytes offset records)
   "Prepare one family projection and the pending offsets for RECORDS."
   (org-glance-graph--with-source-context
     (let ((available (make-hash-table :test #'equal))
+          (kind (org-glance-cache--log-event-kind (nth 1 (car records))))
           ready pending)
-      (when (equal (nth 1 (car records)) "put")
-        (dolist (event (org-glance-version:history (org-glance-graph:headline-data-path graph id) id))
-          (when (and (eq (org-glance-version:kind event) 'snapshot)
+      (when-let* ((family (and kind (org-glance-cache--scoped-log-family graph id key))))
+        (dolist (event (org-glance-version:history family id))
+          (when (and (eq (org-glance-version:kind event) kind)
                      (org-glance-version:valid event))
             (puthash (org-glance-version:id event) t available))))
       (dolist (record records)
@@ -1961,28 +1979,23 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
 (defun org-glance-cache--advance-log-publication (db)
   (sqlite-execute db "INSERT INTO change_log_publication VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET generation=generation+1"))
 
-(defun org-glance-cache--pending-log-plan (graph root key id event)
-  (let* ((scope (cond ((string-prefix-p "portable/" key) 'portable)
-                      ((string-prefix-p "local/" key) 'local)))
-         (family (and scope (org-glance-change-log:family-path root scope id)))
+(defun org-glance-cache--pending-log-plan (graph key effect id event)
+  (let* ((kind (org-glance-cache--log-event-kind effect))
+         (family (and kind (org-glance-cache--scoped-log-family graph id key)))
          (version (and family (expand-file-name (concat "versions/" event "/") family))))
     (when (and version
-               (file-regular-p (expand-file-name "data.org" version))
                (file-regular-p (expand-file-name "meta.json" version))
-               (equal (file-truename family) (org-glance-graph:headline-data-path graph id)))
+               (or (eq kind 'tombstone)
+                   (file-regular-p (expand-file-name "data.org" version))))
       (org-glance-graph--with-source-context
-        (when (cl-find-if (lambda (entry)
-                           (and (equal (org-glance-version:id entry) event)
-                                (eq (org-glance-version:kind entry) 'snapshot)
-                                (org-glance-version:valid entry)))
-                         (org-glance-version:history family id))
+        (when (org-glance-cache--verified-log-event family id kind event)
           (org-glance-cache--prepare-family graph id))))))
 
-(defun org-glance-cache--retry-log-row (db graph directory row)
+(defun org-glance-cache--retry-log-row (db graph row)
   (pcase-let ((`(,key ,_ ,line ,_) row))
     (pcase (org-glance-change-log:pending-record line)
-      (`("put" ,id ,event)
-       (when-let* ((plan (org-glance-cache--pending-log-plan graph directory key id event)))
+      (`(,effect ,id ,event)
+       (when-let* ((plan (org-glance-cache--pending-log-plan graph key effect id event)))
          (when (org-glance-cache--transaction
                 db (lambda ()
                      (when (org-glance-change-log:retire-pending db row)
@@ -2003,7 +2016,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
             (list directory (nth 0 last-row) (nth 1 last-row) (nth 3 last-row))))
     (dolist (row page)
       (condition-case problem
-          (when-let* ((id (org-glance-cache--retry-log-row db graph directory row)))
+          (when-let* ((id (org-glance-cache--retry-log-row db graph row)))
             (push id changed))
         (error (message "org-glance: change-log observation remains pending at %s:%d: %s"
                         (car row) (cadr row) (error-message-string problem)))))
@@ -2051,7 +2064,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
        (when (> (org-glance-cache--reconcile-in-stage graph (eq reason 'projection) :include-legacy t) 0)
          (org-glance-cache--with-db graph #'org-glance-cache--advance-log-publication))))))
 
-(defun org-glance-cache--seed-log-prefixes (db directory captured)
+(defun org-glance-cache--seed-log-prefixes (db graph directory captured)
   "Write CAPTURED census cursors and pending notices inside staged DB."
   (org-glance-change-log:initialise db)
   (sqlite-execute db "CREATE TABLE IF NOT EXISTS change_log_publication (singleton INTEGER PRIMARY KEY CHECK(singleton=1), generation INTEGER NOT NULL)")
@@ -2063,13 +2076,20 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
               (let* ((scope (if (string-prefix-p "local/" key) 'local 'portable))
                      (pending
                       (cl-loop for (end effect family event line) in records
-                               for path = (expand-file-name
-                                           (concat "versions/" event "/data.org")
-                                           (org-glance-change-log:family-path directory scope family))
-                               unless (and (equal effect "put")
-                                           (sqlite-select
-                                            db "SELECT 1 FROM headline_event e JOIN headline_payload_observation p USING(logical_id,event_id) WHERE e.logical_id=? AND e.event_id=? AND e.kind='snapshot-published' AND p.path=? AND p.payload_state='available' AND p.observed_digest=e.payload_digest"
-                                            (vector family event path)))
+                               for version = (expand-file-name
+                                              (concat "versions/" event "/")
+                                              (org-glance-change-log:family-path directory scope family))
+                               unless (pcase effect
+                                        ("put"
+                                         (sqlite-select
+                                          db "SELECT 1 FROM headline_event e JOIN headline_payload_observation p USING(logical_id,event_id) WHERE e.logical_id=? AND e.event_id=? AND e.kind='snapshot-published' AND p.path=? AND p.payload_state='available' AND p.observed_digest=e.payload_digest"
+                                          (vector family event (expand-file-name "data.org" version))))
+                                        ("delete"
+                                         (and (when-let* ((scoped (org-glance-cache--scoped-log-family graph family key)))
+                                                (org-glance-cache--verified-log-event scoped family 'tombstone event))
+                                              (sqlite-select
+                                               db "SELECT 1 FROM headline_event WHERE logical_id=? AND event_id=? AND kind='tombstone-published'"
+                                               (vector family event)))))
                                collect (cons end line))))
                 (org-glance-change-log:write-progress db key nil cursor pending)))))
         (org-glance-cache--advance-log-publication db))))
@@ -2093,7 +2113,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                         (org-glance-cache:recover
                          graph (when captured
                                  (lambda (db)
-                                   (org-glance-cache--seed-log-prefixes db directory captured))))
+                                   (org-glance-cache--seed-log-prefixes db graph directory captured))))
                         (setq succeeded t))
                     (org-glance-cache-census-changed
                      (when (= remaining 1)
@@ -2192,7 +2212,7 @@ AND e.event_id=? AND p.payload_state='available' AND p.observed_digest=e.payload
                      (let* ((end (caar group))
                             (next (org-glance-change-log:cursor-at bytes end))
                             (prepared (org-glance-cache--prepare-change-log-group
-                                       graph id bytes (or (car-safe expected) 0) (nreverse group)))
+                                       graph id key bytes (or (car-safe expected) 0) (nreverse group)))
                             (plan (car prepared))
                             (pending (cdr prepared)))
                        (org-glance-cache--transaction

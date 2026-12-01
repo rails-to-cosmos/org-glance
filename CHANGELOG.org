@@ -10,6 +10,7 @@ Notable user-facing changes.  Versions date-based
 - Snapshot publication preserves Message seals and refuses protected content changes and tombstones.
 - Shared =workflowGraphTags= settings provide the default Message and Gate TODO cycles.
 - =GLANCE_CHANGE_LOG=dual= enables live managed title updates from Glance in open Overview buffers. Modified Material buffers retain their drafts.
+- Managed capture and deletion queue a scoped change-log notice before publishing History in change-log mode.
 
 ** Fixed
 
@@ -17,6 +18,7 @@ Notable user-facing changes.  Versions date-based
 - Change-log readers reconcile source after a consumed log segment changes or disappears and keep retrying its pending payloads.
 - Rebuilding an empty change-log cache commits verified stream positions with the source rows and keeps unavailable snapshots pending.
 - Change-log-only mode periodically recovers source changes whose notices did not arrive.
+- Change-log readers apply remote Tombstones and recover a deletion when its History event arrives after the notice.
 - =org-glance-cache.el= serves committed rows while changed workflow settings reconcile in a background process.
 - =org-glance-cache-refresh-wait-timeout= bounds required waits for an active reconciliation process.
 

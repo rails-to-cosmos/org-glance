@@ -814,6 +814,12 @@ REQUIRE-CANDIDATE refuses a source rejected before publication."
                dir id :parents expected-frontier :producer "org-glance"
                :kind 'snapshot :contents contents))))
 
+(defun org-glance-graph--queue-version (graph version)
+  (org-glance-change-log:queue-event
+   (org-glance-graph:directory graph) (org-glance-version:directory version)
+   (if (eq (org-glance-version:kind version) 'tombstone) "delete" "put")
+   (org-glance-version:headline version) (org-glance-version:id version)))
+
 (cl-defun org-glance-graph:publish-edit (receipt)
   "Publish or complete RECEIPT's exact event and return RECEIPT.
 Errors and quits leave RECEIPT retryable, including after event rename."
@@ -855,12 +861,12 @@ Errors and quits leave RECEIPT retryable, including after event rename."
               (user-error "Headline %s changed; save refused" id))
             (when (cl-find "legacy" history :key #'org-glance-version:producer :test #'equal)
               (org-glance-version:migrate-legacy dir id))
-            (setf (org-glance-publication:change-log receipt)
-                  (org-glance-change-log:queue-snapshot
-                   (org-glance-graph:directory graph) final id (org-glance-version:id version)))
             (org-glance-version--publish
              version (org-glance-publication:contents receipt) observation
-             (apply-partially #'org-glance-graph--message-digest graph))))
+             (apply-partially #'org-glance-graph--message-digest graph)
+             (lambda (published)
+               (setf (org-glance-publication:change-log receipt)
+                     (org-glance-graph--queue-version graph published))))))
         (setf (org-glance-publication:phase receipt) 'event-published)
         (let ((org-glance-graph--edit-publication receipt))
           (org-glance-graph:insert graph (list (org-glance-publication:metadata receipt))))
@@ -904,7 +910,8 @@ Return the file path, or nil if HEADLINE has no id."
              (version (org-glance-version:write-snapshot
                        dir id parents "org-glance" contents
                        (org-glance-graph--headline-history-depth graph) observation
-                       (apply-partially #'org-glance-graph--message-digest graph))))
+                       (apply-partially #'org-glance-graph--message-digest graph)
+                       :before-rename (apply-partially #'org-glance-graph--queue-version graph))))
         (f-join (org-glance-version:directory version) "data.org")))))
 
 (cl-defun org-glance-graph--get-payload (graph id)
@@ -1050,7 +1057,8 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
                       (length candidates)))
         (org-glance-version:write-tombstone
          dir id (mapcar #'org-glance-version:id leaves) "org-glance"
-         (org-glance-graph--headline-history-depth graph) observation)))
+         (org-glance-graph--headline-history-depth graph) observation
+         :before-rename (apply-partially #'org-glance-graph--queue-version graph))))
     (org-glance-graph:insert graph (list spec))))
 
 (cl-defun org-glance-graph--wal-headlines (graph)

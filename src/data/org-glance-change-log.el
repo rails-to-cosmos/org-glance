@@ -319,13 +319,13 @@ entry holds an ending offset followed by its UTF-8-decoded notice text."
 (defun org-glance-change-log--pending-name (bytes)
   (concat (secure-hash 'sha256 bytes) ".pending"))
 
-(defun org-glance-change-log:queue-snapshot (root version-path family event)
-  "Commit the local relay obligation for FAMILY and EVENT before source rename."
+(defun org-glance-change-log:queue-event (root version-path effect family event)
+  "Commit the local relay obligation for EFFECT, FAMILY and EVENT before rename."
   (unless (eq (org-glance-change-log:mode) 'legacy)
     (org-glance-change-log--require-relay-directory root)
     (let* ((local (file-in-directory-p version-path (expand-file-name ".org-glance/local" root)))
            (scope (encode-coding-string (if local "local\n" "portable\n") 'utf-8-unix))
-           (bytes (concat scope (org-glance-change-log:encode "put" family event)))
+           (bytes (concat scope (org-glance-change-log:encode effect family event)))
            (directory (org-glance-change-log--relay-directory root)))
       (make-directory directory t)
       (let ((temp (make-temp-file (expand-file-name ".queue-" directory)))
