@@ -1,0 +1,101 @@
+#+TITLE: Families store a base and typed deltas
+#+DATE: 2026-12-03
+#+STATUS: draft
+
+Origin: user brainstorm. A family should store an initial Org text and
+compact, atomic, reproducible deltas such as =(set-state "DONE")=, then
+compact them.
+
+Companion: Glance =docs/proposals/draft/2026-12-03-families-store-a-base-and-typed-deltas.md=
+holds the cross-client design: the event vocabulary, field kinds,
+replay rules, compaction and staging. This file records org-glance's side.
+
+* Summary of the shared design
+
+- A family is a DAG of events. A version is the text produced by replaying the
+  events from the root to a node.
+- An event is a Glance command verb (=set-state=, =add-tag=, =set-planning=, …)
+  after resolution, stored as data with its parents, explicit =effects= and a
+  SHA-256 =result= of the text it produced.
+- =replace= carries the whole text. Today's full copy is a =replace=, and so is
+  any edit outside the vocabulary.
+- Glance is the only replay engine. It keeps each family's current text in a
+  private cache that can always be rebuilt. Events and checkpoints are the
+  portable, synced authority.
+- A checkpoint is a =replace= whose id is derived from the leaf it compacts.
+  Compaction never deletes history; pruning is a separate step with an age
+  horizon.
+
+* What org-glance writes
+
+Every org-glance edit ends in =org-glance-graph:prepare-edit=
+(=src/data/org-glance-graph.el:786=), which publishes a whole sealed
+=:contents=. With this proposal it publishes an event instead:
+
+- *Typed commands.* Overview commands already have a verb:
+  =org-glance-overview:todo= (=src/view/org-glance-overview.el:427=) calls
+  =org-glance-material:change-todo-live= (=src/view/org-glance-material.el:1460=),
+  and =org-glance-overview--set-planning= calls
+  =org-glance-material:set-planning= (=src/view/org-glance-material.el:1757=).
+  These publish =set-state= and =set-planning= events.
+- *Free-form edits.* =org-glance-material--write-version=
+  (=src/view/org-glance-material.el:408=) saves arbitrary Material text and
+  publishes =replace=. That is always correct.
+
+* Effects come from what Org actually did
+
+=change-todo-live= runs the real =org-todo=, "LOGBOOK notes included". The
+result therefore depends on =org-log-done=, =org-log-into-drawer=,
+=org-todo-log-states=, =org-after-todo-state-change-hook= and any user hook.
+org-glance cannot predict those effects, but it can observe them:
+
+1. Snapshot the headline text before running the command.
+2. Run the command exactly as today (=org-todo=, =org-schedule=, …).
+3. Diff the text after the command against the snapshot, as span edits.
+4. If the edits are the verb's own change plus edits Glance can name (a
+   =CLOSED:= line, a LOGBOOK entry), publish the verb with those edits as
+   =effects=. Otherwise publish =replace=.
+
+Replay then applies the recorded =effects= and never reads Emacs or Glance
+configuration. This follows configuration-independent parsing (O4), which
+removes the configuration dependency from reads first.
+
+* Reads
+
+org-glance reads each family's current text from Glance's private cache under
+=.org-glance/local/=. It does not replay in Elisp, so there is no second
+replay engine to keep in parity with Glance.
+
+When Glance is not running, the events after the cache's position have not
+been applied yet. org-glance then falls back to the newest checkpoint or full
+copy and marks the row as pending. It never guesses the result of a typed
+event.
+
+* What org-glance removes
+
+- *Snapshot-sized writes.* A state change or planning change writes a few
+  hundred bytes instead of a full copy of the headline.
+- *Field-by-field merging in Elisp.* Concurrent edits to different fields merge
+  without asking. Edits to the same field still go to the merge table.
+- *Re-observing whole families.* The change-log entry carries the event, so the
+  cache updates one row and one column.
+
+* Staging (org-glance side)
+
+1. After O4, list each typed command's observed effects under the Org settings
+   a user can set: =org-log-done=, =org-log-into-drawer=, =org-todo-log-states=,
+   repeaters and hooks.
+2. Write both forms: publish the event alongside today's full copy. Glance
+   checks that replaying the event reproduces the copy's hash.
+3. Stop writing full copies for commands that pass the check.
+4. Read current text from Glance's cache and checkpoints; remove the Elisp
+   observation paths that the cache replaces.
+
+* Open questions
+
+- Should a free-form Material edit that matches exactly one verb (for example,
+  only the TODO keyword changed) be published as that verb instead of
+  =replace=?
+- What should org-glance show when Glance is not running and a family has
+  typed events after the cache's position: a pending marker, or the last
+  checkpoint without comment?
