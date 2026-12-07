@@ -51,8 +51,7 @@ argument in [[file:proposals][docs/proposals/]].
    (=--buffer-content-facts=, =--buffer-properties= delete the log drawers first), or
    a clock-in changes a cached value under an unchanged hash.  The =glance:= body link is canonical; =org-glance-material:= and =org-glance-visit:= are deprecated aliases; =relations=
    AND =links= metadata are projections recomputed on save/reindex.  Occurrence
-   snapshots (=data/<id>/occurrences/=) are canonical content — immutable, GC'd with
-   the id dir at compaction, so a tombstoned id's snapshots linger until then.
+   snapshots (=data/<id>/occurrences/=) are immutable canonical content. Compaction collects deleted IDs' occurrence snapshots and obsolete standalone legacy payloads while retaining version events and sharded families. Pinned by =segments-compaction= and =material-crypt-set-purges-occurrences=.
    Violation: unrebuildable facts or half-states.
 
    A portable checkpoint is an explicit immutable release artifact below
@@ -61,7 +60,7 @@ argument in [[file:proposals][docs/proposals/]].
    The projection contract binds shared configuration outside the graph by
    content hash. Sealing checks the observed configuration revision against
    disk, and hydration rechecks the configuration digest before commit.
-   Compressed logical tables accelerate only a missing local SQLite projection.
+   Compressed logical tables carry portable rows. Hydration retains admitted local events, reconciles local sources, and restores relations involving local rows. Producer version 2 admits this scope. Pinned by =checkpoint-omits-local-families=.
    Normal edits never write checkpoint files; failed admission or hydration
    leaves authority untouched and selects replay.
 
@@ -80,6 +79,7 @@ argument in [[file:proposals][docs/proposals/]].
 
    JSON configuration transactions serialize with Glance through
    the selected user file’s adjacent =config.json.lock= and compare exact-byte SHA-256 revisions.
+   Configuration accepts exact integers and shortest round-trip finite decimals; both native and large-integer write paths preserve their mathematical values. Pinned by the shared config vectors and =org-glance-config-file-test-fractional-write=.
    JSON edits prepare once before acquisition; locked path/revision admission
    precedes publication and exact no-op return, with exclusion through rename.
    Legacy table-layout writers share this lock and refuse publication after
@@ -131,13 +131,7 @@ argument in [[file:proposals][docs/proposals/]].
 
 * Hooks and views
 
-9. *Soft paths are error-demoted.*  Side-index hooks
-   (=org-glance-graph-before-append-functions=,
-   =org-glance-graph-after-open-functions=), view refresh, the occurrence snapshot
-   (=org-glance-material:snapshot-on-repeat=) and the PLUGIN loader
-   (=org-glance--load-plugins=) run under demoted errors — a sidecar, a reload or a
-   third-party plugin may never break a save, an open, a display or init.  The
-   deliberate loud counterpart is =org-glance-plugin-enable=.
+9. *Soft paths demote errors with =debug-on-error= enabled.* Side-index hooks, commit listeners, view refresh, occurrence snapshots and plugin loading demote errors. Required family projection and explicit plugin enable propagate failures. Pinned by =graph-listener-errors-do-not-break-commit=.
 
 10. *PUSH-flag + PULL-refresh coherence.*  A save only flags open views stale (boolean;
     no I/O, never touches point); views re-fill at display boundaries; freshness checks
@@ -348,10 +342,7 @@ argument in [[file:proposals][docs/proposals/]].
     Violation: a material → table reference, reintroducing the circular load that
     breaks byte-compilation and init.
 
-32. *Torn-line tolerance is scoped to the open segment's FINAL line.*
-    =org-glance-graph--scan-file= swallows a =json-error= only for the last line of the
-    open segment and re-signals everywhere else.  Violation: tolerating a torn line
-    mid-file silently masks real store corruption.
+32. *WAL recovery preserves a complete final JSON record.* Opening the graph or appending to the open segment adds its missing newline or atomically removes a torn tail. JSON errors elsewhere re-signal. Pinned by =segments-legacy-migration= and =segments-torn-line-recovery=.
 
 33. *An external writer announces moved and deleted blobs; maintenance folds them in.*  The
     =glance= daemon appends =\{"id":…,"at":…\}= lines to =meta/EXTERNAL.jsonl=
@@ -888,7 +879,7 @@ today, up from 50.
 
 45. *Clean Git transitions reconcile only changed immutable families.*  The
     accepted and current clean proofs define an exact path delta. Classifiable
-    event paths map to logical family IDs and only those families fold. Dirty,
+    event paths resolve their family from the event-file suffix and canonical shard layout; only those families fold. Dirty,
     incompatible, or unclassifiable transitions select the complete census;
     missing caches select staged recovery. Pinned by
     =clean-git-transition-folds-only-changed-families= and
@@ -897,9 +888,7 @@ today, up from 50.
 46. *Immutable-family authority spans portable and local roots.*  Inventory
     reads =.org-glance/data/= and =.org-glance/local/data/=. One identity in
     both roots is a storage conflict. Reads and later writes retain the
-    established root; portable checkpoints omit local authority paths. Pinned
-    by =local-family-is-searchable-and-keeps-its-authority= and
-    =duplicate-storage-authority-is-refused=.
+    established root. Short IDs can share a directory with a shard; each family's event inventory and legacy payload establish ownership. Portable checkpoints omit local authority paths and derived rows. Pinned by =local-family-is-searchable-and-keeps-its-authority=, =duplicate-storage-authority-is-refused= and =shard-directory-does-not-own-its-prefix-id=.
 
 * Confidential extraction
 
@@ -1063,6 +1052,8 @@ three saves per fixture. Baseline:
 - The graph harness prepares one superseded WAL record before compaction; its fixture oracle verifies N+1 input records reduce to N live records.
 - Three compiled process pairs against =530d439= measure real N=1,000 compaction at 8.694 → 8.328 ms with equal input/live work; the prior post-reindex no-op row is retired.
 
+- Review candidate =8199d7d6= against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]: three alternating five-sample pairs retain equal work across twenty quick workloads and all fourteen supplied result fingerprints; N=1,000 insertion measures 14,728.53→14,639.10 ms, paired 95% interval −89.43…+90.36 ms ([[file:tasks/review-until-clean-2026-12-06/conversation/performance.org][measurements]]).
+
 * Timing instrumentation contracts
 
 - =perf-start-report-is-outside-the-measurement= injects two seconds and one collection into each report and verifies a 250 ms command retains only its own 100 ms/one-collection GC cost.
@@ -1098,8 +1089,10 @@ three saves per fixture. Baseline:
 - =family-frontier-detects-source-and-inventory-changes= invalidates leaf envelope/payload changes, legacy writes, event retirement and symlink sources.
 
 - =graph-write-analysis-work-contract= requires N canonical parses, zero payload disk reads and 2N family observations for insert; reindex requires N parses, N payload reads and N family observations; each observation computes structural leaves once.
+- =new-family-inventory-avoids-path-resolution= requires zero path canonicalizations during an empty family census.
 - =virtual-save-family-work-contract= requires one parse and two family observations per save at history depths 1, 8, 32 and 512.
 - =compatibility-batch-looks-up-each-id-once= bounds ID access linearly and verifies publication order; =family-inventory-stays-within-the-id-layout= covers short IDs, sharded siblings and deep session trees.
+- =family-census-linear-id-work= bounds family-checkpoint and orphan membership checks; =family-compatibility-linear-id-work= bounds ID lookups and verifies last-winner relation projection after row publication.
 - =payload-receipts-guard-bytes-and-file-identity=, =operation-observations-detect-external-changes= and =publication-receipts-detect-hook-corruption= require UTF-8/raw-digest correctness, CRLF-compatible reads and invalidation after source changes.
 - =source-context-preserves-caller-owned-values= protects returned strings, history lists and current-leaf lists; =write-analysis-repairs-a-missing-payload-cache= requires source fallback; =write-analysis-keeps-maintenance-readers-temporary= forbids a newly retained maintenance reader.
 - Graph benchmark payload counters instrument physical =insert-file-contents-literally= calls for =data.org=; reindex and property fill require N reads per sample.

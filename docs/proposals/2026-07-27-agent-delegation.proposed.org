@@ -474,10 +474,9 @@ data/<id>/runs/<run-id>/
 └── meta.eld       ← state, agent/team, session ids, started, ended, cost
 #+end_src
 
-Immutable once written, canonical in the invariant-5 sense, GC'd with the id
-directory at compaction — the same treatment
-[[file:2026-07-18-repeat-occurrences.done.org][occurrence snapshots]] get.  Run
-ids are opaque and unique, so no two writers ever contend on a path.
+Immutable once written and canonical in the invariant-5 sense. Introduce explicit
+retention for runs, following [[file:2026-07-18-repeat-occurrences.done.org][occurrence snapshots]].
+Run ids are opaque and unique, so no two writers contend on a path.
 
 ** Context assembly
 
@@ -521,8 +520,9 @@ exactly =(f-join (org-glance-graph:headline-data-path graph id) "occurrences")=,
 so joining =\"runs\"= the same way keeps the shard layout hidden, which is what
 contract point 2 and
 [[file:2026-06-07-generalize-graph-content-path.done.org][graph-owned content path]]
-protect.  Garbage collection also comes free: compaction removes a tombstoned
-id's directory recursively, so =runs/= goes with it.
+protect. Compaction preserves the ID directory when it contains immutable events
+or sharded families. Run retention owns cleanup under =runs/=
+([[file:../invariants.org][invariant 5]]).
 
 A =org-glance-graph:headline-subdir= accessor giving the pattern one spelling
 (and applying invariant 6's path safety to NAME) is proposed in

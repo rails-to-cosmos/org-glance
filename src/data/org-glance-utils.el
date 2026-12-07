@@ -42,13 +42,21 @@ SUBJECT names the field table in the error."
   "Return PATH's size in bytes, or 0 when it does not exist."
   (or (file-attribute-size (file-attributes path)) 0))
 
+(defmacro org-glance--with-demoted-errors (format-string &rest body)
+  "Run BODY and report an error to FORMAT-STRING even under `debug-on-error'."
+  (declare (indent 1) (debug (form body)))
+  `(condition-case err
+       (progn ,@body)
+     (error (message ,format-string err) nil)))
+
 (cl-defun org-glance--insert-bytes (path &optional beg end)
   "Insert PATH's bytes [BEG, END) into the current buffer, made unibyte.
 Return t, or nil on a file error; unibyte keeps caller offsets in BYTES."
   (set-buffer-multibyte nil)
-  (condition-case nil
-      (progn (insert-file-contents-literally path nil beg end) t)
-    (file-error nil)))
+  (when (file-regular-p path)
+    (condition-case nil
+        (progn (insert-file-contents-literally path nil beg end) t)
+      (file-error nil))))
 
 (defconst org-glance--conflict-marker-re
   "^\\(<<<<<<<\\|=======\\|>>>>>>>\\)"
@@ -116,14 +124,15 @@ On a git conflict return the first `consp' side; `--heal-eld' unions the sides."
    path
    (lambda (text) (cl-find-if #'consp (org-glance--read-eld-forms text)))))
 
-(cl-defun org-glance--atomic-write (path content &optional (overwrite t))
+(cl-defun org-glance--atomic-write (path content &optional (overwrite t) (coding 'utf-8))
   "Write CONTENT to a temp file beside PATH, then rename it over PATH.
+Encode CONTENT with CODING.
 OVERWRITE nil makes the rename refuse an existing PATH (invariant 2).  A write
 or rename that fails removes the temp file."
   (let ((tmp (make-temp-name (concat path ".tmp.")))
         (done nil))
     (unwind-protect
-        (progn (f-write-text content 'utf-8 tmp)
+        (progn (f-write-text content coding tmp)
                (rename-file tmp path overwrite)
                (setq done t))
       (unless done (ignore-errors (delete-file tmp))))))

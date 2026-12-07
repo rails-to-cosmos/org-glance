@@ -42,6 +42,19 @@
           (ert-info ((gethash "name" entry))
             (should (eq accepted (eq t (gethash "valid" entry))))))))))
 
+(ert-deftest org-glance-config-file-test-fractional-write ()
+  "Publish a portable decimal value with the same mathematical value."
+  (org-glance-config-test--with-root
+    (let ((snapshot (org-glance-config-file:write
+                     root :change (org-glance-config-test--put "fraction" 0.1))))
+      (should (equal (org-glance-config-file:revision snapshot)
+                     (org-glance-config-file:revision (org-glance-config-file:read root))))
+      (let (numbers)
+        (org-glance-config-file--each-number
+         (org-glance-config-file--bytes (org-glance-config-file:path root))
+         (lambda (literal _ _end) (push (org-glance-config-file--decimal literal) numbers)))
+        (should (member '("1" -1) numbers))))))
+
 (ert-deftest org-glance-config-file-test-invalid-utf8-and-depth ()
   (should-error (org-glance-config-file:decode
                  (concat "{\"format\":1,\"x\":\"" (unibyte-string 255) "\"}")))
@@ -101,7 +114,7 @@
                  (lambda (&rest _) (ert-fail "JSON read enumerated a directory")))
                 ((symbol-function 'insert-file-contents-literally)
                  (lambda (file &rest args)
-                   (should (equal path file))
+                   (should (file-equal-p path file))
                    (cl-incf reads)
                    (apply read-original file args))))
         (dotimes (_ 100)

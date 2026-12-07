@@ -51,6 +51,26 @@
       (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
       (should (equal before (org-glance-cache:authority graph))))))
 
+(ert-deftest org-glance-test:checkpoint-omits-local-families ()
+  "A sealed artifact carries only the portable family projection."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "away" "* Portable witness"))
+    (let ((dir (f-join (org-glance-graph:local-data-path graph) "lo" "cal-witness")))
+      (org-glance-version:write-snapshot
+       dir "local-witness" nil "glance"
+       (org-glance-test:org-with-id "* Local title witness" "local-witness"
+                                    "[[glance:away][Portable]]")))
+    (org-glance-cache:reconcile-inventory graph t)
+    (let* ((sealed (org-glance-checkpoint:seal graph "test-writer"))
+           (bytes (org-glance-checkpoint--decompress
+                   (org-glance-checkpoint--read-bytes (plist-get sealed :object)))))
+      (should (string-match-p "Portable witness" bytes))
+      (should-not (string-match-p "local-witness\\|Local title witness\\|\\.org-glance/local/" bytes))
+      (let ((incoming (org-glance-cache:incoming-relations graph "away")))
+        (should (assoc "local-witness" incoming))
+        (org-glance-checkpoint:hydrate graph)
+        (should (equal incoming (org-glance-cache:incoming-relations graph "away")))))))
+
 (ert-deftest org-glance-test:checkpoint-refusal-preserves-live-cache ()
   "Corrupt checkpoint bytes never replace the current projection."
   (org-glance-test:with-graph graph

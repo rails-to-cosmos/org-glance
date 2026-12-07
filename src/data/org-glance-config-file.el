@@ -86,15 +86,17 @@
          (t (cl-incf position)))))))
 
 (defun org-glance-config-file--number-text (number)
-  "Return NUMBER's exact JSON spelling on the running Emacs."
-  (if (integerp number) (number-to-string number) (json-serialize number)))
+  "Return the shortest JSON spelling that round-trips to NUMBER."
+  (when (and (floatp number) (or (isnan number) (= (abs number) 1.0e+INF)))
+    (signal 'org-glance-config-error '("Configuration numbers must be finite")))
+  (let ((float-output-format nil))
+    (number-to-string number)))
 
 (defun org-glance-config-file--numbers (text)
   "Refuse numeric literals in TEXT that native JSON would silently round."
   (org-glance-config-file--each-number
    text (lambda (literal _start _end)
-          (let ((number (if (string-match-p "\\`-?[0-9]+\\'" literal)
-                            (string-to-number literal) (json-parse-string literal))))
+          (let ((number (string-to-number literal)))
             (unless (equal (org-glance-config-file--decimal literal)
                            (org-glance-config-file--decimal
                             (org-glance-config-file--number-text number)))
@@ -246,18 +248,37 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
 
 (defun org-glance-config-file--serialize (object)
   "Encode OBJECT as UTF-8 JSON with a trailing newline."
-  (let ((json (condition-case original
-                  (json-serialize object :null-object :null :false-object :false)
-                (error
-                 (unless (org-glance-config-file--large-integer-tree-p object)
-                   (signal (car original) (cdr original)))
-                 (let ((json-null :null) (json-false :false)
-                       (json-encoding-pretty-print nil))
-                   (json-encode object))))))
+  (let* ((float-output-format nil)
+         (json (condition-case original
+                   (json-serialize object :null-object :null :false-object :false)
+                 (error
+                  (unless (org-glance-config-file--large-integer-tree-p object)
+                    (signal (car original) (cdr original)))
+                  (let ((json-null :null) (json-false :false)
+                        (json-encoding-pretty-print nil))
+                    (json-encode object)))))
+         (json (if (string-match-p "[0-9][.eE][+-]?[0-9]" json)
+                   (org-glance-config-file--shorten-floats json)
+                 json)))
     (concat (if (multibyte-string-p json)
                 (encode-coding-string json 'utf-8-unix)
               json)
             "\n")))
+
+(defun org-glance-config-file--shorten-floats (json)
+  "Normalize finite float tokens in JSON to shortest round-trip spellings."
+  (let ((offset 0) pieces)
+    (org-glance-config-file--each-number
+     json (lambda (literal start end)
+            (when (string-match-p "[.eE]" literal)
+              (let ((shortest (org-glance-config-file--number-text (string-to-number literal))))
+                (unless (equal literal shortest)
+                  (push (substring json offset start) pieces)
+                  (push shortest pieces)
+                  (setq offset end))))))
+    (if pieces
+        (apply #'concat (nreverse (cons (substring json offset) pieces)))
+      json)))
 
 (defun org-glance-config-file--large-integer-tree-p (object)
   "Validate OBJECT's JSON value types and detect an oversized integer."

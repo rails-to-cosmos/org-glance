@@ -1,0 +1,44 @@
+#+TITLE: macOS confidential clipboard publication and owner-death cleanup
+#+DATE: 2026-12-06
+#+STATUS: blocked
+
+* Contract
+
+Invariant 47 requires acknowledged publication, lease expiry and cleanup that
+preserves a newer clipboard owner. The native regression additionally requires
+cleanup when either the publisher or guardian is killed.
+
+* Reproduction
+
+Run =clipboard-mac-native-expiry=, =clipboard-mac-native-helper-termination=
+and =clipboard-mac-native-replacement-preserved= on macOS 27.0.1. The baseline
+JXA publisher's =writeObjects([item])= passes a dictionary through the bridge
+and fails publication. Constructing a native array permits publication, but
+subsequent cleanup leaves text visible to a fresh reader.
+
+A scratch publisher that declares each type and writes its value directly
+passes normal expiry and replacement checks. After killing the publisher,
+the separate guardian's conditional write returns false and the text remains.
+Both AppKit provider APIs retain text after a successful paste and publisher
+termination. The independent probes use named pasteboards and synthetic text.
+
+* Evidence
+
+- [[file:../tasks/review-until-clean-2026-12-06/conversation/mac-native-ownership.org][Independent native probes and API references]].
+- Publisher and guardian at =src/view/org-glance-clipboard-osx.el:36=
+  ([[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-clipboard-osx.el#L36][baseline source]]).
+- Native expiry and termination assertions at =test/test-clipboard.el:259=
+  ([[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-clipboard.el#L259][baseline tests]]).
+
+* Disposition
+
+The production publisher remains unchanged. The native race fixture now uses
+a native array, so it tests its intended cleanup contract. The partial
+publication repair was reverted because it enables publication without
+satisfying the cleanup contract.
+
+No documented cross-process ownership-conditional acquisition or expiry
+mechanism was found. Rechecking and clearing can erase a concurrent copy.
+Another sole owner retains the same owner-death failure. The user explicitly
+retained the strict macOS guarantee and review scope. A clean verdict requires
+an implementation that satisfies the native owner-death contract.

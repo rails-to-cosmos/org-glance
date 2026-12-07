@@ -76,6 +76,22 @@
            (file (org-glance-graph:put-content graph (org-glance-headline--from-string changed))))
       (should (equal changed (f-read-text file 'utf-8))))))
 
+(ert-deftest org-glance-test:new-family-inventory-avoids-path-resolution ()
+  "Read new family inventories without resolving their parent paths again."
+  (with-temp-directory root
+    (let ((families (mapcar (lambda (id) (expand-file-name id root))
+                            '("data/ab" "data/ab/long-id")))
+          (resolve (symbol-function 'file-truename))
+          (calls 0))
+      (make-directory (car (last families)) t)
+      (cl-letf (((symbol-function 'file-truename)
+                 (lambda (&rest args)
+                   (cl-incf calls)
+                   (apply resolve args))))
+        (dolist (family families)
+          (should-not (org-glance-version:inventory family))))
+      (should (zerop calls)))))
+
 (ert-deftest org-glance-test:version-snapshot-roundtrip ()
   (with-temp-directory dir
     (let* ((doc "* TODO Alpha\n")

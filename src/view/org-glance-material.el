@@ -191,7 +191,7 @@ Set it with `org-glance-material:set-project-dir' (`C-c d').")
   "Display PATH's current state and title between START and END.
 BRACKETP enables projection in descriptive links; source bytes stay intact."
   (save-match-data
-    (with-demoted-errors "org-glance: reference display failed: %S"
+    (org-glance--with-demoted-errors "org-glance: reference display failed: %S"
       (when (and bracketp org-link-descriptive)
         (unless (memq 'display font-lock-extra-managed-props)
           (setq-local font-lock-extra-managed-props
@@ -552,7 +552,7 @@ An integer, or t/inf/unlimited for all; junk reads as 0, floats truncate.")
     ;; invariant 14: an encrypted buffer never snapshots.
     (if org-glance-material--encrypted
         (message "org-glance: encrypted headline keeps no occurrence history")
-      (with-demoted-errors "org-glance: occurrence snapshot failed: %S"   ; inv 9
+      (org-glance--with-demoted-errors "org-glance: occurrence snapshot failed: %S"   ; inv 9
         (let* ((graph org-glance-material--graph)
                (id org-glance-material--id)
                (dir (org-glance-graph:occurrences-path graph id)))
@@ -723,10 +723,8 @@ The decrypted body stays in the buffer until then."
 (cl-defun org-glance-material--purge-occurrences (graph id)
   "Delete ID's occurrence snapshots in GRAPH: plaintext of now-secret content.
 Both encrypt paths call it (invariant 14); idempotent."
-  (let ((dir (org-glance-graph:occurrences-path graph id)))
-    (when (f-exists? dir)
-      (f-delete dir t)
-      (message "org-glance: plaintext occurrence history removed (headline is now encrypted)"))))
+  (when (org-glance-graph:purge-occurrences graph id)
+    (message "org-glance: plaintext occurrence history removed (headline is now encrypted)")))
 
 (cl-defun org-glance-material--wire-crypto ()
   "Mark the buffer encrypted and harden it; preserve save presentation."
@@ -1695,7 +1693,7 @@ and views flagged stale."
       ;; invariant 11: tombstone FIRST; a failed append keeps the edits.
       (org-glance-graph:delete graph id)
       (when buf (org-glance--discard-buffer buf))
-      (message "org-glance: headline deleted (disk reclaimed at next compaction)")
+      (message "org-glance: headline deleted (version history retained)")
       t)))
 
 ;;;###autoload

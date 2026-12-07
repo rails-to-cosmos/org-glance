@@ -67,8 +67,7 @@ evidence anchors: [[file:docs/invariants.org][docs/invariants.org]].
    with O(N) blob fallback, dropped by reindex, never trusted in a durable write. The
     `glance:` body link is canonical; `org-glance-material:` and `org-glance-visit:` are
     deprecated aliases; `relations` AND `links` metadata are
-   projections, never written independently. Occurrence snapshots are canonical content,
-   GC'd with the id dir at compaction.
+   projections, never written independently. Compaction removes deleted IDs' occurrence snapshots while retaining immutable events and neighboring families.
 6. Ids are path-safety-checked via `error` (never `cl-assert`) before any filesystem use.
 7. Store staleness uses the full snapshot (mtime + size + segment names), never
    mtime alone; JSON configuration transactions use the shared mkdir/revision lock.
@@ -159,8 +158,7 @@ evidence anchors: [[file:docs/invariants.org][docs/invariants.org]].
     external fold need the tombstone case and share one guard, `graph--tombstone-spec`.
 31. `org-glance-material` never top-level `require`s `org-glance-table` (table requires
     material); the relation pivot requires it at call time.
-32. Torn-line tolerance is scoped to the OPEN segment's FINAL line; a JSON error anywhere
-    else re-signals.
+32. Recovery terminates a complete final WAL record and discards a torn tail from the open segment; JSON errors elsewhere re-signal.
 33. External writers (the `glance` daemon) append moved ids to `meta/EXTERNAL.jsonl`; a
     delete wears the third field `"tombstone":true` and nothing else wears it. The fold
     keeps one entry per id at its first sighting with its LAST sighting's kind, tests it

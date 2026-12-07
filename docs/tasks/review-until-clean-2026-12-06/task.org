@@ -1,0 +1,179 @@
+#+TITLE: Repository review, 2026-12-06
+#+STATUS: blocked
+
+* Scope and identity
+
+The scope is the whole org-glance repository, including existing bug and
+proposal records. Starting revision:
+[[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a20affb8c76578a94940877c1d50bdd7422]].
+The starting working tree was clean. The user authorized committing the
+reviewed repairs on 2026-12-07; pushing remains unauthorized.
+
+The native build uses Emacs 29.2 with SQLite, Eask 0.12.9, macOS 27.0.1 and
+Node 20.16.0. The installed Emacs application is added to PATH for Eask.
+Dependencies were installed in the checkout's ignored .eask directory.
+Baseline physical LOC: source 15,488 across 36 files; tests 17,463 across
+45 files. These counts include every tracked file under src/ and test/,
+with org-glance.el included in source.
+
+* Baseline
+
+=eask recompile= compiled 33 libraries without warnings after resolving the
+Emacs path and installing dependencies. The ERT run used baseline production
+and the new one-line WAL regression: 818 tests, 805 passes, 10 failures and
+three skips. The original newline-terminated WAL case separately passed.
+The three skipped checks were the two optional shared configuration vectors
+and Linux native clipboard lifecycle. The shared vectors exist in the sibling
+Glance repository and are supplied to subsequent checks.
+
+Nine Python benchmark-driver cases passed. A standalone invocation of the
+macOS cleanup model omitted its required stdin prelude; the ERT wrapper is
+its supported entry point. The initial LOC tool output was invalid on BSD awk.
+
+* Correctness inventory
+
+| Finding | Owning contract | Verification |
+|---------+-----------------+--------------|
+| Complete final WAL JSON record discarded without LF | invariants 1, 32 | segments-legacy-migration |
+| Compaction removes immutable events and neighboring shards | invariants 39, 40 | segments-compaction, segments-compaction-gcs-occurrence-snapshots |
+| Encryption occurrence purge removes a neighboring family | invariants 14, 40 | material-crypt-set-purges-occurrences |
+| Shared shard directories mistaken for headline ownership | invariant 41 | family census and short-ID point-read regressions |
+| Portable checkpoints include machine-local family metadata | portable checkpoint contract | checkpoint-omits-local-families |
+| Hydration loses portable/local relations during filtered replacement | invariant 35 | checkpoint roundtrip extension |
+| Directory byte reads signal a buffer-size error on macOS | external retirement contract | external-rotation-refuses-a-name-that-is-not-a-file |
+| Auxiliary hooks propagate errors under debug-on-error | invariant 9 | graph-listener-errors-do-not-break-commit |
+| Family census and compatibility projection perform quadratic lookup work | bounded projection work | independent count regressions |
+| Emacs 29 rejects and changes ordinary fractional configuration values | shared configuration dialect | shared vector and fractional-write regressions |
+| LOC parsing assumes NUL-aware awk | tracked-file counting | test/test-loc.py |
+| macOS publication and independent cleanup fail native contracts | invariant 47 | clipboard-mac-native-* |
+
+Astra authored and ran failing regressions before Sol edited production.
+The recorded red handoffs include test fingerprints and logs under
+=/tmp/org-glance-review-20261206/=. Separate-process native experiments use
+isolated named pasteboards and synthetic values.
+
+Checkpoint producer version 2 excludes local projections. Earlier archives
+remain on disk and are refused by the new admission check; the source review
+did not inspect or alter the user's live stores or previously shared archives.
+
+Three baseline failures were test-fixture assumptions: configuration paths
+may alias through /var and /private/var; visiting buffers must establish
+buffer-file-truename; a read can change access time while preserving file
+identity and write stamps. The corrected checks independently passed.
+
+* Structural review
+
+The three generalizer perspectives covered cross-module repetition,
+abstraction boundaries and future variant costs. The three simplification
+perspectives covered reuse/LOC, structure/invariants and test efficacy.
+
+The best new low-risk proposal is one ordered list of six tree-setting keys
+for decoding, policy fingerprinting, writes and completion. Other candidates
+include reuse of resolved TODO settings, canonical event names, mandatory
+prepared compatibility inputs and shared native-layout path traversal.
+Implementations wait for a green correctness baseline. The user retained the
+strict macOS contract after reviewing the reproduced blocker, so the structural
+application phases remain pending.
+
+The logical-row and ordered-projection query helpers are withdrawn: the
+[[file:../../proposals/2026-11-08-performance-gate-measures-the-live-path.done.org::*Simplification review][prior performance gate]]
+already measured and rejected them. Independently authored immutable-event
+fixtures remain independent because their exact bytes are the oracle.
+Platform clipboard adapters retain their distinct ownership protocols.
+
+Existing ERT discovery and the four view/table architecture proposals remain
+open. They are tracked work; this review does not mark them implemented.
+GPG migration, paging, lazy columns, new product surfaces, plugin integrations
+and Windows clipboard support remain their existing feature proposals.
+Version-aware materialization retains its outstanding variant-resolution UI.
+
+* Mutation evidence
+
+[[file:conversation/mutations.org][Twelve focused semantic mutations]] were run on isolated source copies.
+The original assertions killed seven. Strengthening the existing logical-role
+matrix and canonical rejection-envelope assertion killed all twelve.
+Each kill is attributed to an individual test; no tests were removed.
+
+* Platform evidence
+
+All 17 Linux native clipboard tests passed in a disposable container on the
+existing native-validation Podman VM. This exercised X11 ownership, locked
+memory transport, late reads, process termination and the Wayland protocol
+fixture. The Wayland fixture models a compositor over real sockets; it does
+not establish physical focus behavior. The container was removed, the VM
+returned to its stopped state and the default connection remained unchanged.
+
+The macOS array bridge repair alone permits publication while cleanup still
+leaves a value readable in a fresh process. A scratch declared-types publisher
+passes normal expiry and replacement checks but fails publisher-death cleanup.
+A separate process's conditional write returns false even when the owner has
+not changed. Promise-based payloads remain readable after a prior paste and
+publisher termination. These experiments do not establish the strict macOS
+contract. The user explicitly retained that guarantee. See the open
+[[file:../../bugs/2026-12-06-macos-confidential-clipboard-owner-death.org][macOS blocker]].
+
+* Candidate checks and verdict
+
+The source/build/test manifest fingerprint is
+=8199d7d6ea43c0193faf47d6a6e693f862b7f84ec934974f2d8009d420a5a775=.
+The [[file:conversation/candidate-manifest.json][manifest]] includes tracked and new source, tests, tools, Eask, Makefile,
+Containerfile and AGENTS.md. Reporting documents are outside this fingerprint.
+Source LOC is 15,637 (+149); test LOC is 17,673 (+210). tools/loc adds 12 lines.
+
+The final compile is warning-free across 33 libraries. Python LOC and
+benchmark-driver checks pass (one and nine cases). Regexp lint is clean.
+Checkdoc reports the same 202 diagnostics as the isolated starting revision;
+there are no added diagnostic classes or counts. The two diagnostics introduced
+during repair were corrected.
+
+Independent Astra verification of the final candidate ran 30 ERT cases:
+26 storage/configuration/hook/counter cases and the native cleanup race passed;
+the three macOS publication cases failed. All twelve mutations were rerun in
+an isolated copy of the frozen candidate and caught by the same named tests.
+One mutant's first run exhausted ERT's failure formatter; rerunning with the
+suite's standard backtrace limits produced the expected assertion failure.
+
+The shared fixtures are supplied by =../glance/test/fixtures/= with SHA-256:
+
+| Fixture | SHA-256 |
+|---------+---------|
+| config-file-v1.json | ffbcd8e355330ae792e274119e2f7a8ba497c3cf659792380e9401b915d4e8dd |
+| config-settings-v1.json | 2e2f499de9e97b5d460ee51e9956219f0165e861d59fccbca1ea53cea0a9d12c |
+| config-file-read-v1.json | 0938f38f49b9e1140d83e7f45619c19a064cf2976e2304db3224e266d492c213 |
+
+The final full suite ran 826 tests: 822 passed, three failed and one was
+platform-skipped. The failures are =clipboard-mac-native-expiry=,
+=clipboard-mac-native-helper-termination= and
+=clipboard-mac-native-replacement-preserved=. They fail during publication on
+this macOS runtime. =clipboard-native-linux-lifecycle= is skipped by the native
+macOS suite and passed in the separate Linux run.
+
+The full suite also exercised =graph-point-read-work-contract=,
+=graph-write-analysis-work-contract=, =virtual-save-family-work-contract=,
+configuration warm-read work, family census work, projection decode counts
+and extraction work. The optional configuration timing fixture was enabled;
+its timing includes serialization assertions as well as reads.
+
+The initial N=1000 comparison found matching results and work, but rejected a
+13.7% insertion slowdown. Isolated attribution found redundant filesystem
+canonicalization in inventory ownership classification. The lexical repair
+passes an independent work regression and restores baseline operation counts.
+See [[file:conversation/performance.org][the performance record]].
+
+The final broad comparison covers twenty workloads at N=100 (material uses
+its default ten-family quick fixture), with equal work and every supplied
+fingerprint. The focused N=1000 insertion comparison measures 14,728.53 to
+14,639.10 ms; its paired interval spans −89.43 to +90.36 ms. Astra accepted
+the small broad-run timing increases as process variation.
+
+The repeated full suite passes every in-scope case except the three known
+macOS publication cases. The review remains BLOCKED under the retained
+clipboard contract; structural application phases remain pending. See the
+[[file:conversation/astra-review.org][independent Astra verdict]].
+
+Before the authorized commit, the source fingerprint still matched =8199d7d6=.
+All sixty selected correctness and work-contract tests passed, including the
+write, material-save, point-read and picker contracts. The LOC test and nine
+benchmark-driver cases passed. The matching candidate retains the accepted
+performance evidence above. The macOS failures remain open for the next pass.
+

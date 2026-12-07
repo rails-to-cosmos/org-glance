@@ -1,0 +1,24 @@
+#+TITLE: Frozen candidate checks
+
+Candidate: =8199d7d6ea43c0193faf47d6a6e693f862b7f84ec934974f2d8009d420a5a775=.
+Emacs 29.2, SQLite available, Eask 0.12.9, Python 3.9.6, Node 20.16.0,
+macOS 27.0.1. PATH begins with /Applications/Emacs.app/Contents/MacOS.
+
+| Command | Result |
+|---------+--------|
+| eask recompile | 33 libraries; no warnings |
+| eask run command test | 826 cases; 822 passed, 3 known macOS failures, 1 Linux platform skip |
+| python3 test/test-loc.py | 1 passed |
+| python3 test/test-bench-driver.py | 9 passed |
+| eask lint regexps | 33 libraries; no issues |
+| eask lint checkdoc | 202 diagnostics, matching isolated baseline counts |
+| git diff --check | clean |
+| all harnesses, N=100, three pairs, five samples | 20 equal work arrays; 14 available fingerprints equal |
+| focused graph insertion, N=1000, three pairs, five samples | equal work/results; paired timing interval includes zero |
+| python3 -B test/test-clipboard-native.py -v (Linux container) | 17 passed |
+| isolated mutation replay | 12/12 killed; unmutated focused baseline 4/4 passed |
+
+The full ERT command sets OG_CONFIG_VECTORS, OG_CONFIG_SETTINGS_VECTORS and
+OG_CONFIG_READ_FIXTURE to the three sibling Glance fixtures recorded in the
+task. OG_CONFIG_BENCH=1 enables the timing fixture. Reproduction inputs are
+identified by their hashes in [[file:../task.org][the task record]].

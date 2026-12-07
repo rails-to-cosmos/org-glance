@@ -254,8 +254,8 @@ reason to sequence distribution last.
 
 * Open questions
 
-- What retains runs?  Occurrence snapshots are GC'd with their id directory at
-  compaction; runs may want an explicit retention window, since they carry cost
+- What retains runs? Compaction explicitly removes deleted IDs' occurrence snapshots.
+  Runs may want an explicit retention window, since they carry cost
   and audit value the source headline does not — and since the
   =cache/run-inputs.eld= rebuild is O(runs), retention is what bounds that
   fallback.

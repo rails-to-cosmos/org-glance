@@ -24,9 +24,9 @@
       (should-not (file-exists-p marker))
       (delete-directory (concat marker ".lock"))
       (should (= 1 (org-glance-storage:migrate meta)))
-      (let ((stamp (file-attributes marker)))
+      (let ((stamp (org-glance-storage--record-stamp marker)))
         (should (= 1 (org-glance-storage:migrate meta)))
-        (should (equal stamp (file-attributes marker))))
+        (should (equal stamp (org-glance-storage--record-stamp marker))))
       (should (equal before (mapcar #'f-read-bytes paths))))))
 
 (ert-deftest org-glance-test:storage-refuses-future-canonical-formats ()

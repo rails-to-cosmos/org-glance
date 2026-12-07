@@ -458,7 +458,7 @@ view saves on the spot; a transient one saves nothing (invariant
       (unless (equal cur org-glance-table--config-snapshot)
         (cond
          ((not (org-glance-filter:transient? org-glance-table--spec))
-          (with-demoted-errors "org-glance: table config save failed: %S"
+          (org-glance--with-demoted-errors "org-glance: table config save failed: %S"
             (org-glance-table--save-json-layout org-glance-view--graph layout)))
          (org-glance-table--context
           (setq org-glance-table--config-snapshot cur)
@@ -627,7 +627,7 @@ PAIRS is a (NAME . HEADER) list; Title is never hidden (invariant 15)."
 Runs on `table-view-schema-changed-hook'; transient views skip (invariant 17)."
   (when (and org-glance-view--graph
              (not (org-glance-filter:transient? org-glance-table--spec)))
-    (with-demoted-errors "org-glance: table schema save failed: %S"
+    (org-glance--with-demoted-errors "org-glance: table schema save failed: %S"
       (org-glance-table--save-json-layout org-glance-view--graph))))
 
 ;;; Scoped reference layouts (invariants 17-18)

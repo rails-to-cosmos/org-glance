@@ -456,7 +456,9 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
 
 (cl-defun org-glance-version:inventory (headline-dir)
   "Return HEADLINE-DIR's published immutable event-directory names."
-  (let ((root (f-join headline-dir "versions")))
+  (let* ((root (f-join headline-dir "versions"))
+         (parent (file-name-directory (directory-file-name (expand-file-name headline-dir))))
+         (shared (equal (file-name-nondirectory (directory-file-name parent)) "data")))
     (when (f-directory? root)
       (sort
        (mapcar #'file-name-nondirectory
@@ -465,7 +467,14 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                   (let ((name (file-name-nondirectory path)))
                     (or (file-symlink-p path)
                         (string-prefix-p ".version-" name)
-                        (string-suffix-p ".tmp" name))))
+                        (string-suffix-p ".tmp" name)
+                        (and shared
+                             (not (string-match-p
+                                   (rx string-start (= 8 hex) "-" (= 4 hex) "-"
+                                       (= 4 hex) "-" (= 4 hex) "-" (= 12 hex) string-end)
+                                   name))
+                             (not (file-regular-p (f-join path "meta.json")))
+                             (not (file-regular-p (f-join path "data.org")))))))
                 (f-directories root)))
        #'string<))))
 
@@ -661,11 +670,20 @@ Zero keeps all history.  A family with several structural leaves is unchanged."
    (lambda (version) (eq 'snapshot (org-glance-version:kind version)))
    (org-glance-version:current headline-dir headline)))
 
+(defconst org-glance-version--file-suffix
+  "/versions/[^/]+/\\(?:data\\.org\\|meta\\.json\\)\\'")
+
 (cl-defun org-glance-version:file-p (path)
   "Return non-nil when PATH is an immutable version data or metadata file."
-  (string-match-p
-   "/versions/[^/]+/\\(?:data\\.org\\|meta\\.json\\)\\'"
-   (expand-file-name path)))
+  (string-match-p org-glance-version--file-suffix (expand-file-name path)))
+
+(defun org-glance-version:family-directory (path)
+  "Return the absolute family directory enclosing event file PATH, or nil."
+  (let ((absolute (expand-file-name path))
+        (case-fold-search nil))
+    (save-match-data
+      (when (string-match org-glance-version--file-suffix absolute)
+        (substring absolute 0 (match-beginning 0))))))
 
 (provide 'org-glance-version)
 ;;; org-glance-version.el ends here

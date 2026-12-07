@@ -133,7 +133,7 @@ errors are demoted (invariant 9)."
                    (or buffer-file-name
                        (bound-and-true-p org-glance-material-mode))))
           (org-glance-view--mark-stale)
-        (with-demoted-errors "org-glance: view refresh failed: %S"
+        (org-glance--with-demoted-errors "org-glance: view refresh failed: %S"
           (funcall org-glance-view--reload-fn))))))
 
 (cl-pushnew '(org-glance-view--stale " glance:stale") mode-line-misc-info :test #'equal)

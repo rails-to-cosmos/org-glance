@@ -285,7 +285,7 @@ heal their own git conflicts here.  Errors are demoted (invariant 9).")
       (org-glance-graph--heal graph)               ; recover seal, derive seq, reap orphans
       (org-glance-storage:migrate (org-glance-graph:meta-path graph))
       (puthash directory graph org-glance-graph:list)
-      (with-demoted-errors "org-glance: after-open hook: %S"
+      (org-glance--with-demoted-errors "org-glance: after-open hook: %S"
         (run-hook-with-args 'org-glance-graph-after-open-functions graph)))
     graph))
 
@@ -505,21 +505,24 @@ newest first. External event reconciliation is owned by the isolated worker."
     cache))
 
 (cl-defun org-glance-graph--ensure-newline-terminated (path)
-  "Drop PATH's newline-less final line, rewriting PATH only when there is one."
+  "Terminate PATH's final JSON record or discard its torn tail."
   (let ((size (org-glance--file-size path)))
-    (when (> size 0)
-      (let ((last-byte (with-temp-buffer
-                         (org-glance--insert-bytes path (1- size) size)
-                         (char-after (point-min)))))
-        (unless (eql last-byte ?\n)
-          (with-temp-buffer
-            (org-glance--insert-bytes path)
-            (goto-char (point-max))
-            (if (search-backward "\n" nil t)
-                (delete-region (1+ (point)) (point-max))
-              (erase-buffer))
-            (let ((coding-system-for-write 'no-conversion))
-              (write-region (point-min) (point-max) path nil 'silent))))))))
+    (when (and (> size 0) (not (equal (f-read-bytes path (1- size) size) "\n")))
+      (with-temp-buffer
+        (set-buffer-multibyte nil)
+        (insert-file-contents-literally path)
+        (goto-char (point-max))
+        (let ((tail (line-beginning-position)))
+          (condition-case nil
+              (progn
+                (ignore (json-parse-string
+                         (decode-coding-string
+                          (buffer-substring-no-properties tail (point-max)) 'utf-8)
+                         :object-type 'plist))
+                (f-append-text "\n" 'utf-8 path))
+            (json-error
+             (org-glance--atomic-write
+              path (buffer-substring-no-properties (point-min) tail) t 'no-conversion))))))))
 
 (defvar org-glance-graph-before-append-functions nil
   "Abnormal hook run with GRAPH and SPECS just before SPECS append to the WAL.
@@ -578,7 +581,7 @@ Registering the same CALLBACK for GRAPH more than once has no effect."
   (run-hook-wrapped
    'org-glance-graph-after-commit-functions
    (lambda (listener)
-     (with-demoted-errors "org-glance: after-commit listener: %S"
+     (org-glance--with-demoted-errors "org-glance: after-commit listener: %S"
        (funcall listener graph changed))
      nil)))
 
@@ -601,7 +604,7 @@ Registering the same CALLBACK for GRAPH more than once has no effect."
   "Append SPECS to GRAPH's open segment, then maybe seal and compact.
 SPECS are metadata structs or bare plists; each gets a fresh monotonic `seq'."
   (org-glance-graph--check-storage graph)
-  (with-demoted-errors "org-glance: before-append hook: %S"
+  (org-glance--with-demoted-errors "org-glance: before-append hook: %S"
     (run-hook-with-args 'org-glance-graph-before-append-functions graph specs))
   (let ((open (org-glance-graph--open-segment-path graph))
         (written nil))
@@ -625,7 +628,7 @@ SPECS are metadata structs or bare plists; each gets a fresh monotonic `seq'."
      'org-glance-graph-after-family-append-functions graph specs)
     (org-glance-graph--publication-point 'after-sqlite-commit)
     (org-glance-graph--publication-point 'before-live-frame-publication)
-    (with-demoted-errors "org-glance: after-append hook: %S"
+    (org-glance--with-demoted-errors "org-glance: after-append hook: %S"
       (run-hook-with-args 'org-glance-graph-after-append-functions graph specs))
     (org-glance-graph--notify-commit
      graph
@@ -741,11 +744,27 @@ Ids longer than two characters shard by their first two."
                   (f-join data (substring id 0 2) (substring id 2))
                 (f-join data id))))
            (org-glance-graph:data-paths graph)))
-         (existing (cl-remove-if-not #'f-directory? paths)))
+         (local (cadr paths))
+         (existing
+          (when (file-directory-p local)
+            (cl-remove-if-not
+             (lambda (path)
+               (or (file-regular-p (f-join path "data.org"))
+                   (org-glance-version:inventory path)))
+             paths))))
     (pcase existing
       ('() (car paths))
       (`(,path) path)
       (_ (error "Headline %s exists in portable and local storage" id)))))
+
+(defun org-glance-graph--version-family-id (data path)
+  "Return the logical family ID of event file PATH below DATA, or nil."
+  (let ((root (file-name-as-directory (expand-file-name data)))
+        (directory (org-glance-version:family-directory path)))
+    (when (and directory (string-prefix-p root directory))
+      (pcase (split-string (substring directory (length root)) "/" t)
+        (`(,id) (when (<= (length id) 2) id))
+        (`(,prefix ,suffix) (when (= (length prefix) 2) (concat prefix suffix)))))))
 
 (cl-defun org-glance-graph:content-path (graph id)
   "Return ID's sole current snapshot path in GRAPH, or its legacy creation path.
@@ -1144,10 +1163,29 @@ Holds one immutable `<STAMP>.org' per completed repetition (invariant 5)."
 (cl-defun org-glance-graph:occurrences (graph id)
   "Return ID's occurrence snapshots in GRAPH as (STAMP . PATH), newest first.
 The filenames are the index; STAMP sorts lexically."
+  (sort (mapcar (lambda (path) (cons (f-base path) path))
+                (org-glance-graph--occurrence-files
+                 (org-glance-graph:occurrences-path graph id)))
+        (lambda (a b) (string> (car a) (car b)))))
+
+(defun org-glance-graph--occurrence-files (dir)
+  "Return the occurrence snapshots directly below DIR."
+  (when (file-directory-p dir)
+    (cl-remove-if-not
+     (lambda (path)
+       (and (file-regular-p path) (not (equal (file-name-nondirectory path) "data.org"))))
+     (directory-files dir t "\\.org\\'" t))))
+
+(defun org-glance-graph:purge-occurrences (graph id)
+  "Delete ID's occurrence snapshots in GRAPH and return whether any were removed."
   (let ((dir (org-glance-graph:occurrences-path graph id)))
-    (when (f-exists? dir)
-      (sort (mapcar (lambda (f) (cons (f-base f) f)) (f-files dir))
-            (lambda (a b) (string> (car a) (car b)))))))
+    (if (file-symlink-p dir)
+        (progn (delete-file dir) t)
+      (let ((files (org-glance-graph--occurrence-files dir)))
+        (mapc #'delete-file files)
+        (when (and (file-directory-p dir) (directory-empty-p dir))
+          (delete-directory dir))
+        (and files t)))))
 
 (cl-defun org-glance-graph--metas (graph &optional ids)
   "Return GRAPH's live metadata, or just that of IDS, skipping unknown ones."
@@ -1845,11 +1883,26 @@ them (invariant 1).  Reap other orphans; idempotent."
     (org-glance-graph--gc-orphans graph)
     (org-glance-graph--cache-records graph (plist-get state :records))))
 
+(defun org-glance-graph--compact-dead-content (graph id)
+  "Remove ID's obsolete legacy data and occurrences in GRAPH.
+Preserve the immutable event history."
+  (let* ((dir (org-glance-graph:headline-data-path graph id))
+         (inventory (org-glance-version:inventory dir)))
+    (when (or (null inventory)
+              (pcase (org-glance-version:current dir id)
+                (`(,version) (eq 'tombstone (org-glance-version:kind version)))))
+      (org-glance-graph:purge-occurrences graph id)
+      (unless inventory
+        (let ((legacy (f-join dir "data.org")))
+          (when (file-regular-p legacy) (delete-file legacy)))
+        (when (and (file-directory-p dir) (directory-empty-p dir))
+          (delete-directory dir))))))
+
 (cl-defun org-glance-graph:compact (graph)
   "Merge all of GRAPH's segments into one, dropping superseded and dead records.
-Also GC the blobs of deleted ids.  The MANIFEST swap commits before the open
-segment empties (invariant 2); a compact store is left alone.  Return the live
-record count."
+Retain immutable events and clean obsolete data.  Commit the MANIFEST before
+emptying the open segment (invariant 2).  Leave an already compact store alone.
+Return the live record count."
   (org-glance-graph--with-source-context
     (org-glance-graph--check-storage graph)
     (cl-check-type graph org-glance-graph)
@@ -1862,7 +1915,7 @@ record count."
       (let (emit dead-ids)
         (dolist (record (car fold))
           (if (plist-get record :tombstone)
-              (push (plist-get record :id) dead-ids) ; globally dead -> drop the id, GC its blob
+              (push (plist-get record :id) dead-ids)
             (push record emit)))
         (setq emit (nreverse emit))
         (unless (and (<= (length sealed-names) 1) open-empty
@@ -1879,8 +1932,7 @@ record count."
             (org-glance--atomic-write open "")
             (setq committed t)))
         (dolist (id dead-ids)
-          (let ((dir (ignore-errors (org-glance-graph:headline-data-path graph id))))
-            (when (and dir (f-exists? dir)) (ignore-errors (f-delete dir t)))))
+          (ignore-errors (org-glance-graph--compact-dead-content graph id)))
         (org-glance-graph--gc-orphans graph)
         (org-glance-graph--invalidate-cache graph)
         (when committed

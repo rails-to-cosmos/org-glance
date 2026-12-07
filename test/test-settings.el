@@ -454,7 +454,7 @@
     (org-glance-test:write (expand-file-name ".org-glance/config/system.org" root)
                           "#+TODO: PLAN | DONE\n")
     (with-temp-buffer
-      (setq buffer-file-name (org-glance-config-file:path root))
+      (set-visited-file-name (org-glance-config-file:path root) t)
       (insert "Unfinished JSON draft")
       (let ((noninteractive nil) (warnings 0))
         (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t))
