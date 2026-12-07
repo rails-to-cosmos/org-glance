@@ -676,7 +676,7 @@ reading and matching its exact byte revision."
               (dolist (diagnostic (org-glance-settings:diagnostics settings))
                 (display-warning 'org-glance diagnostic)))
             (unless (eq previous :unread)
-              (with-demoted-errors "org-glance: configuration notification: %S"
+              (org-glance--with-demoted-errors "org-glance: configuration notification: %S"
                 (run-hook-with-args 'org-glance-config-after-reload-functions graph)
                 (run-hook-with-args 'org-glance-graph-after-commit-functions graph :structural))))
           (setf (org-glance-graph:-config-error graph) nil)

@@ -20,7 +20,9 @@ function run(args) {
             item.setStringForType('synthetic secret', $.NSPasteboardTypeString);
             item.setStringForType('lease', leaseType);
             board.prepareForNewContentsWithOptions($.NSPasteboardContentsCurrentHostOnly);
-            if (!board.writeObjects([item])) throw Error('Publication failed');
+            var items = $.NSMutableArray.alloc.init;
+            items.addObject(item);
+            if (!board.writeObjects(items)) throw Error('Publication failed');
             var checks = 0;
             var proxy = {
                 get changeCount() {

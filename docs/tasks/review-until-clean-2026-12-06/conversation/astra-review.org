@@ -1,0 +1,62 @@
+#+TITLE: Independent candidate review
+
+* Verdict
+
+BLOCKED on macOS confidential clipboard publication and cleanup. Candidate
+=8199d7d6ea43c0193faf47d6a6e693f862b7f84ec934974f2d8009d420a5a775=
+includes the relevant source, tests, tools and build inputs. The baseline was
+[[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+
+On macOS 27.0.1 and Emacs 29.2, three native tests fail at publication.
+The isolated cleanup-race fixture passes. In a separate publication trial,
+normal expiry and replacement preservation pass, but killing the publisher
+leaves its text readable after a prior paste. AppKit refuses the guardian's
+conditional write. The user retained the single-process-death guarantee.
+[[file:mac-native-ownership.org][Native ownership evidence]]
+
+* Storage and editor review
+
+The independent candidate run passed all 26 selected storage, configuration,
+hook and work-counter cases. These exercised cold WAL recovery, compaction
+with short and sharded IDs, immutable event bytes, crypt occurrence cleanup,
+portable checkpoints, local relations, legacy short IDs, Git reconciliation,
+shared decimal vectors and publication, committed cache reads, and the
+absence of path resolution when surveying new family inventories. The
+tracked-file counter passed its separate filename fixture.
+
+The checkpoint producer revision excludes older artifacts. Publication keeps
+portable and local authority distinct. Hydration retains admitted local
+events and restores crossing relations. Compaction retains immutable history
+and clears eligible occurrence files. Canonical decimal output preserves
+portable numeric values and the shared codec's rejection cases.
+
+The full run exercised 826 ERT cases, including both shared configuration
+vectors. It passed 822, failed the three native macOS cases and skipped the
+Linux-only case. All 17 Linux helper cases passed separately with the same
+native inputs. The candidate compiled 33 files without warnings. The
+mutation checks killed all 12 selected mutants.
+[[file:mutations.org][Mutation attribution]]
+
+* Performance disposition
+
+The final 20-workload comparison used three process pairs, graph and reader
+size 100, and the quick Material fixture of 10 families. All work-counter
+arrays matched. All 14 reported result fingerprints matched. The six Material
+workloads report family observations and timings only.
+
+The 1,000-headline insertion rerun used five samples per process and the same
+production workload. Median time moved from 14,728.5 to 14,639.1 ms. The
+paired mean difference was −17.3 ms with a 95% bootstrap interval of
+−89.4 to +90.4 ms. Its fingerprint and work counters matched. Removing
+repeated parent path resolution closed the initial insertion regression.
+
+The small positive paired shifts for cold fold, 100 logical lookups, plain
+save and automatic selection were 0.053–0.074 ms. Each falls within the
+observed spread between baseline process medians for that workload. The
+prior run showed mixed signs for plain save and lower candidate medians for
+the other three. I accept these measurements as process variation.
+
+The performance gate passes. The strict clipboard failure prevents the
+green-baseline implementation and simplification phases. The ranked
+proposals retain their status in [[file:../task.org][the task record]].
+Whole-repository acceptance still requires the native macOS contracts.

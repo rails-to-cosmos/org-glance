@@ -653,7 +653,7 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
                           (org-glance-version:observe dir id inventory)
                         (org-glance-version:observe dir id)))
          (inventory (org-glance-version-observation:inventory observation))
-         (history (and (file-directory-p (f-join dir "versions"))
+         (history (and inventory
                        (org-glance-version-observation:history observation)))
          (payloads (org-glance-version-observation:payloads observation))
          (leaves (and history (org-glance-version-observation:leaves observation)))
@@ -821,9 +821,10 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
   "Return GRAPH's live compatibility-WAL metadata."
   (org-glance-graph--wal-headlines graph))
 
-(cl-defun org-glance-cache--family-ids (graph &optional include-legacy)
+(cl-defun org-glance-cache--family-ids
+    (graph &optional include-legacy (roots (org-glance-graph:data-paths graph)))
   "Return family IDs in GRAPH's canonical one- or two-level layout.
-Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
+Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
   (let ((seen (make-hash-table :test #'equal)) ids)
     (cl-labels
         ((children (directory)
@@ -834,24 +835,25 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
                (lambda (path) (and (file-directory-p path) (not (file-symlink-p path))))
                (when (file-directory-p directory)
                  (directory-files directory t directory-files-no-dot-files-regexp))))))
-         (family-p (directory)
-           (or (file-directory-p (f-join directory "versions"))
+         (family-p (directory shared)
+           (or (if shared
+                   (org-glance-cache--inventory-event-ids directory)
+                 (file-directory-p (f-join directory "versions")))
                (and include-legacy (file-regular-p (f-join directory "data.org")))))
          (admit (id)
            (when (gethash id seen)
              (error "org-glance: family %s exists in portable and local storage" id))
            (puthash id t seen)
            (push id ids)))
-      (dolist (data (org-glance-graph:data-paths graph))
+      (dolist (data roots)
         (dolist (path (children data))
-          (let* ((prefix (file-name-nondirectory path))
-                 (short (and (<= (length prefix) 2) (family-p path))))
-            (when short (admit prefix))
+          (let ((prefix (file-name-nondirectory path)))
+            (when (and (<= (length prefix) 2) (family-p path t)) (admit prefix))
             (when (= (length prefix) 2)
               (dolist (leaf (children path))
-                (unless (and short (equal "versions" (file-name-nondirectory leaf)))
-                  (when (family-p leaf)
-                    (admit (concat prefix (file-name-nondirectory leaf)))))))))))
+                (let ((suffix (file-name-nondirectory leaf)))
+                  (when (family-p leaf (equal "versions" suffix))
+                    (admit (concat prefix suffix))))))))))
     (sort ids #'string<)))
 
 (defvar org-glance-cache--inventory-directory-proofs
@@ -921,16 +923,6 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
                                before after "--" relative))
         (cons t (split-string (buffer-string) "\0" t))))))
 
-(cl-defun org-glance-cache--family-id-from-git-path (data-relative path)
-  "Return the family ID below DATA-RELATIVE named by Git PATH."
-  (when (string-prefix-p (file-name-as-directory data-relative) path)
-    (let* ((tail (string-remove-prefix
-                  (file-name-as-directory data-relative) path))
-           (parts (split-string tail "/" t))
-           (versions (cl-position "versions" parts :test #'equal)))
-      (when (memq versions '(1 2))
-        (mapconcat #'identity (cl-subseq parts 0 versions) "")))))
-
 (cl-defun org-glance-cache--clean-git-family-delta (graph)
   "Return (:proof PROOF :ids IDS) for a safe clean Git transition, or nil."
   (when-let* ((held (org-glance-graph:cache-read
@@ -946,9 +938,7 @@ Include legacy data.org roots when INCLUDE-LEGACY is non-nil."
               (diff (org-glance-cache--git-diff-paths
                      root (plist-get held :head) (plist-get current :head)
                      data-relative)))
-    (let ((ids (mapcar (apply-partially
-                        #'org-glance-cache--family-id-from-git-path
-                        data-relative)
+    (let ((ids (mapcar (apply-partially #'org-glance-graph--version-family-id data-relative)
                        (cdr diff))))
       (when (cl-every #'identity ids)
         (list :proof current :ids (sort (delete-dups ids) #'string<))))))
@@ -1228,7 +1218,7 @@ With FRESH, retain only admitted family recovery evidence from the old cache."
                 (org-glance-cache--publish-on-connection
                  db stage version org-glance-cache--recovery-publication-hook)
                 (setq published t)
-                (with-demoted-errors "org-glance: optional Git proof: %S"
+                (org-glance--with-demoted-errors "org-glance: optional Git proof: %S"
                   (org-glance-cache--persist-git-proof graph))
                 result)))
         (when db (sqlite-close db))
@@ -1313,13 +1303,16 @@ Return the number of searchable rows; leave the live cache intact on failure."
         (org-glance-cache:close-readers graph)
         (org-glance-graph--invalidate-cache graph)))))
 
-(cl-defun org-glance-cache--inventory-current-p (held family)
-  "Return non-nil when HELD proves observed FAMILY is already projected."
-  (let ((row (assoc (car family) held)))
-    (and row
-         (= 1 (or (nth 2 row) 0))
-         (equal (org-glance-cache--inventory-proof (cdr family))
-                (nth 1 row)))))
+(defun org-glance-cache--family-rows-by-id (rows)
+  "Index family ROWS by the logical ID in their first column."
+  (let ((by-id (make-hash-table :test #'equal)))
+    (dolist (row rows) (puthash (car row) row by-id))
+    by-id))
+
+(cl-defun org-glance-cache--inventory-current-p (row events)
+  "Return non-nil when verified ROW matches observed EVENTS."
+  (and row (= 1 (or (nth 2 row) 0))
+       (equal (org-glance-cache--inventory-proof events) (nth 1 row))))
 
 (cl-defun org-glance-cache--checkpoint-relative-path (graph path)
   "Return portable PATH relative to GRAPH, refusing unsafe source files."
@@ -1500,7 +1493,7 @@ PREPARED holds compatibility statements already computed for each changed ID."
 
 (cl-defun org-glance-cache--family-inbound-headlines (db ids)
   "Return current family metadata whose relations target IDS."
-  (cl-delete-duplicates
+  (org-glance-cache--last-metadata-per-id
    (delq nil
          (cl-loop
           for id in ids
@@ -1510,8 +1503,17 @@ PREPARED holds compatibility statements already computed for each changed ID."
            (sqlite-select
             db
             "SELECT record_payload FROM headline_projection WHERE role='current' AND EXISTS (SELECT 1 FROM json_each(headline_projection.record_payload,'$.relations') WHERE json_extract(json_each.value,'$[0]')=?)"
-            (vector id)))))
-   :key #'org-glance-headline-metadata:id :test #'equal))
+            (vector id)))))))
+
+(defun org-glance-cache--last-metadata-per-id (metadata)
+  "Consume METADATA, retaining the last entry per logical ID in input order."
+  (let ((seen (make-hash-table :test #'equal)) retained)
+    (dolist (entry (nreverse metadata))
+      (let ((id (org-glance-headline-metadata:id entry)))
+        (unless (gethash id seen)
+          (puthash id t seen)
+          (push entry retained))))
+    retained))
 
 (cl-defun org-glance-cache--project-family-compatibility-changes (db graph ids)
   "Project changed immutable-family IDS and affected edges into DB."
@@ -1519,19 +1521,18 @@ PREPARED holds compatibility statements already computed for each changed ID."
          (metadata (delq nil (mapcar
                               (apply-partially
                                #'org-glance-cache--family-metadata db)
-                              changed))))
+                              changed)))
+         (by-id (make-hash-table :test #'equal)))
+    (dolist (entry metadata)
+      (let ((id (org-glance-headline-metadata:id entry)))
+        (unless (gethash id by-id) (puthash id entry by-id))))
     (dolist (id changed)
-      (if-let* ((current
-                 (cl-find id metadata
-                          :key #'org-glance-headline-metadata:id
-                          :test #'equal)))
+      (if-let* ((current (gethash id by-id)))
           (org-glance-cache--project db graph current)
         (org-glance-cache--delete db graph id)))
     (dolist (current
-             (cl-delete-duplicates
-              (append metadata
-                      (org-glance-cache--family-inbound-headlines db changed))
-              :key #'org-glance-headline-metadata:id :test #'equal))
+             (org-glance-cache--last-metadata-per-id
+              (nconc metadata (org-glance-cache--family-inbound-headlines db changed))))
       (org-glance-cache--project-edges db current))))
 
 (cl-defun org-glance-cache:refresh (graph)
@@ -1581,25 +1582,27 @@ PREPARED holds compatibility statements already computed for each changed ID."
              (org-glance-cache--with-db
               graph
               (lambda (db)
-                (let* ((held
-                        (sqlite-select
-                         db
-                         "SELECT logical_id,reconciled_epoch,verified FROM headline_family"))
-                       (changed
+                (let* ((changed
                         (if (not (org-glance-cache--configuration-current-on-db graph db)) observed
-                          (cl-remove-if
-                           (lambda (family)
-                             (org-glance-cache--inventory-current-p held family))
-                           observed)))
+                          (let ((held (org-glance-cache--family-rows-by-id
+                                       (sqlite-select
+                                        db "SELECT logical_id,reconciled_epoch,verified FROM headline_family"))))
+                            (cl-remove-if
+                             (lambda (family)
+                               (org-glance-cache--inventory-current-p
+                                (gethash (car family) held) (cdr family)))
+                             observed))))
                        (changed-total (length changed)))
                   (org-glance-cache--report-progress
                    started "families" 0 changed-total)
                   (org-glance-cache--transaction
                    db
                    (lambda ()
-                     (let ((live (mapcar #'org-glance-headline-metadata:id headlines)))
+                     (let ((live (make-hash-table :test #'equal)))
+                       (dolist (metadata headlines)
+                         (puthash (org-glance-headline-metadata:id metadata) t live))
                        (dolist (row (sqlite-select db "SELECT headline.org_id,org_headline.path FROM org_headline JOIN headline USING(id)"))
-                         (unless (member (car row) live)
+                         (unless (gethash (car row) live)
                            (sqlite-execute db "DELETE FROM source WHERE path=?"
                                            (vector (cadr row))))))
                      (dolist (family changed)
@@ -1704,19 +1707,21 @@ Return the number of families folded."
       (org-glance-cache--record-complete-inventory
        graph
        (lambda ()
-         (let* ((all (org-glance-cache--family-ids graph include-legacy))
-                (legacy
-                 (when include-legacy
+         (let ((current (org-glance-cache--family-ids graph include-legacy))
+               (inventories (make-hash-table :test #'equal))
+               legacy-metadata)
+           (when include-legacy
+             (setq current
                    (cl-remove-if
                     (lambda (id)
-                      (file-directory-p
-                       (f-join (org-glance-graph:headline-data-path graph id)
-                               "versions")))
-                    all)))
-                (current (cl-set-difference all legacy :test #'equal))
-                (legacy-metadata
-                 (mapcar (apply-partially #'org-glance-cache--legacy-metadata graph)
-                         legacy)))
+                      (let* ((dir (org-glance-graph:headline-data-path graph id))
+                             (events (org-glance-cache--inventory-event-ids dir)))
+                        (puthash id (cons id events) inventories)
+                        (when (and (null events) (file-regular-p (f-join dir "data.org")))
+                          (push (org-glance-cache--legacy-metadata graph id) legacy-metadata)
+                          t)))
+                    current)
+                   legacy-metadata (nreverse legacy-metadata)))
            (org-glance-cache--with-db
             graph
             (lambda (db)
@@ -1728,16 +1733,19 @@ Return the number of families folded."
                      (observed
                       (mapcar
                        (lambda (id)
-                         (cons id (org-glance-cache--inventory-event-ids
-                                   (org-glance-graph:headline-data-path graph id))))
+                         (or (gethash id inventories)
+                             (cons id (org-glance-cache--inventory-event-ids
+                                       (org-glance-graph:headline-data-path graph id)))))
                        ids))
                      (changed
                       (if complete
                           observed
-                        (cl-remove-if-not
-                         (lambda (family)
-                           (not (org-glance-cache--inventory-current-p held family)))
-                         observed))))
+                        (let ((by-id (org-glance-cache--family-rows-by-id held)))
+                          (cl-remove-if
+                           (lambda (family)
+                             (org-glance-cache--inventory-current-p
+                              (gethash (car family) by-id) (cdr family)))
+                           observed)))))
                 (org-glance-cache--transaction
                  db
                  (lambda ()
@@ -1750,7 +1758,7 @@ Return the number of families folded."
                     db graph (mapcar #'car changed))
                    (dolist (metadata legacy-metadata)
                      (org-glance-cache--project-edges db metadata))))
-                (+ (length changed) (length legacy)))))))))))
+                (+ (length changed) (length legacy-metadata)))))))))))
 
 (defvar org-glance-cache--inventory-timer nil
   "Timer that reconciles immutable inventories for open graphs.")
@@ -2081,19 +2089,18 @@ Wait for pending reconciliation before confirming a current empty projection."
   (condition-case nil
       (and (org-glance-cache--inventory-proof-current-p graph)
            (org-glance-cache--projection-coherent-p graph)
-           (let ((by-id (make-hash-table :test #'equal))
-                 (held (org-glance-cache--read-db
-                        graph
-                        (lambda (db)
-                          (sqlite-select db "SELECT logical_id,reconciled_epoch,verified,state FROM headline_family ORDER BY logical_id")))))
-             (dolist (family held) (puthash (car family) family by-id))
+           (let* ((held (org-glance-cache--read-db
+                         graph
+                         (lambda (db)
+                           (sqlite-select db "SELECT logical_id,reconciled_epoch,verified,state FROM headline_family ORDER BY logical_id"))))
+                  (by-id (org-glance-cache--family-rows-by-id held)))
              (and (cl-every (lambda (family) (member (nth 3 family) '("empty" "deleted"))) held)
                   (cl-every
                    (lambda (id)
                      (when-let* ((family (gethash id by-id)))
                        (org-glance-cache--inventory-current-p
-                        (list family) (cons id (org-glance-cache--inventory-event-ids
-                                               (org-glance-graph:headline-data-path graph id))))))
+                        family (org-glance-cache--inventory-event-ids
+                                (org-glance-graph:headline-data-path graph id)))))
                    (org-glance-cache--family-ids graph t)))))
     (sqlite-error nil)))
 

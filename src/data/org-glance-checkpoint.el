@@ -17,7 +17,7 @@
 
 (defconst org-glance-checkpoint:schema "org-glance.repository-checkpoint/1")
 
-(defconst org-glance-checkpoint:producer "org-glance-logical-projection-1")
+(defconst org-glance-checkpoint:producer "org-glance-logical-projection-2")
 
 (defcustom org-glance-checkpoint-auto-hydrate t
   "Hydrate a missing local projection from an exact checkpoint on graph open."
@@ -65,52 +65,70 @@ LOCALIZE translates a portable path back into GRAPH."
     (when-let* ((index (cl-position "path" columns :test #'equal)))
       (let* ((root (file-name-as-directory (org-glance-graph:directory graph)))
              (path (nth index result))
-             (translated
-              (if localize
-                  (expand-file-name path root)
-                (unless (file-in-directory-p path root)
-                  (error "org-glance: checkpoint path outside graph: %s" path))
-                (file-relative-name path root))))
-        (setf (nth index result) translated)))
+             (absolute (expand-file-name path root)))
+        (unless (and (file-in-directory-p absolute root)
+                     (file-in-directory-p absolute (org-glance-graph:data-path graph)))
+          (error "org-glance: checkpoint path outside portable data: %s" path))
+        (setf (nth index result)
+              (if localize absolute (file-relative-name absolute root)))))
     result))
+
+(defun org-glance-checkpoint--scope (graph db)
+  "Return GRAPH's local data prefix and local family IDs observed in DB."
+  (let* ((local (file-name-as-directory (org-glance-graph:local-data-path graph)))
+         (ids (org-glance-cache--family-ids graph t (list local))))
+    (dolist (row (sqlite-select
+                  db "SELECT DISTINCT logical_id FROM headline_payload_observation WHERE substr(path,1,length(?))=?"
+                  (vector local local)))
+      (push (car row) ids))
+    (cons local (json-serialize (vconcat (delete-dups ids))))))
+
+(defun org-glance-checkpoint--portable-where (table scope)
+  "Return TABLE's portable WHERE clause and bound arguments using SCOPE."
+  (let* ((local (car scope))
+         (path-filter "substr(path,1,length(?))!=?"))
+    (pcase table
+      ((or "source" "headline" "org_headline")
+       (cons path-filter (vector local local)))
+      ((or "headline_family" "headline_event" "headline_payload_observation"
+           "headline_projection")
+       (cons "logical_id NOT IN (SELECT value FROM json_each(?))" (vector (cdr scope))))
+      ("edge"
+       (let ((portable (concat "(SELECT id FROM headline WHERE " path-filter ")")))
+         (cons (format "src IN %s AND dst IN %s" portable portable)
+               (vector local local local local))))
+      ("configuration_dependency" (list "1"))
+      (_ (error "Checkpoint table has no portability rule: %s" table)))))
 
 (cl-defun org-glance-checkpoint--artifact (graph)
   "Return GRAPH's canonical logical projection artifact and row count."
-  (let (tables)
-    (org-glance-cache--read-db
-     graph
-     (lambda (db)
-       (setq
-        tables
-        (mapcar
-         (lambda (name)
-           (let* ((columns (org-glance-checkpoint--columns db name))
-                  (keys (org-glance-checkpoint--keys db name))
-                  (query
-                   (format "SELECT * FROM %s ORDER BY %s"
-                           (org-glance-cache--quote-identifier name)
-                           (mapconcat #'org-glance-cache--quote-identifier keys ","))))
-             `((name . ,name)
-               (columns . ,(vconcat columns))
-               (rows . ,(vconcat
-                         (mapcar
-                          (lambda (row)
-                            (vconcat
-                             (org-glance-checkpoint--portable-row
-                              graph columns row)))
-                          (sqlite-select db query)))))))
-         (org-glance-checkpoint--tables db)))))
-    (let* ((artifact
-            `((schema . ,org-glance-checkpoint:schema)
-              (cacheSchema . ,org-glance-cache:version)
-              (tables . ,(vconcat tables))))
-           (bytes (encode-coding-string
-                   (concat (json-serialize artifact) "\n") 'utf-8 t))
-           (rows (apply #'+
-                        (mapcar (lambda (table)
-                                  (length (alist-get 'rows table)))
-                                tables))))
-      (list :bytes bytes :rows rows))))
+  (let* ((tables
+          (org-glance-cache--read-db
+           graph
+           (lambda (db)
+             (let ((scope (org-glance-checkpoint--scope graph db)))
+               (mapcar
+                (lambda (name)
+                  (let* ((columns (org-glance-checkpoint--columns db name))
+                         (keys (org-glance-checkpoint--keys db name))
+                         (filter (org-glance-checkpoint--portable-where name scope))
+                         (query (format "SELECT * FROM %s WHERE %s ORDER BY %s"
+                                        (org-glance-cache--quote-identifier name)
+                                        (car filter)
+                                        (mapconcat #'org-glance-cache--quote-identifier keys ","))))
+                    `((name . ,name)
+                      (columns . ,(vconcat columns))
+                      (rows . ,(vconcat
+                                (mapcar
+                                 (lambda (row)
+                                   (vconcat (org-glance-checkpoint--portable-row graph columns row)))
+                                 (sqlite-select db query (cdr filter))))))))
+                (org-glance-checkpoint--tables db))))))
+         (artifact `((schema . ,org-glance-checkpoint:schema)
+                     (cacheSchema . ,org-glance-cache:version)
+                     (tables . ,(vconcat tables))))
+         (rows (cl-loop for table in tables sum (length (alist-get 'rows table)))))
+    (list :bytes (org-glance-checkpoint--encode artifact) :rows rows)))
 
 (cl-defun org-glance-checkpoint--authority-paths (graph)
   "Return GRAPH's independently observed portable authority path set."
@@ -360,12 +378,8 @@ LOCALIZE translates a portable path back into GRAPH."
                           (org-glance-cache--file-digest path bytes)))
             (equal digest (org-glance-cache--file-digest path)))))
       files)
-     (cl-every
-      (lambda (path)
-        (string-match-p
-         "\\`.org-glance/data/.+/versions/[^/]+/\\(?:meta\\.json\\|data\\.org\\)\\'"
-         path))
-      extra)
+     (cl-every (apply-partially #'org-glance-graph--version-family-id ".org-glance/data")
+               extra)
      (or extra
          (> (file-attribute-size
              (file-attributes (expand-file-name open root)))
@@ -412,17 +426,21 @@ LOCALIZE translates a portable path back into GRAPH."
   (when-let* ((index (cl-position column (plist-get table :columns) :test #'equal)))
     (elt row index)))
 
-(cl-defun org-glance-checkpoint--check-retained-events (db tables)
-  "Refuse TABLES when replacing DB would lose previously admitted events."
+(cl-defun org-glance-checkpoint--check-retained-events (db tables scope)
+  "Refuse TABLES when replacing portable SCOPE would lose events from DB."
   (let* ((events (cl-find "headline_event" tables
                           :key (lambda (table) (plist-get table :name))
                           :test #'equal))
+         (filter (org-glance-checkpoint--portable-where "headline_event" scope))
          (admitted (make-hash-table :test #'equal)))
     (dolist (row (plist-get events :rows))
       (puthash (list (org-glance-checkpoint--row-value events row "logical_id")
                      (org-glance-checkpoint--row-value events row "event_id"))
                t admitted))
-    (dolist (row (sqlite-select db "SELECT logical_id,event_id FROM headline_event"))
+    (dolist (row (sqlite-select
+                  db (concat "SELECT logical_id,event_id FROM headline_event WHERE "
+                             (car filter))
+                  (cdr filter)))
       (unless (gethash row admitted)
         (error "org-glance: checkpoint loses an admitted event: %s" row)))))
 
@@ -444,10 +462,14 @@ LOCALIZE translates a portable path back into GRAPH."
         db
         (lambda ()
           (sqlite-execute db "PRAGMA defer_foreign_keys=ON")
-          (org-glance-checkpoint--check-retained-events db tables)
-          (dolist (table (org-glance-checkpoint--tables db))
-            (sqlite-execute db (format "DELETE FROM %s"
-                                      (org-glance-cache--quote-identifier table))))
+          (let ((scope (org-glance-checkpoint--scope graph db)))
+            (org-glance-checkpoint--check-retained-events db tables scope)
+            (dolist (table (org-glance-checkpoint--tables db))
+              (let ((filter (org-glance-checkpoint--portable-where table scope)))
+                (sqlite-execute db (format "DELETE FROM %s WHERE %s"
+                                          (org-glance-cache--quote-identifier table)
+                                          (car filter))
+                                (cdr filter)))))
           (dolist (table tables)
             (let* ((name (plist-get table :name))
                    (columns (plist-get table :columns))
@@ -472,7 +494,29 @@ LOCALIZE translates a portable path back into GRAPH."
        (let ((written (org-glance-checkpoint--hydrate-artifact graph artifact)))
          (unless (= written expected-rows)
            (error "org-glance: checkpoint row count mismatch"))
+         (org-glance-checkpoint--reconcile-local graph)
          written)))))
+
+(defun org-glance-checkpoint--reconcile-local (graph)
+  "Fold GRAPH's machine-local families and restore edges involving them."
+  (let ((local (file-name-as-directory (org-glance-graph:local-data-path graph))))
+    (when (file-directory-p local)
+      (org-glance-cache--reconcile-in-stage graph nil :include-legacy t)
+      (org-glance-cache--with-db
+       graph
+       (lambda (db)
+         (org-glance-cache--transaction
+          db
+          (lambda ()
+            (dolist (row (sqlite-select
+                          db
+                          "WITH local AS (SELECT id,org_id FROM headline WHERE substr(path,1,length(?))=?)
+SELECT record FROM org_headline WHERE id IN (SELECT id FROM local) OR EXISTS (
+ SELECT 1 FROM json_each(org_headline.record,'$.relations') AS relation
+ JOIN local ON local.org_id=json_extract(relation.value,'$[0]'))"
+                          (vector local local)))
+              (when-let* ((metadata (org-glance-cache--decode-metadata (car row))))
+                (org-glance-cache--project-edges db metadata))))))))))
 
 ;;;###autoload
 (cl-defun org-glance-checkpoint:hydrate

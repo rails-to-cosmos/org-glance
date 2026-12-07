@@ -1,0 +1,38 @@
+#+title: Focused reader and event-envelope mutation results
+
+Emacs 29.2 ran each mutant in a new batch process on isolated copies of 16044a2. Both unmutated four-test baselines passed. The second sample used the strengthened reader and rejection assertions from the working tree.
+
+Each row names the only failing test among the two selected for its mutant. Reader mutations also ran =shared-cache-inventory-finds-a-relay-free-snapshot=. Envelope mutations ran both =shared-cache-projects-distinct-digests= and =shared-cache-folds-schema-2-rejections=. All ERT names carry the =org-glance-test:= prefix.
+
+| Mutation | Original tests | Strengthened tests |
+|---+---+---|
+| =no-recovery-org-glance-cache:metadata= | survived | logical-readers-agree-on-projection-roles |
+| =allow-rejected-org-glance-cache:metadata= | survived | logical-readers-agree-on-projection-roles |
+| =first-of-many-org-glance-cache:metadata= | survived | logical-readers-agree-on-projection-roles |
+| =no-recovery-org-glance-cache:family-headline= | logical-readers-agree-on-projection-roles | logical-readers-agree-on-projection-roles |
+| =allow-rejected-org-glance-cache:family-headline= | logical-readers-agree-on-projection-roles | logical-readers-agree-on-projection-roles |
+| =first-of-many-org-glance-cache:family-headline= | logical-readers-agree-on-projection-roles | logical-readers-agree-on-projection-roles |
+| =no-recovery-org-glance-cache--headline= | logical-readers-agree-on-projection-roles | logical-readers-agree-on-projection-roles |
+| =allow-rejected-org-glance-cache--headline= | logical-readers-agree-on-projection-roles | logical-readers-agree-on-projection-roles |
+| =first-of-many-org-glance-cache--headline= | logical-readers-agree-on-projection-roles | logical-readers-agree-on-projection-roles |
+| =snapshot-envelope= | shared-cache-projects-distinct-digests | shared-cache-projects-distinct-digests |
+| =rejected-envelope= | survived | shared-cache-folds-schema-2-rejections |
+| =rejected-fields= | survived | shared-cache-folds-schema-2-rejections |
+
+Reader mutations omit recovery, include rejected, or select the first row when several exist. Envelope mutations alter the snapshot event name, rejection event name, or observedLeaves field name.
+
+The original assertions killed 7/12 mutants. The strengthened assertions killed 12/12. The logical-reader test killed nine, the distinct-digests test killed one, and the schema-2 rejection test killed two. The relay-free test covers a separate maintenance contract. Unique kill counts apply to the selected tests.
+
+The rejection test compares the persisted cache envelope with the independently authored canonical metadata bytes. The role matrix exercises the public metadata reader for each role and ambiguous inputs.
+
+The full twelve-mutant sample was repeated against frozen candidate
+=bcba9263d363cbd0ed4fd67cdc7dceafba023e99c22058b9b600e3999ef3accd=.
+The unmutated four-case baseline passed. All twelve mutations were caught by
+the same named tests. The first ambiguous-private-reader run exhausted ERT's
+failure formatter; repeating it with the suite's standard print limits
+produced one assertion failure and one pass.
+
+After the inventory performance repair, the same full sample ran against
+=8199d7d6ea43c0193faf47d6a6e693f862b7f84ec934974f2d8009d420a5a775=:
+four unmutated tests passed and all twelve mutants produced the expected
+individual assertion failures. No test was removed.

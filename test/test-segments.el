@@ -139,7 +139,7 @@ Reads and order are unchanged, and the next insert continues cleanly."
        (concat "{\"id\":\"l1\",\"state\":\"TODO\",\"title\":\"Legacy один\",\"tags\":[\"work\"],\"hash\":\"h1\"}\n"
                "{\"id\":\"l2\",\"state\":\"\",\"title\":\"Legacy two\",\"tags\":[],\"hash\":\"h2\"}\n"
                "{\"id\":\"l1\",\"state\":\"DONE\",\"title\":\"Legacy один\",\"tags\":[\"work\"],\"hash\":\"h3\"}\n"
-               "{\"id\":\"l3\",\"tombstone\":true}\n")))
+               "{\"id\":\"l3\",\"tombstone\":true}")))
     (let ((graph (org-glance-graph dir)))
       (should (f-exists? (org-glance-graph--manifest-path graph)))
       (should (null (org-glance-test:sealed-segments graph)))
@@ -152,26 +152,35 @@ Reads and order are unchanged, and the next insert continues cleanly."
       (should (equal '("l1" "l2" "new") (org-glance-test:ids graph))))))
 
 (ert-deftest org-glance-test:segments-compaction ()
-  "Compaction leaves one segment of latest live records and GCs dead blobs."
+  "Compaction leaves one segment of latest live records and retains immutable families."
   (org-glance-test:with-graph graph
     (org-glance-test:with-seal-each-insert
-      (org-glance-graph:add graph (org-glance-test:headline "a" "* TODO Alpha" "alpha body"))
-      (org-glance-graph:add graph (org-glance-test:headline "a" "* DONE Alpha" "alpha body v2"))
-      (org-glance-graph:add graph (org-glance-test:headline "b" "* Beta" "beta body"))
-      (org-glance-graph:delete graph "b")
+      (org-glance-graph:add graph (org-glance-test:headline "bxlong" "* TODO Alpha" "alpha body"))
+      (org-glance-graph:add graph (org-glance-test:headline "bxlong" "* DONE Alpha" "alpha body v2"))
+      (org-glance-graph:add graph (org-glance-test:headline "bx" "* Beta" "beta body"))
+      (org-glance-graph:delete graph "bx")
       (org-glance-graph--seal graph)              ; push the tombstone out of the open segment
       (should (>= (length (org-glance-test:sealed-segments graph)) 3))
-      (should (f-exists? (org-glance-graph:headline-data-path graph "b")))
-      (org-glance-graph:compact graph)
+      (should (f-exists? (org-glance-graph:headline-data-path graph "bx")))
+      (let* ((dir (org-glance-graph:headline-data-path graph "bx"))
+             (events (org-glance-version:inventory dir))
+             (files (directory-files-recursively (f-join dir "versions") "."))
+             (bytes (mapcar #'f-read-bytes files))
+             (occurrences (org-glance-graph:occurrences-path graph "bx")))
+        (org-glance-test:write (f-join occurrences "2026-12-06T1100.org") "* Repetition")
+        (should (= 2 (length events)))
+        (org-glance-graph:compact graph)
+        (should (equal events (org-glance-version:inventory dir)))
+        (should (equal bytes (mapcar #'f-read-bytes files)))
+        (should-not (file-exists-p occurrences)))
       (should (= 1 (length (org-glance-test:sealed-segments graph))))
       (let ((records nil))
         (org-glance-graph--scan-forward graph (lambda (r) (push r records)))
         (should (= 1 (length records)))
-        (should (string= "a" (plist-get (car records) :id)))
+        (should (string= "bxlong" (plist-get (car records) :id)))
         (should (string= "DONE" (plist-get (car records) :state))))
-      (should (eq 'tombstone (org-glance-graph:get-headline graph "b")))
-      (should-not (f-exists? (org-glance-graph:headline-data-path graph "b")))
-      (should (s-contains? "alpha body v2" (org-glance-graph:get-content graph "a"))))))
+      (should (eq 'tombstone (org-glance-graph:get-headline graph "bx")))
+      (should (s-contains? "alpha body v2" (org-glance-graph:get-content graph "bxlong"))))))
 
 (ert-deftest org-glance-test:segments-compaction-preserves-order ()
   "Compaction folds in the open segment; updated ids keep first-sighting order."
@@ -226,7 +235,8 @@ The tombstone's only copy is in the open segment, which survives (invariant 2)."
       (should (equal '("y") (org-glance-test:ids graph)))
       (org-glance-graph:compact graph)
     (should (eq 'tombstone (org-glance-graph:get-headline graph "x")))
-      (should-not (f-exists? (org-glance-graph:headline-data-path graph "x")))
+      (should (= 2 (length (org-glance-version:inventory
+                            (org-glance-graph:headline-data-path graph "x")))))
       (should (org-glance-headline-metadata? (org-glance-graph:get-headline graph "y"))))))
 
 (ert-deftest org-glance-test:segments-crashed-compaction-not-adopted ()

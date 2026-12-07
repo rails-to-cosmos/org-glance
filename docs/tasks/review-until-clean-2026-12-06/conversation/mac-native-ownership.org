@@ -1,0 +1,27 @@
+#+TITLE: Native pasteboard ownership and expiry on macOS 27.0.1
+
+* Result
+
+Native AppKit's ownership-conditional overwrite works in the live owner of declared text. A separate holder of an NSPasteboard or its first NSPasteboardItem cannot use that ownership after the owner dies. The public operations examined supply no cross-process conditional acquisition or expiration argument. A repair that preserves the current two-process contract remains unverified.
+
+* Independent named-board probes
+
+- [[file:mac-abstraction-probe.py][mac-abstraction-probe.py]] used fresh named pasteboards and separate osascript readers. The remote =setString:forType:= and =firstObject.setString:forType:= returned false, =addTypes:owner:= returned -1, change count stayed at 2, and a fresh reader retained the synthetic value.
+- [[file:mac-provider.m][mac-provider.m]] examined modern NSPasteboardItemDataProvider and legacy NSPasteboardTypeOwner deferred delivery. SIGKILL before the first read left both unresolved promises empty. A remote read materialized "dummy", SIGKILL followed, and a fresh independent process could still read "dummy" in both modes. Helper-death coverage should include a successful read before killing the publisher.
+- The root's surviving owner successfully overwrote declared text on timeout, and the declaration route passed replacement checks. The independent watcher could not overwrite text after the publisher was killed. A private implementation or a cleanup that clears after rechecking a generation cannot substantiate the existing preservation promise.
+
+* API evidence
+
+- [[https://developer.apple.com/documentation/appkit/nspasteboard/setstring(_:fortype:)][setString(_:forType:)]] requires declared types and reports ownership loss. [[https://developer.apple.com/documentation/appkit/nspasteboard/changecount][changeCount]] provides a read-only counter. [[https://developer.apple.com/documentation/appkit/nspasteboard/declaretypes(_:owner:)][declareTypes(_:owner:)]] invalidates existing contents.
+- [[https://developer.apple.com/documentation/appkit/nspasteboard/addtypes(_:owner:)][addTypes(_:owner:)]] can replace a type owner and discard existing data. The separate process failed to add that type in the named-board test.
+- The macOS SDK Pasteboard.h lines 52–74, 133–142 and 399–426 place the legacy shared ownership boundary within one application. PasteboardClear acquires ownership by clearing existing data. Flavor flags control visibility, promises and storage suggestions. They expose no conditional acquisition by observed generation or text lifetime.
+- A third process that owns the board would also have a publisher-death case. Cooperative signal handlers cannot handle SIGKILL. A promised provider reduces exposure before the first paste and leaves an acknowledged cross-process copy after the first paste.
+
+* Reproduction
+
+Run =python3 mac-abstraction-probe.py= on macOS. It uses a fresh named
+pasteboard, compares live and killed publishers, and releases the board.
+Compile the provider probe with =clang -framework AppKit mac-provider.m -o
+/tmp/org-glance-mac-provider=. Start it with a unique board name and either
+=item= or =legacy=, invoke a second copy with =read=, kill the publisher and
+read again. Invoke =release= afterward. The value is always synthetic.

@@ -36,10 +36,9 @@ every save re-parses it); WAL-preserved superseded records (breaks invariant 1);
 a separate occurrences store (a derived index can be added later if a
 cross-headline day view needs it — [[file:2026-07-09-closed-day-activity-dashboard.proposed.org][closed-day dashboard]]).
 
-Wins by construction: nothing new in the WAL, so views show one headline with
-no exclusion filters; distinct immutable filenames never conflict under git
-sync; deletion GC already removes the id dir, so history dies with its
-headline; invariant 5 intact (snapshots are content, not derived state).
+The WAL carries no occurrence rows. Distinct filenames keep snapshots independent
+under Git sync. Compaction removes a deleted headline's occurrence snapshots
+under [[file:../invariants.org][invariant 5]].
 
 ** Retention: =org-glance-repeat-history-depth=
 
@@ -85,7 +84,7 @@ Data accessor: =org-glance-graph:occurrences graph id= → newest-first list of
   are NOT flagged (documented limit).
 - Pickers: table =l= / material =C-c l= open a read-only buffer of the chosen
   stamp; no history → =user-error=.
-- Deletion GC: deleting the headline removes its occurrences with the id dir.
+- Deletion GC: compaction removes deleted headlines' occurrences and preserves immutable events and sharded families.
 
 * Effort
 

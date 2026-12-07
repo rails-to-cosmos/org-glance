@@ -302,7 +302,7 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
   "Reconstruct DIRECTORY's private cache from canonical files; return its size."
   (let* ((graph (org-glance-graph directory))
          (count (org-glance-cache:rebuild graph)))
-    (with-demoted-errors "org-glance: auxiliary cache cleanup failed: %S"
+    (org-glance--with-demoted-errors "org-glance: auxiliary cache cleanup failed: %S"
       (org-glance-property-index:clear graph)
       (let ((overview (org-glance-overview:cache-path graph)))
         (when (file-exists-p overview) (delete-directory overview t))))

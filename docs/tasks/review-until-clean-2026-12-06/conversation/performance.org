@@ -1,0 +1,66 @@
+#+TITLE: Performance repair evidence
+
+* Initial frozen candidate
+
+=bcba9263d363cbd0ed4fd67cdc7dceafba023e99c22058b9b600e3999ef3accd=
+was compared to =16044a2= with =python3 tools/bench.py all --baseline
+16044a20affb8c76578a94940877c1d50bdd7422 --quick --samples 5 --pairs 3=.
+Twenty workloads completed; all work arrays matched and every supplied
+fingerprint matched. See [[file:initial-performance.json][the complete measurements]].
+
+Batched insertion at N=1000 regressed from 16,561 to 18,825 ms (13.7%).
+The mean paired delta was +2,121 ms, with a 95% interval of +961 to +2,780 ms.
+The performance gate rejected this candidate.
+
+An isolated compiled N=100 attribution found 200 added f-parent calls and
+4,200 recursive file-truename calls. Inventory's cumulative time rose from
+16 ms to 197 ms. The added ownership test was resolving filesystem identities
+for a lexical parent-name comparison. Astra's regression observed 36
+canonicalization calls on two new family directories where zero were needed.
+
+Replacing that comparison with lexical path operations makes the regression
+pass. The repeated isolated profile has the original resolution counts and
+1.696 s insertion versus 1.704 s baseline. This attribution supports the repair;
+final harness acceptance is recorded below.
+
+* Timer granularity
+
+The crypt warm-editor lookup's +67 ns per call was two microseconds per
+30-call batch. Baseline batches were 30/32/28 microseconds; candidate batches
+were 32/33/31. The plain lookup uses the same unchanged fast path and moved
+31/30/30 to 29/31/29 microseconds. Both have zero family observations. Astra
+accepted this as timer granularity; it provides no evidence of extra work.
+
+* Final candidate
+
+=8199d7d6ea43c0193faf47d6a6e693f862b7f84ec934974f2d8009d420a5a775=.
+The final broad comparison uses all twenty workloads at N=100 and three
+alternating pairs. A focused N=1000 comparison retains the existing graph
+insertion thunk, preparation, fingerprints and counters and suppresses other
+measurement rows. Both use five samples per process. The material harness
+uses its default quick fixture of ten families.
+
+The [[file:final-performance.json][broad comparison]] has equal work arrays in all twenty rows and equal
+fingerprints in all fourteen rows that provide one; the six material rows
+provide no fingerprint. N=100 insertion measures 1,394.35 to 1,383.73 ms.
+
+Cold fold, 100 compatibility lookups, plain save and automatic selection have
+small positive paired means of 0.074, 0.053, 0.071 and 0.072 ms. Each is below
+its baseline between-process median spread (0.114, 0.131, 0.327 and 0.136 ms).
+With three pairs, an all-positive sample forces a positive percentile-bootstrap
+interval; the exact one-sided sign test has p=0.125. The earlier N=1000 fold,
+lookup and selection estimates improve, and prior same-size material save
+pair signs split. Astra accepted these as process variation: no extra work
+or repeatable slowdown was identified.
+
+The [[file:bench-insert.py][focused runner]] invokes the existing benchmark driver and filters measurement
+rows through advice; insertion preparation, measurement, fingerprints and
+counters remain unchanged. Run from the repository root with:
+
+#+begin_src sh
+python3 docs/tasks/review-until-clean-2026-12-06/conversation/bench-insert.py graph --baseline 16044a20affb8c76578a94940877c1d50bdd7422 --quick --samples 5 --pairs 3
+#+end_src
+
+The [[file:final-insertion.json][N=1000 insertion comparison]] measures 14,728.53 to 14,639.10 ms, with
+paired mean delta −17.28 ms and a 95% interval of −89.43 to +90.36 ms.
+Fingerprints and work arrays match. The earlier 13.7% slowdown is absent.

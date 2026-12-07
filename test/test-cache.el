@@ -476,7 +476,7 @@
   (skip-unless (executable-find "git"))
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
-                          (org-glance-test:headline "changed-family" "* TODO Before")
+                          (org-glance-test:headline "abversions" "* TODO Before")
                           (org-glance-test:headline "stable-family" "* TODO Stable"))
     (let ((default-directory (org-glance-graph:directory graph)))
       (should (= 0 (process-file "git" nil nil nil "init" "-q")))
@@ -486,11 +486,11 @@
                     "-c" "user.email=benchmark@example.invalid"
                     "commit" "-qm" "before"))))
     (org-glance-cache:reconcile-inventory graph)
-    (let* ((dir (org-glance-graph:headline-data-path graph "changed-family"))
-           (leaf (car (org-glance-version:current dir "changed-family"))))
+    (let* ((dir (org-glance-graph:headline-data-path graph "abversions"))
+           (leaf (car (org-glance-version:current dir "abversions"))))
       (org-glance-version:write-snapshot
-       dir "changed-family" (list (org-glance-version:id leaf)) "peer"
-       (org-glance-test:org-with-id "* DONE After" "changed-family")))
+       dir "abversions" (list (org-glance-version:id leaf)) "peer"
+       (org-glance-test:org-with-id "* DONE After" "abversions")))
     (let ((default-directory (org-glance-graph:directory graph)))
       (should (= 0 (process-file "git" nil nil nil "add" "-A")))
       (should (= 0 (process-file
@@ -506,10 +506,10 @@
                    (push id folded)
                    (apply original held-graph id inventory))))
         (should (= 1 (org-glance-cache:reconcile-inventory graph)))
-        (should (equal '("changed-family") folded))))
+        (should (equal '("abversions") folded))))
     (should (equal "After"
                    (org-glance-headline-metadata:title
-                    (org-glance-cache:metadata graph "changed-family"))))))
+                    (org-glance-cache:metadata graph "abversions"))))))
 
 (ert-deftest org-glance-test:family-damage-keeps-precise-logical-recovery-rows ()
   "Damaged Snapshot payloads remain searchable with precise recovery state."
@@ -711,6 +711,11 @@
                              (sqlite-select
                               db
                               "SELECT state,current_version_id FROM headline_family WHERE logical_id='a'")))
+              (should (equal (f-read-text
+                              (f-join (org-glance-version:path dir "reject-left") "meta.json")
+                              'utf-8)
+                             (caar (sqlite-select
+                                    db "SELECT envelope FROM headline_event WHERE event_id='reject-left'"))))
               (should (equal '(("leaves-rejected" "[\"left\"]" "[\"left\",\"right\"]"))
                              (sqlite-select
                               db
@@ -2036,7 +2041,8 @@
           (sqlite-close db))
         (let ((live (member role '("current" "recovery"))))
           (dolist (reader '(org-glance-graph:get-headline
-                            org-glance-graph:live-meta org-glance-cache:headline))
+                            org-glance-graph:live-meta org-glance-cache:headline
+                            org-glance-cache:metadata))
             (let ((metadata (funcall reader graph role)))
               (if live
                   (should (equal role (org-glance-headline-metadata:id metadata)))
@@ -2054,7 +2060,8 @@
                  (vector role))
               (sqlite-close writer)))
           (dolist (reader '(org-glance-graph:get-headline
-                            org-glance-graph:live-meta org-glance-cache:headline))
+                            org-glance-graph:live-meta org-glance-cache:headline
+                            org-glance-cache:metadata))
             (should-not (funcall reader graph role)))
           (should-not (org-glance-graph--tombstone-spec graph role)))))))
 
@@ -2083,7 +2090,7 @@
 (ert-deftest org-glance-test:family-inventory-stays-within-the-id-layout ()
   "Find short and sharded families while pruning legacy/provider subtrees."
   (org-glance-test:with-graph graph
-    (dolist (id '("a" "ab" "abcd" "long-id"))
+    (dolist (id '("a" "ab" "abcd" "abversions" "long-id"))
       (org-glance-graph:add graph (org-glance-test:headline id "* Family")))
     (let ((legacy (org-glance-graph:headline-data-path graph "legacy"))
           (observe (symbol-function 'org-glance-cache--observe-inventory-directory))
@@ -2094,9 +2101,37 @@
                  (lambda (dir thunk)
                    (push dir visited)
                    (funcall observe dir thunk))))
-        (should (equal '("a" "ab" "abcd" "long-id")
+        (should (equal '("a" "ab" "abcd" "abversions" "long-id")
                        (org-glance-cache--family-ids graph))))
       (should-not (cl-some (lambda (path) (string-search "/sessions" path)) visited)))))
+
+(ert-deftest org-glance-test:shard-directory-does-not-own-its-prefix-id ()
+  "Resolve a local short ID beside a portable family sharing its prefix."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "pqtail" "* Portable"))
+    (let ((local (f-join (org-glance-graph:local-data-path graph) "pq")))
+      (org-glance-version:write-snapshot
+       local "pq" nil "glance" (org-glance-test:org-with-id "* Local" "pq"))
+      (should (equal local (org-glance-graph:headline-data-path graph "pq")))
+      (org-glance-cache:reconcile-inventory graph t)
+      (should (equal "Local" (org-glance-headline-metadata:title
+                              (org-glance-graph:live-meta graph "pq")))))
+    (org-glance-graph:add graph (org-glance-test:headline "rs" "* Portable short"))
+    (let ((local (f-join (org-glance-graph:local-data-path graph) "rs" "versions")))
+      (org-glance-version:write-snapshot
+       local "rsversions" nil "glance"
+       (org-glance-test:org-with-id "* Local long" "rsversions"))
+      (should (equal local (org-glance-graph:headline-data-path graph "rsversions"))))))
+
+(ert-deftest org-glance-test:legacy-short-id-beside-version-named-shard ()
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "abversions" "* Long"))
+    (let ((dir (org-glance-graph:headline-data-path graph "ab")))
+      (org-glance-test:write (f-join dir "data.org")
+                             (org-glance-test:org-with-id "* Short legacy" "ab")))
+    (org-glance-cache:rebuild graph)
+    (should (equal "Short legacy" (org-glance-headline-metadata:title
+                                   (org-glance-graph:live-meta graph "ab"))))))
 
 (ert-deftest org-glance-test:write-analysis-repairs-a-missing-payload-cache ()
   "Rebuild a missing derived payload table while completing the write."
@@ -2643,3 +2678,85 @@ body
 				    (should-error (org-glance-material:resolve-conflict graph "a") :type 'user-error)))
 				(should-not (org-glance-material:buffer graph "a"))
 				(should (= 5 (length (org-glance-version:inventory dir)))))))
+
+(ert-deftest org-glance-test:family-census-linear-id-work ()
+  "Compare each stored family with bounded key work and remove stale sources."
+  (org-glance-test:with-graph graph
+    (let* ((ids (cl-loop for i below 18 collect (format "census-%02d" i)))
+           (dirty (cl-subseq ids 0 3))
+           (orphan (car (last ids)))
+           (member-fn (symbol-function 'member))
+           (assoc-fn (symbol-function 'assoc))
+           probes)
+      (dolist (id ids)
+        (org-glance-graph:add graph (org-glance-test:headline id "* Census")))
+      (let* ((headlines (cl-remove orphan (org-glance-graph--wal-headlines graph)
+                                   :key #'org-glance-headline-metadata:id :test #'equal))
+             (db (sqlite-open (org-glance-cache:path graph)))
+             (path (caar (sqlite-select db "SELECT path FROM headline WHERE org_id=?" (vector orphan)))))
+        (unwind-protect
+            (dolist (route '(refresh reconcile))
+              (dolist (id dirty)
+                (sqlite-execute db "UPDATE headline_family SET verified=0 WHERE logical_id=?" (vector id)))
+              (let ((associations 0) (memberships 0) folded)
+                (cl-flet ((census-id-p (id) (and (stringp id) (string-prefix-p "census-" id))))
+                  (cl-letf (((symbol-function 'org-glance-cache--inventory-proof-current-p) #'ignore)
+                            ((symbol-function 'org-glance-cache--clean-git-family-delta) #'ignore)
+                            ((symbol-function 'org-glance-graph--wal-headlines) (lambda (_) headlines))
+                            ((symbol-function 'org-glance-cache--project-family)
+                             (lambda (_db _graph id &rest _) (push id folded)))
+                            ((symbol-function 'assoc)
+                             (lambda (id rows &rest args)
+                               (let ((match (apply assoc-fn id rows args)))
+                                 (when (and (census-id-p id) (consp (car-safe rows))
+                                            (census-id-p (caar rows)))
+                                   (cl-incf associations (if match (1+ (cl-position match rows :test #'eq))
+                                                           (length rows))))
+                                 match)))
+                            ((symbol-function 'member)
+                             (lambda (id values)
+                               (let ((tail (funcall member-fn id values)))
+                                 (when (and (census-id-p id) (census-id-p (car-safe values)))
+                                   (cl-incf memberships (if tail (1+ (- (length values) (length tail)))
+                                                          (length values))))
+                                 tail))))
+                    (if (eq route 'refresh) (org-glance-cache--refresh-in-stage graph)
+                      (org-glance-cache--reconcile-in-stage graph))))
+                (should (equal (sort folded #'string<) dirty))
+                (should path)
+                (should-not (sqlite-select db "SELECT path FROM source WHERE path=?" (vector path)))
+                (push (list route associations memberships) probes)))
+          (sqlite-close db)))
+      (ert-info ((format "Observed census work %S" probes))
+        (dolist (row (nreverse probes))
+          (should (cl-every (lambda (work) (<= work (* 2 (length ids)))) (cdr row))))))))
+
+(ert-deftest org-glance-test:family-compatibility-linear-id-work ()
+  "Apply each current or deleted row in order before projecting its edges."
+  (let* ((ids (cl-loop for i below 25 collect (format "family-%d" i)))
+         (deleted (nth 4 ids))
+         (id-fn (symbol-function 'org-glance-headline-metadata:id))
+         (keys 0) writes edges)
+    (cl-letf (((symbol-function 'org-glance-cache--family-metadata)
+               (lambda (_db id)
+                 (unless (equal deleted id) (make-org-glance-headline-metadata :id id))))
+              ((symbol-function 'org-glance-headline-metadata:id)
+               (lambda (meta) (cl-incf keys) (funcall id-fn meta)))
+              ((symbol-function 'org-glance-cache--project)
+               (lambda (_db _graph meta) (push (funcall id-fn meta) writes)))
+              ((symbol-function 'org-glance-cache--delete)
+               (lambda (_db _graph id) (push id writes)))
+              ((symbol-function 'sqlite-select)
+               (lambda (_db _sql args)
+                 (list (list (make-org-glance-headline-metadata :id (car ids) :title (aref args 0))))))
+              ((symbol-function 'org-glance-cache--decode-metadata) #'identity)
+              ((symbol-function 'org-glance-cache--project-edges)
+               (lambda (_db meta)
+                 (should (= (length writes) (length ids)))
+                 (push (cons (funcall id-fn meta) (org-glance-headline-metadata:title meta)) edges))))
+      (org-glance-cache--project-family-compatibility-changes nil nil (append ids (list (car ids)))))
+    (should (equal (nreverse writes) ids))
+    (should (equal (nreverse edges)
+                   (append (mapcar #'list (cdr (remove deleted ids)))
+                           (list (cons (car ids) (car (last ids)))))))
+    (should (<= keys (* 3 (length ids))))))

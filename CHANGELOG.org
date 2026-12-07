@@ -5,6 +5,19 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+** Fixed
+
+- =headlines.jsonl= recovery preserves complete final records that lack a newline.
+- =config.json= accepts portable finite decimals and writes shortest round-trip numbers on Emacs 29.
+- =org-glance-graph:compact= retains immutable version events and preserves families that share a shard with a deleted headline.
+- =org-glance-material:crypt-set= removes the selected headline's occurrence snapshots while preserving other families in that directory.
+- =org-glance-checkpoint:seal= exports portable rows, and =org-glance-checkpoint:hydrate= restores local relations from local sources.
+- =org-glance-graph:headline-data-path= resolves short IDs and sharded families independently across portable and local roots.
+- =org-glance-cache:rebuild= and clean Git reconciliation keep a short headline and a sibling whose ID ends in =versions= distinct.
+- =EXTERNAL.jsonl= rotation refuses directories at notification paths.
+- =org-glance-graph= and view hooks demote auxiliary errors with =debug-on-error= enabled.
+- =make loc= counts tracked filenames containing spaces or newlines on macOS and Linux.
+
 * 1.64.1.0.20261130.0
 
 ** Added

@@ -1127,18 +1127,23 @@ keeps the headline; the referrer's edge dangles harmlessly afterwards."
         (should (org-glance-material:delete graph "ref")))
       (should-not (s-contains? "reference" prompt))
       (org-glance-graph:compact graph)
-      (should-not (f-exists? (org-glance-graph:headline-data-path graph "gone"))))))
+      (should (= 2 (length (org-glance-version:inventory
+                            (org-glance-graph:headline-data-path graph "gone"))))))))
 
 (ert-deftest org-glance-test:material-crypt-set-purges-occurrences ()
   "Encrypting a headline deletes its PLAINTEXT occurrence snapshots."
   (org-glance-test:with-graph graph
-    (org-glance-graph:add graph (org-glance-test:headline "R" "* TODO daily"
+    (org-glance-graph:add graph (org-glance-test:headline "bx" "* TODO daily"
                                                              "SCHEDULED: <2026-06-07 Sun +1d>"))
-    (org-glance-test:with-repeat (buffer graph "R" 3)
+    (org-glance-graph:add graph
+      (org-glance-test:headline "bxoccurrences" "* Separate family" "Sibling bytes"))
+    (org-glance-test:with-repeat (buffer graph "bx" 3)
       (org-glance-test:complete-repetition))
-    (should (= 1 (length (org-glance-graph:occurrences graph "R"))))
-    (should (org-glance-material:crypt-set graph "R" t "pw"))
-    (should (null (org-glance-graph:occurrences graph "R")))))
+    (should (= 1 (length (org-glance-graph:occurrences graph "bx"))))
+    (should (org-glance-material:crypt-set graph "bx" t "pw"))
+    (should (null (org-glance-graph:occurrences graph "bx")))
+    (should (s-contains? "Sibling bytes"
+                         (org-glance-graph:get-content graph "bxoccurrences")))))
 
 (ert-deftest org-glance-test:material-crypt-rekey ()
   "`crypt-rekey' re-keys an encrypted headline -- the new password decrypts,
