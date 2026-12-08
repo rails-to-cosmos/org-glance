@@ -1,0 +1,61 @@
+#+TITLE: Independent review of checkpoint and migration races
+#+DATE: 2026-12-08
+
+* Scope
+
+The [[file:final-manifest.json][91-file candidate manifest]] has SHA-256
+=56f20c366bec8c28792a9e9f42ee0228a861de9d6a4688c51936ed7d7ae3ce03=.
+The review covers checkpoint creation and hydration, legacy migration,
+their filesystem and SQLite boundaries, and material saves that can
+trigger migration. Production contains 16,011 lines and tests contain 18,362,
+compared with 15,672 and 18,048 at the baseline. The baseline was [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][release 692b48e]].
+
+* Design
+
+- Seal uses one pinned portable SQLite export. The source witness compares those rows with independently read immutable events, payloads, configuration and WAL records. The open WAL read respects the descriptor's byte boundary. Stable readable damaged payloads reproduce their recovery projection. Hydration applies the same witness to existing artifacts, including descriptors created before this change.
+- Selection shares one source observation and memoizes full file and WAL prefix digests across descriptors. A final observation checks current file identities, sizes and mutation times before publication. A changed observation requires a new content proof and another stability check. Path translation caches last one export or import. The independent physical source inventory and final publication checks remain in force.
+- Migration atomically renames the canonical legacy entry into a uniquely held claim. It reads those claimed bytes, verifies the published deterministic root, and removes only its private name. Interrupted work remains discoverable from either storage root. The shared canonical directory traversal visits family directories without descending into immutable event directories.
+- A material save checks its selected source digest against the claimed bytes before publication. A fresh family observation enforces a Message seal published by a peer. If migration must restore a legacy file, a hard link installs it at the vacant name. On retry, identical inode identity permits retirement of a leftover private link. A different occupant preserves the claim and both payloads.
+- Regressions use real temporary graph directories, exact hydration into a clone, SQLite metadata reads, actual atomic file replacement and hard-link identity. The [[file:task.org::*Frozen defects][red handoffs]] distinguish the release failures from compatibility regressions found while reviewing intermediate repairs.
+
+* Mutation replay
+
+All 14 controls passed against a source-only copy using Emacs 29.2 and
+the checkout's Eask dependencies. Each mutant ran in a fresh Emacs process.
+A load check verified that graph, checkpoint and version libraries came
+from the isolated copy. All 14 mutants were killed. Thirteen had one
+failing control. All mutated source files were restored and all 91 live
+manifest entries reverified after the run. The table omits the common
+=org-glance-test:= prefix.
+
+| Semantic change | Failing controls |
+|-----------------+------------------|
+| Restore recursive migration traversal | =legacy-migration-leaves-immutable-directories-unopened= |
+| Delete the canonical replacement after retiring a claim | =legacy-migration-preserves-peer-replacement= |
+| Ignore claims left by an interrupted process | =legacy-migration-retries-after-peer-replacement=, =legacy-migration-observes-a-new-peer-message-seal= |
+| Refuse stable damaged payloads | =checkpoint-seal-preserves-readable-recovery= |
+| Trust stale compatibility WAL metadata | =checkpoint-seal-verifies-compatibility-wal= |
+| Trust a historical archive without its source witness | =checkpoint-hydrate-refuses-a-historical-mixed-artifact= |
+| Ignore the editor's expected digest after claiming | =virtual-legacy-validation-precedes-root-migration= |
+| Accept authority absent from exported rows | =checkpoint-seal-and-exact-hydrate-roundtrip= |
+| Skip source revalidation before publishing | =checkpoint-prepublish-failure-preserves-live-cache= |
+| Reobserve the authority for each descriptor | =checkpoint-selection-reuses-authority= |
+| Keep a private name after successful restoration | =legacy-migration-observes-a-new-peer-message-seal= |
+| Remove a distinct claim when the canonical name is occupied | =legacy-migration-observes-a-new-peer-message-seal= |
+| Use a stale observation of the peer Message seal | =legacy-migration-observes-a-new-peer-message-seal= |
+| Repeat path containment checks for each table row | =checkpoint-translates-each-payload-path-once= |
+
+* Acceptance
+
+All 842 ERT cases completed in 268.651 seconds. The macOS run passed 841 and skipped one Linux lifecycle case. The real Linux lifecycle wrapper and all 19 native cases passed in a disposable Podman container. All 33 Emacs Lisp libraries compiled without warnings. Regexp lint was clean, and checkdoc reported 201 diagnostics with no additions relative to the 202 baseline diagnostics.
+
+The [[file:final-authority.json][100-family authority benchmark]] matched all work samples and result fingerprints across three process pairs of five samples. Median seal time fell from 2,280.09 to 1,164.03 ms. Exact hydration fell from 2,120.91 to 1,172.00 ms and legacy migration from 571.30 to 413.86 ms. All three paired 95% intervals were below zero.
+
+The [[file:final-stock.json][twenty existing workloads]] had equal work counts, and all fourteen available fingerprints matched. The first 100-family insertion comparison increased 16.64 ms in median. The [[file:final-insert-repeat.json][five-pair repeat]] decreased from 1,233.55 to 1,227.11 ms, with a paired 95% interval of −10.51 to +107.24 ms. Three pairs improved. A single slower candidate process produced a +177.7 ms pair difference. All 25 work samples and the result fingerprint matched. The repeat did not reproduce a consistent insertion slowdown.
+
+Overview prompt entry increased 0.030 ms at 100 families, with a paired interval of +0.006 to +0.038 ms. Its implementation and decode count were unchanged, and the Materialize and Open prompt entries improved. Warm editor lookup shifted 0.033 microseconds on the unchanged path, with an interval touching zero. These observations are consistent with process and timer variation at this scale.
+
+* Verdict
+
+PASS for =56f20c366bec8c28792a9e9f42ee0228a861de9d6a4688c51936ed7d7ae3ce03=.
+Both reported races have independently reproduced regressions. The final implementation also covers interrupted claim retirement, peer Message seals, stale material receipts, historical mixed artifacts and damaged-source recovery. All required correctness checks passed. The measured authority operations improved, and the existing workloads showed no reproducible unexplained regression. No further repair is pending within this scope.

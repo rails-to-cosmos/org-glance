@@ -767,7 +767,9 @@ today, up from 50.
     Compact JSON field order and the trailing newline are canonical
     across both producers.  Migration roots use deterministic UUIDv5 ids.  Pinned by the
     =org-glance-test:version-= cases.  Legacy =data.org= reads as an implicit root and
-    migrates before its next write.  Material saves, graph writes, and deletes publish
+    migrates before its next write. Atomic migration claims retain their bytes until
+    their deterministic immutable roots verify. Pending claims prevent a family from
+    being treated as complete. Material saves, graph writes, and deletes publish
     immutable children; ambiguous current leaves refuse mutation. Sealed Message Snapshot descendants inherit =messageSealSha256= and preserve protected bytes. Enforced by
     [[https://github.com/rails-to-cosmos/org-glance/commit/a635398][a635398]]
     =src/data/org-glance-version.el:119= and pinned by
@@ -858,13 +860,16 @@ today, up from 50.
     Enforced by
     [[https://github.com/rails-to-cosmos/org-glance/commit/eff816c][eff816c]].
 
-43. *Checkpoint source paths come from one verified production inventory.*
+43. *Checkpoint projection and source evidence bind one observation.*
     =org-glance-cache:checkpoint-source-paths= accepts a current inventory proof
     and only verified families.  It returns sorted graph-relative regular files
     for the live compatibility WAL, admitted event envelopes, available payloads
     and projected ordinary sources.  Local cache files, symlinks and paths
     outside the graph are refused. Sealing compares those paths with an
-    independent canonical filesystem inventory. Staging directories are absent
+    independent canonical filesystem inventory. The portable rows come from one
+    pinned SQLite snapshot and must match source bytes, event envelopes and the
+    captured compatibility WAL. Hydration also verifies the artifact against its
+    descriptor's source observation. Staging directories are absent
     from the witness for sealing and hydration. Only regular legacy payloads
     contribute source files, including when a sharded ID ends in =data.org=.
     Pinned by

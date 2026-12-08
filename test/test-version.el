@@ -340,6 +340,103 @@
                          (org-glance-version:directory resumed)))
           (should-not (f-exists? data)))))))
 
+(defun org-glance-test--migrate-replaced-legacy (interrupt)
+  "Replace the legacy name during publication and retry after INTERRUPT."
+  (org-glance-test:with-graph graph
+    (let* ((dir (org-glance-graph:headline-data-path graph "abc"))
+           (data (f-join dir "data.org"))
+           (old (org-glance-test:org-with-id "* Original" "abc"))
+           (new (org-glance-test:org-with-id "* Concurrent" "abc"))
+           (publish (symbol-function 'org-glance-version--publish))
+           replaced)
+      (org-glance-test:write data old)
+      (cl-letf (((symbol-function 'org-glance-version--publish)
+                 (lambda (&rest args)
+                   (if replaced (apply publish args)
+                     (setq replaced t)
+                     (if interrupt
+                         (progn (org-glance--atomic-write data new)
+                                (error "Injected publication interruption"))
+                       (prog1 (apply publish args)
+                         (org-glance--atomic-write data new)))))))
+        (if interrupt
+            (should (string-match-p
+                     "Injected publication interruption"
+                     (error-message-string
+                      (should-error (org-glance-graph:migrate-versions graph)))))
+          (org-glance-graph:migrate-versions graph)))
+      (should replaced)
+      (dotimes (_ 2) (org-glance-graph:migrate-versions graph))
+      (should-not (file-exists-p data))
+      (should (equal (sort (mapcar
+                            (lambda (id)
+                              (f-read-text (f-join (org-glance-version:path dir id) "data.org") 'utf-8))
+                            (org-glance-version:inventory dir))
+                           #'string<)
+                     (sort (list old new) #'string<))))))
+
+(ert-deftest org-glance-test:legacy-migration-preserves-peer-replacement ()
+  (org-glance-test--migrate-replaced-legacy nil))
+
+(ert-deftest org-glance-test:legacy-migration-retries-after-peer-replacement ()
+  (org-glance-test--migrate-replaced-legacy t))
+
+(ert-deftest org-glance-test:legacy-migration-leaves-immutable-directories-unopened ()
+  "Global migration can discover claims without walking each event's files."
+  (org-glance-test:with-graph graph
+    (let ((dir (org-glance-graph:headline-data-path graph "history"))
+          (child nil)
+          (entered 0)
+          (list-files (symbol-function 'directory-files))
+          (complete (symbol-function 'file-name-all-completions)))
+      (dotimes (index 12)
+        (setq child
+              (org-glance-version:write-snapshot
+               dir "history" (when child (list (org-glance-version:id child)))
+               "test-writer" (format "* Revision %d\n" index))))
+      (let ((published (mapcar (apply-partially #'org-glance-version:path dir)
+                               (org-glance-version:inventory dir))))
+        (cl-letf (((symbol-function 'directory-files)
+                   (lambda (path &rest args)
+                     (when (member (directory-file-name path) published)
+                       (cl-incf entered))
+                     (apply list-files path args)))
+                  ((symbol-function 'file-name-all-completions)
+                   (lambda (prefix path &rest args)
+                     (when (member (directory-file-name path) published)
+                       (cl-incf entered))
+                     (apply complete prefix path args))))
+          (should (= 0 (org-glance-graph:migrate-versions graph))))
+        (should (= 0 entered))))))
+
+(ert-deftest org-glance-test:legacy-migration-observes-a-new-peer-message-seal ()
+  "A newly sealed Message family refuses an incompatible legacy root."
+  (org-glance-test:with-graph graph
+    (let* ((dir (org-glance-graph:headline-data-path graph "sealed-peer"))
+           (data (f-join dir "data.org"))
+           (legacy (org-glance-test:org-with-id "* Unsealed" "sealed-peer"))
+           (claim (symbol-function 'org-glance-version--claim-legacy))
+           claimed)
+      (org-glance-test:write data legacy)
+      (cl-letf (((symbol-function 'org-glance-version--claim-legacy)
+                 (lambda (&rest args)
+                   (prog1 (setq claimed (apply claim args))
+                     (org-glance-test--peer-message-root graph org-glance-test--peer-message-seal)))))
+        (should-error (org-glance-graph:migrate-versions graph) :type 'user-error))
+      (should claimed)
+      (should (equal '("019a0000-0000-7000-8000-000000000001")
+                     (org-glance-version:inventory dir)))
+      (should (equal legacy (f-read-text data 'utf-8)))
+      (make-directory claimed)
+      (add-name-to-file data (f-join claimed "data.org"))
+      (should-error (org-glance-graph:migrate-versions graph) :type 'user-error)
+      (should-not (file-exists-p claimed))
+      (let ((other (f-join claimed "data.org")))
+        (org-glance-test:write other "* Another generation")
+        (should-error (org-glance-graph:migrate-versions graph) :type 'user-error)
+        (should (equal "* Another generation" (f-read-text other 'utf-8))))
+      (should (equal legacy (f-read-text data 'utf-8))))))
+
 (ert-deftest org-glance-test:graph-writes-immutable-children ()
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "alpha" "* TODO Before"))

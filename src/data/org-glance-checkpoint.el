@@ -27,6 +27,12 @@
 (defvar org-glance-checkpoint--publication-hook nil
   "Function called after staged validation and before cache publication.")
 
+(cl-defstruct org-glance-checkpoint--receipt
+  paths stamps
+  (files (make-hash-table :test #'equal))
+  (wal-prefixes (make-hash-table :test #'eql))
+  inventory-sha)
+
 (cl-defun org-glance-checkpoint--tables (db)
   "Return DB's portable projection tables in canonical order."
   (mapcar
@@ -52,9 +58,9 @@
     (unless keys (error "org-glance: checkpoint table has no key: %s" table))
     (mapcar #'cadr keys)))
 
-(cl-defun org-glance-checkpoint--portable-row (graph columns row &optional localize)
+(cl-defun org-glance-checkpoint--portable-row (graph columns row translations &key localize)
   "Translate ROW's path in COLUMNS relative to GRAPH.
-LOCALIZE translates a portable path back into GRAPH."
+Reuse validated TRANSLATIONS.  LOCALIZE translates a path back into GRAPH."
   (let ((result
          (mapcar
           (lambda (value)
@@ -63,14 +69,16 @@ LOCALIZE translates a portable path back into GRAPH."
               value))
           row)))
     (when-let* ((index (cl-position "path" columns :test #'equal)))
-      (let* ((root (file-name-as-directory (org-glance-graph:directory graph)))
-             (path (nth index result))
-             (absolute (expand-file-name path root)))
-        (unless (and (file-in-directory-p absolute root)
-                     (file-in-directory-p absolute (org-glance-graph:data-path graph)))
-          (error "org-glance: checkpoint path outside portable data: %s" path))
+      (let ((path (nth index result)))
         (setf (nth index result)
-              (if localize absolute (file-relative-name absolute root)))))
+              (or (gethash path translations)
+                  (let* ((root (file-name-as-directory (org-glance-graph:directory graph)))
+                         (absolute (expand-file-name path root)))
+                    (unless (and (file-in-directory-p absolute root)
+                                 (file-in-directory-p absolute (org-glance-graph:data-path graph)))
+                      (error "org-glance: checkpoint path outside portable data: %s" path))
+                    (puthash path (if localize absolute (file-relative-name absolute root))
+                             translations))))))
     result))
 
 (defun org-glance-checkpoint--scope (graph db)
@@ -100,35 +108,40 @@ LOCALIZE translates a portable path back into GRAPH."
       ("configuration_dependency" (list "1"))
       (_ (error "Checkpoint table has no portability rule: %s" table)))))
 
+(defun org-glance-checkpoint--export-tables (graph db)
+  "Read GRAPH's sorted portable tables from pinned DB."
+  (let ((scope (org-glance-checkpoint--scope graph db))
+        (translations (make-hash-table :test #'equal)))
+    (mapcar
+     (lambda (name)
+       (let* ((columns (org-glance-checkpoint--columns db name))
+              (keys (org-glance-checkpoint--keys db name))
+              (filter (org-glance-checkpoint--portable-where name scope))
+              (query (format "SELECT * FROM %s WHERE %s ORDER BY %s"
+                             (org-glance-cache--quote-identifier name)
+                             (car filter)
+                             (mapconcat #'org-glance-cache--quote-identifier keys ","))))
+         (list :name name :columns (vconcat columns)
+               :rows (vconcat (mapcar
+                               (lambda (row)
+                                 (vconcat (org-glance-checkpoint--portable-row
+                                           graph columns row translations)))
+                               (sqlite-select db query (cdr filter)))))))
+     (org-glance-checkpoint--tables db))))
+
+(defun org-glance-checkpoint--encode-tables (tables)
+  "Return TABLES' encoded artifact and row count."
+  (let ((artifact (list :schema org-glance-checkpoint:schema
+                        :cacheSchema org-glance-cache:version
+                        :tables (vconcat tables))))
+    (list :bytes (org-glance-checkpoint--encode artifact)
+          :rows (cl-loop for table in tables sum (length (plist-get table :rows))))))
+
 (cl-defun org-glance-checkpoint--artifact (graph)
   "Return GRAPH's canonical logical projection artifact and row count."
-  (let* ((tables
-          (org-glance-cache--read-db
-           graph
-           (lambda (db)
-             (let ((scope (org-glance-checkpoint--scope graph db)))
-               (mapcar
-                (lambda (name)
-                  (let* ((columns (org-glance-checkpoint--columns db name))
-                         (keys (org-glance-checkpoint--keys db name))
-                         (filter (org-glance-checkpoint--portable-where name scope))
-                         (query (format "SELECT * FROM %s WHERE %s ORDER BY %s"
-                                        (org-glance-cache--quote-identifier name)
-                                        (car filter)
-                                        (mapconcat #'org-glance-cache--quote-identifier keys ","))))
-                    `((name . ,name)
-                      (columns . ,(vconcat columns))
-                      (rows . ,(vconcat
-                                (mapcar
-                                 (lambda (row)
-                                   (vconcat (org-glance-checkpoint--portable-row graph columns row)))
-                                 (sqlite-select db query (cdr filter))))))))
-                (org-glance-checkpoint--tables db))))))
-         (artifact `((schema . ,org-glance-checkpoint:schema)
-                     (cacheSchema . ,org-glance-cache:version)
-                     (tables . ,(vconcat tables))))
-         (rows (cl-loop for table in tables sum (length (alist-get 'rows table)))))
-    (list :bytes (org-glance-checkpoint--encode artifact) :rows rows)))
+  (org-glance-checkpoint--encode-tables
+   (org-glance-cache--read-db
+    graph (apply-partially #'org-glance-checkpoint--export-tables graph))))
 
 (cl-defun org-glance-checkpoint--authority-paths (graph)
   "Return GRAPH's independently observed portable authority path set."
@@ -145,7 +158,7 @@ LOCALIZE translates a portable path back into GRAPH."
     (cl-flet ((record (path)
                 (when (or (file-regular-p path) (file-symlink-p path))
                   (push path paths))))
-      (org-glance-cache--map-family-directories
+      (org-glance-graph--map-family-directories
        (lambda (_id directory)
          (record (f-join directory "data.org"))
          (when-let* ((events (org-glance-version:inventory directory)))
@@ -194,16 +207,193 @@ LOCALIZE translates a portable path back into GRAPH."
     (producer . ,org-glance-checkpoint:producer)
     (configurationSha256 . ,configuration-digest)))
 
-(cl-defun org-glance-checkpoint--inventory (graph paths)
-  "Return GRAPH source inventory entries for portable PATHS."
+(defun org-glance-checkpoint--source-receipt (graph)
+  "Record GRAPH's portable names and source mutation stamps."
+  (let ((root (org-glance-graph:directory graph))
+        (paths (org-glance-checkpoint--authority-paths graph))
+        (stamps (make-hash-table :test #'equal)))
+    (dolist (name paths)
+      (let ((stamp (org-glance-cache--path-stamp (expand-file-name name root))))
+        (unless stamp
+          (error "Org-glance: checkpoint authority changed: %s" name))
+        (puthash name stamp stamps)))
+    (make-org-glance-checkpoint--receipt :paths paths :stamps stamps)))
+
+(defun org-glance-checkpoint--same-source-p (left right)
+  "Return non-nil when LEFT and RIGHT observe the same source stamps."
+  (and (equal (org-glance-checkpoint--receipt-paths left)
+              (org-glance-checkpoint--receipt-paths right))
+       (cl-every (lambda (path)
+                   (equal (gethash path (org-glance-checkpoint--receipt-stamps left))
+                          (gethash path (org-glance-checkpoint--receipt-stamps right))))
+                 (org-glance-checkpoint--receipt-paths left))))
+
+(cl-defun org-glance-checkpoint--inventory (graph paths &optional stamps)
+  "Return GRAPH source entries for PATHS, reusing observed STAMPS if supplied."
   (let ((root (org-glance-graph:directory graph)))
     (mapcar
      (lambda (path)
        (let ((absolute (expand-file-name path root)))
-         `((path . ,path)
-           (sha256 . ,(org-glance-cache--file-digest absolute))
-           (bytes . ,(file-attribute-size (file-attributes absolute))))))
+         (list :path path
+               :sha256 (org-glance-cache--file-digest absolute)
+               :bytes (if stamps (car (gethash path stamps))
+                        (file-attribute-size (file-attributes absolute))))))
      paths)))
+
+(defun org-glance-checkpoint--source-files (graph receipt paths)
+  "Return GRAPH's PATHS in order, hashing uncached files once in RECEIPT."
+  (let* ((files (org-glance-checkpoint--receipt-files receipt))
+         (missing (cl-remove-if (lambda (path) (gethash path files)) paths)))
+    (when missing
+      (dolist (entry (org-glance-checkpoint--inventory
+                      graph missing (org-glance-checkpoint--receipt-stamps receipt)))
+        (puthash (plist-get entry :path) entry files)))
+    (mapcar (lambda (path) (gethash path files)) paths)))
+
+(defun org-glance-checkpoint--table-rows (tables name &rest columns)
+  "Return COLUMNS from artifact table NAME in TABLES in row order."
+  (let* ((table (cl-find name tables :key (lambda (item) (plist-get item :name))
+                         :test #'equal))
+         (indexes (mapcar (lambda (column)
+                            (or (cl-position column (plist-get table :columns)
+                                             :test #'equal)
+                                (error "Org-glance: checkpoint is missing %s.%s" name column)))
+                          columns)))
+    (mapcar (lambda (row) (mapcar (lambda (index) (elt row index)) indexes))
+            (plist-get table :rows))))
+
+(defun org-glance-checkpoint--scan-wal (files graph visit)
+  "Call VISIT on GRAPH's WAL records bounded by checkpoint FILES."
+  (dolist (segment (org-glance-graph--live-segments graph))
+    (when-let* ((entry (gethash (file-relative-name segment (org-glance-graph:directory graph))
+                              files)))
+      (org-glance-graph--scan-file graph segment visit
+                                  :end (plist-get entry :bytes)
+                                  :digest (plist-get entry :sha256)))))
+
+(defun org-glance-checkpoint--check-wal (graph tables files current)
+  "Check TABLES' compatibility rows against GRAPH's WAL in FILES.
+CURRENT maps logical IDs to their immutable current rows."
+  (let ((records (make-hash-table :test #'equal))
+        (ids (make-hash-table :test #'equal)))
+    (dolist (record (plist-get
+                     (org-glance-graph--read-state
+                      graph (apply-partially #'org-glance-checkpoint--scan-wal files))
+                     :records))
+      (puthash (plist-get record :id) record records))
+    (dolist (row (org-glance-checkpoint--table-rows tables "headline" "id" "org_id"))
+      (puthash (car row) (cadr row) ids))
+    (dolist (row (org-glance-checkpoint--table-rows
+                  tables "org_headline" "id" "record" "content_hash"))
+      (pcase-let ((`(,row-id ,held ,hash) row))
+        (when-let* ((id (gethash row-id ids))
+                    (record (gethash id records)))
+          (let* ((ordinary (org-glance-cache--decode-metadata held))
+                 (family (gethash id current))
+                 (projected (and family (org-glance-cache--decode-metadata family)))
+                 (wal (unless (plist-get record :tombstone)
+                        (org-glance-headline-metadata:deserialize record))))
+            (unless (or (and wal
+                             (equal ordinary
+                                    (org-glance-headline-metadata:deserialize
+                                     (plist-put (copy-sequence record) :hash hash))))
+                        (and projected (equal ordinary projected)
+                             (eq projected
+                                 (org-glance-graph--prefer-family-metadata
+                                  projected wal))))
+              (error "Org-glance: checkpoint compatibility WAL changed: %s" id))))))))
+
+(defun org-glance-checkpoint--recovery-payload-current-p
+    (graph path digest id event state source-digest projection)
+  "Check GRAPH's recovered EVENT at PATH against its proven DIGEST and STATE.
+ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
+  (when digest
+    (let* ((payload (org-glance-version--read-payload path))
+           (contents (org-glance-version--payload-contents payload))
+           (version (make-org-glance-version
+                     :kind 'snapshot :valid (equal digest source-digest)))
+           (observation
+            (org-glance-cache--payload-observation graph id version (cons t contents))))
+      (and (equal digest (org-glance-version--payload-digest payload))
+           (equal state (car observation))
+           (or (not projection)
+               (equal (cadr projection)
+                      (org-glance-cache--family-record
+                       id event (car projection) observation contents)))))))
+
+(defun org-glance-checkpoint--check-source (graph tables source)
+  "Check GRAPH's portable TABLES against their exact SOURCE receipt."
+  (let* ((root (org-glance-graph:directory graph))
+         (data (file-name-as-directory
+                (file-relative-name (org-glance-graph:data-path graph) root)))
+         (files (make-hash-table :test #'equal))
+         (represented (make-hash-table :test #'equal))
+         (projections (make-hash-table :test #'equal))
+         (current (make-hash-table :test #'equal))
+         (events (make-hash-table :test #'equal)))
+    (unless (equal (list (list 1 1 (or (org-glance-config:cache-key graph) "")))
+                   (org-glance-checkpoint--table-rows
+                    tables "configuration_dependency" "singleton" "format" "fingerprint"))
+      (error "Org-glance: refresh configuration before using this checkpoint"))
+    (dolist (entry source)
+      (puthash (plist-get entry :path) entry files))
+    (cl-labels ((witness (path)
+                  (puthash path t represented)
+                  (plist-get (gethash path files) :sha256)))
+      (dolist (row (org-glance-checkpoint--table-rows tables "source" "path" "digest"))
+        (unless (equal (cadr row) (witness (car row)))
+          (error "Org-glance: checkpoint source changed: %s" (car row))))
+      (dolist (row (org-glance-checkpoint--table-rows
+                    tables "headline_event" "logical_id" "event_id" "envelope" "payload_digest"))
+        (pcase-let* ((`(,id ,event ,envelope ,source-digest) row)
+                     (directory (org-glance-version:path
+                                 (org-glance-graph:headline-data-path graph id) event))
+                     (path (f-join directory "meta.json"))
+                     (digest (witness (file-relative-name path root))))
+          (unless (and digest
+                       (or (equal digest (secure-hash 'sha256 (encode-coding-string envelope 'utf-8 t)))
+                           (when-let* ((bytes (org-glance-checkpoint--read-bytes path))
+                                       ((equal digest (secure-hash 'sha256 bytes)))
+                                       (version (org-glance-version--candidate
+                                                 directory id
+                                                 (org-glance-checkpoint--decode bytes)
+                                                 nil)))
+                             (equal envelope (org-glance-cache--event-envelope version)))))
+            (error "Org-glance: checkpoint event changed: %s" path))
+          (puthash (cons id event) source-digest events)))
+      (dolist (row (org-glance-checkpoint--table-rows
+                    tables "headline_projection" "logical_id" "event_id" "role" "record_payload"))
+        (pcase-let ((`(,id ,event ,role ,record) row))
+          (puthash (cons id event) (list role record) projections)
+          (when (equal role "current") (puthash id record current))))
+      (dolist (row (org-glance-checkpoint--table-rows
+                    tables "headline_payload_observation" "logical_id" "event_id"
+                    "path" "observed_digest" "payload_state"))
+        (pcase-let* ((`(,id ,event ,path ,digest ,state) row)
+                     (observed (witness path))
+                     (key (cons id event)))
+          (unless (pcase state
+                    ("missing" (not observed))
+                    ("available" (and digest (equal digest observed)))
+                    (_ (org-glance-checkpoint--recovery-payload-current-p
+                        graph (expand-file-name path root) observed id event state
+                        (gethash key events) (gethash key projections))))
+            (error "Org-glance: checkpoint payload lacks a current digest: %s" path)))))
+    (maphash (lambda (path _entry)
+               (when (and (string-prefix-p data path) (not (gethash path represented)))
+                 (error "Org-glance: checkpoint inventory omits authority: %s" path)))
+             files)
+    (org-glance-checkpoint--check-wal graph tables files current)))
+
+(defun org-glance-checkpoint--observe (graph db)
+  "Return GRAPH's source, receipt and artifact using one pinned DB."
+  (org-glance-cache--check-verified-families db)
+  (let* ((receipt (org-glance-checkpoint--source-receipt graph))
+         (source (org-glance-checkpoint--source-files
+                  graph receipt (org-glance-checkpoint--receipt-paths receipt)))
+         (tables (org-glance-checkpoint--export-tables graph db)))
+    (org-glance-checkpoint--check-source graph tables source)
+    (list source receipt (org-glance-checkpoint--encode-tables tables))))
 
 (cl-defun org-glance-checkpoint--encode (value)
   "Return canonical UTF-8 JSON bytes for VALUE."
@@ -282,15 +472,17 @@ LOCALIZE translates a portable path back into GRAPH."
                                                 (writer (system-name)))
   "Seal GRAPH's verified projection as an immutable checkpoint by WRITER."
   (interactive)
+  (unless (org-glance-cache--inventory-proof-current-p graph)
+    (error "org-glance: checkpoint requires a current source inventory"))
   (let* ((configuration (org-glance-config:snapshot graph))
-         (verified (org-glance-cache:checkpoint-source-paths graph))
-         (observed (org-glance-checkpoint--authority-paths graph)))
-    (unless (equal verified observed)
-      (error "org-glance: verified and observed checkpoint inventories differ"))
-    (let* ((source (org-glance-checkpoint--inventory graph observed))
-           (source-bytes (org-glance-checkpoint--encode (vconcat source)))
+         (projection (org-glance-checkpoint--projection
+                      graph (org-glance-checkpoint--configuration-digest
+                             graph configuration))))
+    (pcase-let* ((`(,source ,receipt ,artifact)
+                  (org-glance-cache--read-db
+                   graph (apply-partially #'org-glance-checkpoint--observe graph)))
+                 (source-bytes (org-glance-checkpoint--encode (vconcat source)))
            (source-sha (secure-hash 'sha256 source-bytes))
-           (artifact (org-glance-checkpoint--artifact graph))
            (artifact-bytes (plist-get artifact :bytes))
            (logical-sha (secure-hash 'sha256 artifact-bytes))
            (object-bytes (org-glance-checkpoint--compress artifact-bytes))
@@ -301,9 +493,7 @@ LOCALIZE translates a portable path back into GRAPH."
               (writer . ,writer)
               (source . ((sha256 . ,source-sha)
                          (files . ,(vconcat source))))
-              (projection . ,(org-glance-checkpoint--projection
-                              graph (org-glance-checkpoint--configuration-digest
-                                     graph configuration)))
+              (projection . ,projection)
               (artifact . ((codec . "gzip")
                            (sha256 . ,artifact-sha)
                            (bytes . ,(length object-bytes))
@@ -315,6 +505,13 @@ LOCALIZE translates a portable path back into GRAPH."
            (descriptor-sha (secure-hash 'sha256 descriptor-bytes))
            (descriptor
             (org-glance-checkpoint--descriptor-path graph descriptor-sha)))
+      (unless (and (org-glance-checkpoint--same-source-p
+                    receipt (org-glance-checkpoint--source-receipt graph))
+                   (equal projection
+                          (org-glance-checkpoint--projection
+                           graph (org-glance-checkpoint--configuration-digest
+                                  graph configuration))))
+        (error "Org-glance: checkpoint authority changed while sealing"))
       (org-glance-checkpoint--publish object object-bytes)
       (org-glance-checkpoint--publish descriptor descriptor-bytes)
       (when (called-interactively-p 'interactive)
@@ -354,53 +551,71 @@ LOCALIZE translates a portable path back into GRAPH."
        (sort (directory-files-recursively root "[0-9a-f]\\{64\\}\\.json\\'")
              #'string<)))))
 
-(cl-defun org-glance-checkpoint--current-source-p (graph descriptor)
-  "Return non-nil when DESCRIPTOR exactly matches GRAPH's source inventory."
+(cl-defun org-glance-checkpoint--current-source-p
+    (graph descriptor &optional (receipt (org-glance-checkpoint--source-receipt graph)))
+  "Return non-nil when DESCRIPTOR exactly matches GRAPH's source RECEIPT."
   (let* ((source (plist-get descriptor :source))
          (files (plist-get source :files))
          (paths (mapcar (lambda (entry) (plist-get entry :path)) files)))
-    (and (equal paths (org-glance-checkpoint--authority-paths graph))
-         (equal (plist-get source :sha256)
-                (secure-hash
-                 'sha256
-                 (org-glance-checkpoint--encode
-                  (vconcat
-                   (org-glance-checkpoint--inventory graph paths))))))))
+    (and (equal paths (org-glance-checkpoint--receipt-paths receipt))
+         (let ((observed (org-glance-checkpoint--source-files graph receipt paths)))
+           (and (equal files observed)
+                (equal (plist-get source :sha256)
+                       (or (org-glance-checkpoint--receipt-inventory-sha receipt)
+                           (setf (org-glance-checkpoint--receipt-inventory-sha receipt)
+                                 (secure-hash 'sha256 (org-glance-checkpoint--encode
+                                                       (vconcat observed)))))))))))
 
-(cl-defun org-glance-checkpoint--tail-source-p (graph descriptor)
-  "Return non-nil when GRAPH is an append-only family tail of DESCRIPTOR."
-  (let* ((root (org-glance-graph:directory graph))
-         (files (plist-get (plist-get descriptor :source) :files))
-         (prior-paths (mapcar (lambda (entry) (plist-get entry :path)) files))
-         (current-paths (org-glance-checkpoint--authority-paths graph))
-         (open ".org-glance/meta/headlines.jsonl")
-         (extra (cl-set-difference current-paths prior-paths :test #'equal)))
-    (and
-     (cl-subsetp prior-paths current-paths :test #'equal)
-     (cl-every
-      (lambda (entry)
-        (let* ((relative (plist-get entry :path))
-               (path (expand-file-name relative root))
-               (bytes (plist-get entry :bytes))
-               (digest (plist-get entry :sha256)))
-          (if (equal relative open)
-              (and (>= (file-attribute-size (file-attributes path)) bytes)
-                   (equal digest
-                          (org-glance-cache--file-digest path bytes)))
-            (equal digest (org-glance-cache--file-digest path)))))
-      files)
-     (cl-every (apply-partially #'org-glance-graph--version-family-id ".org-glance/data")
-               extra)
-     (or extra
-         (> (file-attribute-size
-             (file-attributes (expand-file-name open root)))
-            (plist-get
-             (cl-find open files :key (lambda (entry) (plist-get entry :path))
-                      :test #'equal)
-             :bytes))))))
+(defun org-glance-checkpoint--wal-prefix-digest (graph receipt path bytes)
+  "Hash BYTES of GRAPH's WAL at PATH once in RECEIPT."
+  (let ((prefixes (org-glance-checkpoint--receipt-wal-prefixes receipt)))
+    (or (gethash bytes prefixes)
+        (puthash bytes
+                 (org-glance-cache--file-digest
+                  (expand-file-name path (org-glance-graph:directory graph)) bytes)
+                 prefixes))))
+
+(cl-defun org-glance-checkpoint--tail-source-p (graph descriptor receipt)
+  "Check GRAPH's source RECEIPT for the append-only tail of DESCRIPTOR."
+  (let* ((files (plist-get (plist-get descriptor :source) :files))
+         (prior (make-hash-table :test #'equal))
+         (stamps (org-glance-checkpoint--receipt-stamps receipt))
+         (open (file-relative-name (org-glance-graph--open-segment-path graph)
+                                   (org-glance-graph:directory graph)))
+         ordinary extra open-entry)
+    (dolist (entry files)
+      (let ((path (plist-get entry :path)))
+        (puthash path t prior)
+        (if (equal path open) (setq open-entry entry) (push entry ordinary))))
+    (setq extra (cl-remove-if (lambda (path) (gethash path prior))
+                              (org-glance-checkpoint--receipt-paths receipt)))
+    (and (cl-every (lambda (entry) (gethash (plist-get entry :path) stamps)) files)
+         (cl-every (apply-partially #'org-glance-graph--version-family-id ".org-glance/data")
+                   extra)
+         (or (not open-entry)
+             (and (>= (car (gethash open stamps)) (plist-get open-entry :bytes))
+                  (equal (plist-get open-entry :sha256)
+                         (org-glance-checkpoint--wal-prefix-digest
+                          graph receipt open (plist-get open-entry :bytes)))))
+         (or extra (and open-entry
+                        (> (car (gethash open stamps)) (plist-get open-entry :bytes))))
+         (equal ordinary
+                (org-glance-checkpoint--source-files
+                 graph receipt (mapcar (lambda (entry) (plist-get entry :path)) ordinary))))))
+
+(defun org-glance-checkpoint--admission-current-p (graph kind descriptor receipt)
+  "Revalidate GRAPH's KIND and DESCRIPTOR against the initial source RECEIPT."
+  (let ((fresh (org-glance-checkpoint--source-receipt graph)))
+    (or (org-glance-checkpoint--same-source-p receipt fresh)
+        (and (funcall (if (eq kind 'exact)
+                          #'org-glance-checkpoint--current-source-p
+                        #'org-glance-checkpoint--tail-source-p)
+                      graph descriptor fresh)
+             (org-glance-checkpoint--same-source-p
+              fresh (org-glance-checkpoint--source-receipt graph))))))
 
 (cl-defun org-glance-checkpoint--select (graph)
-  "Select GRAPH's best compatible checkpoint as (KIND . DESCRIPTOR)."
+  "Return GRAPH's selected (KIND DESCRIPTOR RECEIPT), or nil."
   (let* ((descriptors (org-glance-checkpoint--descriptors graph))
          (projection (when descriptors (org-glance-checkpoint--decoded-projection graph)))
          (compatible
@@ -408,22 +623,23 @@ LOCALIZE translates a portable path back into GRAPH."
            (lambda (descriptor)
              (equal (plist-get descriptor :projection) projection))
            descriptors))
+         (receipt (when compatible (org-glance-checkpoint--source-receipt graph)))
          (exact (cl-remove-if-not
                  (lambda (descriptor)
-                   (org-glance-checkpoint--current-source-p graph descriptor))
+                   (org-glance-checkpoint--current-source-p graph descriptor receipt))
                  compatible))
          (kind (if exact 'exact 'tail))
          (matches (or exact
                       (cl-remove-if-not
                        (lambda (descriptor)
-                         (org-glance-checkpoint--tail-source-p graph descriptor))
+                         (org-glance-checkpoint--tail-source-p graph descriptor receipt))
                        compatible)))
          (results (delete-dups
                    (mapcar (lambda (held) (plist-get held :resultSha256))
                            matches))))
     (when (> (length results) 1)
       (error "org-glance: ambiguous compatible checkpoints have different results"))
-    (when matches (cons kind (car matches)))))
+    (when matches (list kind (car matches) receipt))))
 
 (cl-defun org-glance-checkpoint--insert-query (table columns)
   "Return TABLE insertion SQL for COLUMNS."
@@ -461,6 +677,7 @@ LOCALIZE translates a portable path back into GRAPH."
                (= org-glance-cache:version (plist-get artifact :cacheSchema)))
     (error "org-glance: incompatible checkpoint artifact"))
   (let ((tables (plist-get artifact :tables))
+        (translations (make-hash-table :test #'equal))
         (written 0))
     (org-glance-cache--with-db
      graph
@@ -491,7 +708,7 @@ LOCALIZE translates a portable path back into GRAPH."
                 (dolist (row rows)
                   (sqlite-execute
                    db query (vconcat (org-glance-checkpoint--portable-row
-                                     graph columns row t)))
+                                     graph columns row translations :localize t)))
                   (cl-incf written)))))))))
     written))
 
@@ -539,7 +756,8 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
   (let* ((selection (or (org-glance-checkpoint--select graph)
                         (error "org-glance: no checkpoint matches current sources")))
          (kind (car selection))
-         (descriptor (cdr selection))
+         (descriptor (cadr selection))
+         (receipt (nth 2 selection))
          (artifact-spec (plist-get descriptor :artifact))
          (digest (plist-get artifact-spec :sha256))
          (path (org-glance-checkpoint--object-path graph digest))
@@ -555,6 +773,10 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
                        (equal (secure-hash 'sha256 bytes)
                               (plist-get artifact-spec :logicalSha256)))
                 (error "org-glance: checkpoint logical artifact mismatch")))
+           (artifact (org-glance-checkpoint--decode bytes))
+           (_ (org-glance-checkpoint--check-source
+               graph (plist-get artifact :tables)
+               (plist-get (plist-get descriptor :source) :files)))
            (rows
             (let ((org-glance-checkpoint--publication-hook
                    (let ((hook org-glance-checkpoint--publication-hook))
@@ -563,14 +785,11 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
                        (unless (and (equal (plist-get (plist-get descriptor :projection)
                                                       :configurationSha256)
                                            (org-glance-checkpoint--configuration-digest graph))
-                                    (if (eq kind 'exact)
-                                        (org-glance-checkpoint--current-source-p
-                                         graph descriptor)
-                                      (org-glance-checkpoint--tail-source-p
-                                       graph descriptor)))
+                                    (org-glance-checkpoint--admission-current-p
+                                     graph kind descriptor receipt))
                          (error "org-glance: checkpoint sources changed before publication"))))))
               (org-glance-checkpoint--hydrate-staged
-               graph (org-glance-checkpoint--decode bytes)
+               graph artifact
                (plist-get artifact-spec :rows)))))
       (org-glance-graph--invalidate-cache graph)
       (when (and (eq kind 'tail) reconcile-tail)

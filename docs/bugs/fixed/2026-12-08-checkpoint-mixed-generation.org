@@ -1,0 +1,12 @@
+#+TITLE: Checkpoint sealing could mix source and cache generations
+#+STATUS: fixed
+
+At [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]], a write between source hashing and projection export could
+produce a checkpoint that admitted a later headline on an older graph.
+
+Sealing now verifies the rows it exports from one pinned SQLite snapshot
+against independent source bytes, then checks source stability before
+publishing. Hydration applies the same witness to existing archives.
+The focused regressions cover a later SQLite generation, a same-name payload
+replacement, a WAL-only change and a previously sealed mismatched archive.
+See [[file:../../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][frozen evidence]].

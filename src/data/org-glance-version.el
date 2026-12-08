@@ -16,7 +16,7 @@
 
 (cl-defstruct (org-glance-version-observation
                (:conc-name org-glance-version-observation:))
-  inventory history leaves payloads proof frontier directory (reusable t))
+  inventory history leaves payloads proof frontier directory legacy (reusable t))
 
 (defvar org-glance-version--exhaustive-revalidation nil
   "Whether maintenance revalidates every recorded family path.")
@@ -32,6 +32,13 @@
 
 (defvar org-glance-version--observed-symlink nil
   "Whether the current family observation read a symlink source.")
+
+(define-error 'org-glance-version-migration-pending "Legacy migration needs recovery")
+
+(defconst org-glance-version--legacy-claim-prefix ".version-legacy-")
+
+(defvar org-glance-version--recovering-legacy nil
+  "Family directory whose pending migration the current writer is recovering.")
 
 (defun org-glance-version--record-path (path attributes)
   "Record PATH's read-time ATTRIBUTES in the current observation."
@@ -465,6 +472,10 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                (cl-remove-if
                 (lambda (path)
                   (let ((name (file-name-nondirectory path)))
+                    (when (and (not (equal org-glance-version--recovering-legacy
+                                           headline-dir))
+                               (org-glance-version--legacy-claim-p path))
+                      (signal 'org-glance-version-migration-pending (list headline-dir)))
                     (or (file-symlink-p path)
                         (string-prefix-p ".version-" name)
                         (string-suffix-p ".tmp" name)
@@ -513,7 +524,7 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
          (known (mapcar #'org-glance-version:id versions))
          (changed t)
          stored
-         (legacy (progn
+         (legacy (unless (equal org-glance-version--recovering-legacy headline-dir)
                    (org-glance-version--record-current-path (f-join headline-dir "data.org"))
                    (org-glance-version--legacy headline-dir headline))))
     (while changed
@@ -548,54 +559,151 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                (cons legacy stored)
              stored)))
       (make-org-glance-version-observation
-       :inventory inventory :payloads payloads :history history
+       :inventory inventory :payloads payloads :history history :legacy legacy
        :leaves (org-glance-version:leaves history)))))
+
+(defun org-glance-version--legacy-root (headline-dir headline payload)
+  "Return HEADLINE's legacy root in HEADLINE-DIR for PAYLOAD."
+  (let ((digest (org-glance-version--payload-digest payload)))
+    (make-org-glance-version
+     :schema 1 :headline headline
+     :id (org-glance-version:legacy-id headline digest)
+     :kind 'snapshot :parents nil :content-sha256 digest
+     :created "1970-01-01T00:00:00Z" :producer "legacy"
+     :directory headline-dir :valid t)))
 
 (cl-defun org-glance-version--legacy (headline-dir headline)
   "Return HEADLINE's implicit legacy root below HEADLINE-DIR."
   (let ((data (f-join headline-dir "data.org")))
     (when (f-file? data)
       (condition-case nil
-          (let* ((contents (org-glance-version--payload-contents
-                            (org-glance-version--read-payload data)))
-                 (digest (secure-hash 'sha256 contents)))
-            (make-org-glance-version
-             :schema 1 :headline headline
-             :id (org-glance-version:legacy-id headline digest)
-             :kind 'snapshot :parents nil :content-sha256 digest
-             :created "1970-01-01T00:00:00Z" :producer "legacy"
-             :directory headline-dir :valid t))
+          (org-glance-version--legacy-root
+           headline-dir headline (org-glance-version--read-payload data))
         (error nil)))))
 
-(cl-defun org-glance-version:migrate-legacy (headline-dir headline)
-  "Publish HEADLINE's deterministic root, then remove legacy data.org."
-  (when-let* ((legacy (org-glance-version--legacy headline-dir headline))
-              (data (f-join headline-dir "data.org"))
-              (contents (org-glance-version--payload-contents
+(defun org-glance-version--legacy-claim-p (directory)
+  "Recognize DIRECTORY containing an unfinished legacy migration."
+  (and (string-prefix-p org-glance-version--legacy-claim-prefix
+                        (file-name-nondirectory directory))
+       (or (file-symlink-p directory)
+           (let ((data (f-join directory "data.org")))
+             (or (file-exists-p data) (file-symlink-p data))))))
+
+(defun org-glance-version--claim-legacy (data root)
+  "Move DATA atomically to an exclusive migration directory below ROOT."
+  (make-directory root t)
+  (let ((claim (make-temp-file (f-join root org-glance-version--legacy-claim-prefix) t)))
+    (unwind-protect
+        (progn
+          (rename-file data (f-join claim "data.org"))
+          claim)
+      (unless (org-glance-version--legacy-claim-p claim)
+        (ignore-errors (delete-directory claim))))))
+
+(defun org-glance-version--check-migration (version)
+  "Verify an existing migration VERSION before retiring its claim."
+  (let* ((directory (org-glance-version:directory version))
+         (data (f-join directory "data.org"))
+         (meta (f-join directory "meta.json")))
+    (unless (and (not (file-symlink-p directory))
+                 (not (file-symlink-p data))
+                 (not (file-symlink-p meta))
+                 (equal (org-glance-version:content-sha256 version)
+                        (org-glance-version--payload-digest
                          (org-glance-version--read-payload data)))
-              (id (org-glance-version:id legacy))
-              (final (org-glance-version:path headline-dir id)))
-    (when (org-glance-version--message-family-seal
-           (org-glance-version:observe headline-dir headline))
-      (user-error "A sealed Message cannot migrate a legacy Snapshot"))
-    (let ((version (make-org-glance-version
-                    :schema 1 :headline headline :id id :kind 'snapshot
-                    :parents nil
-                    :content-sha256 (org-glance-version:content-sha256 legacy)
-                    :created "1970-01-01T00:00:00Z" :producer "migration"
-                    :directory final :valid t)))
-      (if (f-directory? final)
-          (unless (cl-find-if
-                   (lambda (held)
-                     (and (equal final (org-glance-version:directory held))
-                          (equal (org-glance-version:content-sha256 held)
-                                 (org-glance-version:content-sha256 version))))
-                   (org-glance-version:read headline-dir headline))
-            (error "Invalid migration root already exists: %s" final))
-        (org-glance-version--publish version contents))
-      (delete-file data)
-      (org-glance-version--invalidate-observation headline-dir headline)
+                 (equal (concat (json-serialize (org-glance-version--plist version)) "\n")
+                        (org-glance-version--payload-contents
+                         (org-glance-version--read-payload meta))))
+      (error "Invalid migration root already exists: %s" directory))))
+
+(defun org-glance-version--migration-observation (directory headline)
+  "Observe HEADLINE's published history in DIRECTORY during migration."
+  (let ((org-glance-version--recovering-legacy directory)
+        (org-glance-version--observations nil))
+    (org-glance-version:observe directory headline)))
+
+(defun org-glance-version--restore-legacy-claim (directory claim)
+  "Restore CLAIM to DIRECTORY's vacant legacy name."
+  (let ((path (f-join claim "data.org"))
+        (target (f-join directory "data.org")))
+    (when (and (not (file-symlink-p claim)) (not (file-symlink-p path))
+               (file-regular-p path)
+               (condition-case nil
+                   (progn (add-name-to-file path target) t)
+                 (file-already-exists
+                  (and (not (file-symlink-p target)) (file-equal-p path target)))))
+      (delete-file path)
+      (delete-directory claim))))
+
+(cl-defun org-glance-version--publish-legacy-claim
+    (directory headline claim &key expected-digest)
+  "Publish HEADLINE's CLAIM in DIRECTORY, then retire it.
+Refuse publication if CLAIM differs from EXPECTED-DIGEST when supplied."
+  (let ((path (f-join claim "data.org")))
+    (unless (and (not (file-symlink-p claim)) (not (file-symlink-p path))
+                 (file-regular-p path))
+      (error "Unsafe legacy migration claim: %s" path))
+    (let* ((payload (org-glance-version--read-payload path))
+           (contents (org-glance-version--payload-contents payload))
+           (version (org-glance-version--legacy-root directory headline payload))
+           (final (org-glance-version:path directory (org-glance-version:id version))))
+      (when (and expected-digest
+                 (not (equal expected-digest (org-glance-version--payload-digest payload))))
+        (org-glance-version--restore-legacy-claim directory claim)
+        (user-error "Headline %s changed; save refused" headline))
+      (setf (org-glance-version:producer version) "migration"
+            (org-glance-version:directory version) final)
+      (unless (equal (org-glance-version:content-sha256 version)
+                     (secure-hash 'sha256 (encode-coding-string contents 'utf-8-unix)))
+        (error "Cannot preserve exact legacy bytes: %s" path))
+      (unless (file-exists-p final)
+        (condition-case err
+            (org-glance-version--publish
+             version contents
+             (org-glance-version--migration-observation directory headline))
+          (file-already-exists nil)
+          (user-error
+           (org-glance-version--restore-legacy-claim directory claim)
+           (signal (car err) (cdr err)))))
+      (org-glance-version--check-migration version)
+      (unless (equal (org-glance-version--payload-attributes payload)
+                     (org-glance-version--payload-attributes-at path))
+        (error "Legacy migration claim changed: %s" path))
+      (delete-file path)
+      (delete-directory claim)
+      (org-glance-version--invalidate-observation directory headline)
       version)))
+
+(cl-defun org-glance-version:migrate-legacy (headline-dir headline &key expected-digest)
+  "Claim HEADLINE's legacy data atomically, then publish deterministic roots.
+EXPECTED-DIGEST restricts migration to one previously observed source.
+Return the last root.  Interrupted claims remain recoverable in HEADLINE-DIR."
+  (let* ((data (f-join headline-dir "data.org"))
+         (root (f-join headline-dir "versions"))
+         (claims (and (file-directory-p root)
+                      (cl-remove-if-not
+                       #'org-glance-version--legacy-claim-p
+                       (directory-files root t
+                                        (concat "\\`" org-glance-version--legacy-claim-prefix)))))
+         version)
+    (when (or claims (file-regular-p data))
+      (when (and claims expected-digest)
+        (signal 'org-glance-version-migration-pending (list headline-dir)))
+      (when (file-symlink-p root)
+        (error "Unsafe legacy migration path: %s" root))
+      (when (org-glance-version--message-family-seal
+             (org-glance-version--migration-observation headline-dir headline))
+        (dolist (claim claims)
+          (org-glance-version--restore-legacy-claim headline-dir claim))
+        (user-error "A sealed Message cannot migrate a legacy Snapshot"))
+      (when (file-regular-p data)
+        (when (file-symlink-p data)
+          (error "Unsafe legacy migration path: %s" data))
+        (push (org-glance-version--claim-legacy data root) claims))
+      (dolist (claim claims)
+        (setq version (org-glance-version--publish-legacy-claim
+                       headline-dir headline claim :expected-digest expected-digest))))
+    version))
 
 (cl-defun org-glance-version:leaves (versions)
   "Return VERSIONS not named as another version's parent."

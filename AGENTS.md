@@ -200,6 +200,7 @@ evidence anchors: [[file:docs/invariants.org][docs/invariants.org]].
     org-glance. Leaves derive from every identifiable node before payload integrity is
     checked. Writers publish immutable children; legacy `data.org` is an implicit root
     and migrates before its next write.
+    Migration atomically claims legacy bytes and retires only the claim after verifying its immutable root. Pending claims remain recoverable.
 40. Immutable history is append-only. The tree-wide
     =#+GLANCE_HEADLINE_HISTORY_DEPTH:= setting limits the projected ancestry;
     zero exposes the complete event family. Readable rejected Leaves remain
@@ -212,6 +213,7 @@ evidence anchors: [[file:docs/invariants.org][docs/invariants.org]].
     writer commits its family projection before success. Operation-local receipts
     revalidate the selected source's identity and mutation stamps; symlinks always read afresh.
     Observation reuse checks root, legacy and structural-leaf stamps and trusts unread ancestors under invariant 40; exhaustive repair checks all recorded stamps.
+43. Checkpoint sealing and hydration verify portable projection rows against the same source inventory and WAL bytes. Sealing exports one pinned SQLite snapshot and revalidates authority before publication.
 47. Extraction decrypts scratch content before selection and requires acknowledged
     clipboard publication; Linux locks source payload buffers and enforces
     sleep-inclusive deadlines; X11 sends payloads directly through XCB's raw
