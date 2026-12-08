@@ -183,15 +183,14 @@ Seed a missing one from its headlines' earliest blob mtime, else now."
         (dolist (meta (org-glance-graph:headlines graph))
           (let ((tags (org-glance-headline-metadata:tag-strings meta)))
             (when (cl-intersection tags unseeded :test #'string=)
-              (let ((mtime (org-glance--file-mtime
-                            (org-glance-graph:content-path
-                             graph (org-glance-headline-metadata:id meta)))))
-                (when mtime
-                  (dolist (tag tags)
-                    (when (and (member tag unseeded)
-                               (or (null (gethash tag earliest))
-                                   (time-less-p mtime (gethash tag earliest))))
-                      (puthash tag mtime earliest))))))))
+              (when-let* ((path (org-glance-graph:content-path
+                                 graph (org-glance-headline-metadata:id meta)))
+                          (mtime (org-glance--file-mtime path)))
+                (dolist (tag tags)
+                  (when (and (member tag unseeded)
+                             (or (null (gethash tag earliest))
+                                 (time-less-p mtime (gethash tag earliest))))
+                    (puthash tag mtime earliest)))))))
         (dolist (tag unseeded)
           (let* ((cell (assoc tag map))
                  (pl (plist-put (cdr cell) :created

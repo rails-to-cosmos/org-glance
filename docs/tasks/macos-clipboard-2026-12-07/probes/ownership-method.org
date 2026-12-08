@@ -1,0 +1,32 @@
+#+TITLE: Native owner checks on macOS 27.0.1 arm64
+
+The [[file:ownership-method.m][method inspector]] reads loaded AppKit and
+CoreFoundation code. It makes no pasteboard calls. From this directory:
+
+#+begin_src sh
+scratch=$(mktemp -d)
+clang -Wall -Wextra -framework AppKit ownership-method.m -o "$scratch/method"
+"$scratch/method" _CFPasteboardStore handleSetExpirationDate: 330 > "$scratch/expiry.s"
+clang -c "$scratch/expiry.s" -o "$scratch/expiry.o"
+xcrun llvm-objdump -D "$scratch/expiry.o"
+#+end_src
+
+| Class and selector | Observed behavior |
+|--------------------+-------------------|
+| =NSPasteboard attemptOverwrite:= | AppKit resolves it to the =NSFileContents= category. It returns true immediately. |
+| =_CFPasteboardStore handleSetExpirationDate:= | The server requires an owner and checks the sender with =_connectionsAreSameProcess=. Its queued block requires the requested generation, zero entries and no existing timer. |
+| =_CFPasteboardStore handleDeadClientWithUUID:allowPasteboardDeletion:= | The server calls its dead-client handler and may retire a non-special named board with no remaining client records. |
+| =_CFPasteboardStore onqueue_handleDeadClient:withUUID:= | The server removes the client records and releases the stored owner when that owner died. The entries remain. |
+
+The expiration handler reads =_owner= at offset =0x50= and calls the comparison
+at method offset =0xac=. The queued block branches for an existing timer at
+=0x25c=, a mismatched generation at =0x298= and a nonempty entry array at
+=0x2ac=. The [[file:expiry.org][native publication probes]] confirm these
+restrictions at the behavior boundary.
+
+A scratch owner monitored two separate helpers through =kqueue= process-exit
+events. Each helper's SIGKILL cleared synthetic text in about 5 ms while the
+owner survived. A replacement stayed readable. Killing the actual owner left
+text readable beyond three seconds, and a fresh reader first observed server
+expiry around 8.86 seconds on an eight-second lease. The third process adds a
+failure boundary that the normal server deadline leaves uncovered.

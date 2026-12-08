@@ -371,6 +371,10 @@
                              "du" "plicate-family"))
            (local (f-join (org-glance-graph:local-data-path graph)
                           "du" "plicate-family")))
+      (make-directory (f-join portable "versions") t)
+      (org-glance-test:write (f-join local "data.org") contents)
+      (should (equal (list id) (org-glance-cache--family-ids graph t)))
+      (should-not (org-glance-cache--family-ids graph))
       (org-glance-version:write-snapshot portable id nil "glance" contents 10)
       (org-glance-version:write-snapshot local id nil "glance" contents 10)
       (should-error (org-glance-graph:headline-data-path graph id)
@@ -703,7 +707,14 @@
              :id "reject-left" :targets ["left"]
              :observedLeaves ["left" "right"] :contentSha256 nil
              :created created :producer "glance"))
-      (org-glance-cache:refresh graph)
+      (let ((encode (symbol-function 'org-glance-cache--event-envelope)) encoded)
+        (cl-letf (((symbol-function 'org-glance-cache--event-envelope)
+                   (lambda (version)
+                     (push (org-glance-version:id version) encoded)
+                     (funcall encode version))))
+          (org-glance-cache:refresh graph))
+        (should (equal (sort encoded #'string<)
+                       (sort (list root-id "left" "right" "reject-left") #'string<))))
       (let ((db (sqlite-open (org-glance-cache:path graph))))
         (unwind-protect
             (progn
@@ -711,6 +722,9 @@
                              (sqlite-select
                               db
                               "SELECT state,current_version_id FROM headline_family WHERE logical_id='a'")))
+              (let ((stored (sqlite-select db "SELECT envelope FROM headline_event WHERE logical_id='a' ORDER BY event_id")))
+                (should (equal (secure-hash 'sha256 (mapconcat #'car stored ""))
+                               (caar (sqlite-select db "SELECT family_fingerprint FROM headline_family WHERE logical_id='a'")))))
               (should (equal (f-read-text
                               (f-join (org-glance-version:path dir "reject-left") "meta.json")
                               'utf-8)
@@ -2066,7 +2080,7 @@
           (should-not (org-glance-graph--tombstone-spec graph role)))))))
 
 (ert-deftest org-glance-test:compatibility-batch-looks-up-each-id-once ()
-  "Project a full batch with bounded metadata-key work and unchanged order."
+  "Apply one observed batch in order and delete only absent headlines."
   (let* ((n 200)
          (headlines (cl-loop for i below n
                              collect (make-org-glance-headline-metadata
@@ -2074,18 +2088,28 @@
          (ids (mapcar #'org-glance-headline-metadata:id headlines))
          (prepared (make-hash-table :test #'equal))
          (id (symbol-function 'org-glance-headline-metadata:id))
-         (keys 0) (edges 0) applied)
+         (keys 0) (edges 0) applied deleted)
     (dolist (id ids) (puthash id (list id) prepared))
+    (puthash (car ids) nil prepared)
     (cl-letf (((symbol-function 'org-glance-headline-metadata:id)
                (lambda (metadata) (cl-incf keys) (funcall id metadata)))
               ((symbol-function 'org-glance-cache--apply-statements)
-               (lambda (_db statements) (push (car statements) applied)))
+               (lambda (_db statements) (when statements (push (car statements) applied))))
+              ((symbol-function 'org-glance-cache--delete)
+               (lambda (_db _graph id) (push id deleted)))
+              ((symbol-function 'org-glance-cache--headlines)
+               (lambda (_) (ert-fail "Re-read a supplied compatibility snapshot")))
               ((symbol-function 'org-glance-cache--project-edges)
                (lambda (&rest _) (cl-incf edges))))
-      (org-glance-cache--project-compatibility-changes nil nil ids headlines prepared))
-    (should (equal ids (nreverse applied)))
-    (should (= n edges))
-    (should (<= keys (* 3 n)))))
+      (org-glance-cache--project-compatibility-changes
+       nil nil (append ids '("missing" "missing")) headlines prepared)
+      (should (equal (cdr ids) (nreverse applied)))
+      (should (equal '("missing") deleted))
+      (should (= n edges))
+      (should (<= keys (* 3 n)))
+      (org-glance-cache--project-compatibility-changes
+       nil nil '("removed") nil (make-hash-table :test #'equal))
+      (should (equal '("removed" "missing") deleted)))))
 
 (ert-deftest org-glance-test:family-inventory-stays-within-the-id-layout ()
   "Find short and sharded families while pruning legacy/provider subtrees."

@@ -1,0 +1,130 @@
+#+TITLE: macOS clipboard red-baseline investigation
+#+DATE: 2026-12-07
+#+STATUS: blocked
+
+* Delivery and scope
+
+The prior reviewed repairs were committed as
+[[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb15802b28720c2dad8d353ec5c54a708b5d2]].
+The committed source manifest matches =8199d7d6=, its accepted performance
+candidate. Sixty focused correctness and work-contract checks and ten Python
+checks passed before the commit. Nothing was pushed.
+
+This pass investigates the remaining native macOS failures. The user retains
+acknowledged publication, prompt cleanup after either helper dies and
+preservation of a concurrent replacement. The helper-death test uses a
+ten-second lease and requires empty text within three seconds after death.
+
+* Fault boundaries
+
+Publication fails because JXA bridges the array passed to =writeObjects:= as
+the wrong native collection. A native collection repairs that call. Fresh
+readers confirm that a live owner can clear either a native-array publication
+or a declared-types publication, and the empty value survives normal exit.
+The strengthened native cleanup-race fixture also passes. An expiry trial
+can fail when its guardian terminates the publisher before its final cleanup.
+
+After that trial publisher is killed, its guardian cannot overwrite the
+pasteboard. Core Pasteboard returns =-25135= (=notPasteboardOwnerErr=).
+The ownership boundary is the application that cleared the board; holding
+another reference or sharing the executable does not convey ownership.
+Replacing the board after a read/check would race with a subsequent copy.
+
+* Server-side expiration
+
+[[https://chromium.googlesource.com/chromium/src/+/main/ui/base/clipboard/clipboard_mac.mm][Chromium]] uses the private AppKit method =_setExpirationDate:= after clearing
+and before writing. Its comment records availability from macOS 12. The
+[[https://github.com/WebKit/WebKit/commit/978bbafb7a3ab151703ba7e9694b78e2d63c3fe1][WebKit change]] uses server expiration for private-session clipboard contents.
+
+Native macOS 27.0.1 probes accepted a three-second expiration, delivered text
+to an independent reader, survived publisher SIGKILL and expired the text at
+the deadline. A replacement remained readable beyond the old deadline.
+This is a demonstrated improvement over helper-only expiry.
+
+The original owner and remote watcher both fail to shorten an expiration
+after publication. The owner also fails to extend it. Each call returns
+false. A rolling short lease therefore has no demonstrated renewal operation.
+A fixed deadline alone leaves text readable between early publisher death
+and that deadline, violating the retained prompt-death contract.
+
+Core Pasteboard flavor flags do not enable transfer of write authority.
+Adopting the observed generation in a guardian's AppKit object also fails:
+its text write returns false for both a live and dead publisher, while a
+replacement remains intact. These experiments used named pasteboards and
+synthetic values; they never accessed the user's general clipboard.
+
+* Regression quality
+
+Astra strengthened the helper-death test to read text from an independent
+process before explicit SIGKILL of either helper. The declared-types trial
+reaches the cleanup assertion and fails after three seconds. The production
+publisher remains unchanged.
+
+The native cleanup-race fixture now uses independent readers before cleanup
+and after each injected race. It passes all four cases. The native ERT group
+passes that fixture and fails the three production publication cases. The
+reviewer records the strengthened assertions and red results in
+[[file:red-handoff.org][the regression handoff]].
+
+* Disposition
+
+The fixed server expiry is useful evidence and does not satisfy the full
+retained contract. No production repair is adopted. The remaining requirement
+is an operation that expires the original publication after publisher death
+while atomically preserving a later owner. The tested APIs have not supplied
+that operation. The review remains blocked; structural application phases
+remain pending under [[file:../review-until-clean-2026-12-06/task.org][the repository review]].
+
+The [[file:probes/expiry.org][independent expiry and ownership report]] records fifteen native scenarios.
+Native sources and results are retained in [[file:probes/][probes]]. Compile and run
+=generation.m= / =generation.py= together to reproduce the generation trial:
+
+#+begin_src sh
+cd docs/tasks/macos-clipboard-2026-12-07/probes
+clang -framework AppKit generation.m -o generation
+python3 generation.py
+rm generation
+#+end_src
+
+* Resumed repository review
+
+The user invoked =review-until-clean= again with the same scope and strict
+macOS contract. HEAD remains =83dcb15=. The source/build/test candidate is
+=96164a87c9211e310228b35653eea724d6076d033b9d6738cc3aa85189dc0bb2=;
+its [[file:candidate-manifest.json][manifest]] differs from the committed candidate only in the two strengthened
+clipboard test files. Source LOC remains 15,637; tests are 17,686, thirteen
+lines above HEAD. Reporting documents are outside this fingerprint.
+
+The [[file:resumed-review.org][independent resumed review]] owns the current native check and verdict.
+The earlier full suite, performance, lint and twelve-mutation records remain
+identified with their original candidates. This blocked pass does not claim
+a completed final dry round or rerun those broader checks. The three
+structural review perspectives and pending proposal inventory remain in
+[[file:../review-until-clean-2026-12-06/task.org::*Original structural review][the repository review]]. Restoring publication requires
+a recovery that satisfies the retained clipboard contract.
+
+* Focused blocker investigation
+
+The [[file:probes/protocol.org][seven generation-scoped protocol controls]] retained text after direct
+post-publication expiry and empty-data requests, including publisher SIGKILL.
+The original publisher's own connection also failed to shorten expiry.
+[[file:probes/ownership-method.org][Native server inspection]] identifies process ownership, generation,
+existing-timer and published-content guards. A third owner process preserves
+the unhandled failure when that owner itself dies. Forked Core Foundation
+use warns that exec is required; exec discards the inherited reference.
+
+The [[file:../../proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability proposal]] makes the remaining decision concrete: explicitly
+refuse macOS confidential copy while preserving the strict guarantee, or
+authorize cleanup at the configured deadline after a helper crash. The user
+resolved the scope decision below.
+
+* Approved availability scope
+
+The user approved strict refusal. macOS confidential copy now refuses before
+publication. Three frozen regressions pass, including preservation of an
+existing value on an isolated native pasteboard. Successful publication
+remains blocked until the full lifecycle guarantee has native evidence.
+The six positive macOS cases remain future acceptance criteria. The delivery
+review continues under the approved scope.
+[[file:refusal-handoff.org][Refusal evidence]] ·
+[[file:../review-until-clean-2026-12-06/task.org][Repository review]]

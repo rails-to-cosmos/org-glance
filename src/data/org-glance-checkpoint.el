@@ -141,10 +141,21 @@ LOCALIZE translates a portable path back into GRAPH."
            (let ((schema (expand-file-name "SCHEMA" (org-glance-graph:meta-path graph))))
              (when (file-regular-p schema) (list schema)))
            (org-glance-graph--live-segments graph)
-           (when configuration (list configuration))
-           (when (file-directory-p data)
-             (directory-files-recursively
-              data "\\(?:meta\\.json\\|data\\.org\\)\\'" nil)))))
+           (when configuration (list configuration)))))
+    (cl-flet ((record (path)
+                (when (or (file-regular-p path) (file-symlink-p path))
+                  (push path paths))))
+      (org-glance-cache--map-family-directories
+       (lambda (_id directory)
+         (record (f-join directory "data.org"))
+         (when-let* ((events (org-glance-version:inventory directory)))
+           (when (file-symlink-p (f-join directory "versions"))
+             (error "Unsafe checkpoint event root: %s" directory))
+           (dolist (event events)
+             (let ((path (org-glance-version:path directory event)))
+               (record (f-join path "meta.json"))
+               (record (f-join path "data.org"))))))
+       data))
     (sort
      (delete-dups
       (mapcar

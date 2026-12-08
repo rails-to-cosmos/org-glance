@@ -12,6 +12,7 @@ Write analysis changes run `graph-write-analysis-work-contract`,
 `virtual-save-family-work-contract` and the graph/material benchmarks.
 
 - `eask run command test` enforces the work-counter contracts listed in `docs/invariants.org`.
+- Run platform-specific Linux tests skipped on macOS in a disposable Podman container with their native dependencies. Verify that the targeted cases execute and record the results.
 - Point reads enforce `graph-point-read-work-contract` and `cache-point-addresses-use-indexes`; run `make bench-graph` and `make bench-readers`.
 - Editor and picker work enforces `virtual-save-family-work-contract`, `cache-decodes-equal-payloads-once-per-snapshot` and `material-candidates-linear-label-counting`; run `make bench-material` and `make bench-interactive`.
 - Completion changes enforce `picker-projection-reuses-unchanged-snapshots`, `picker-projection-keeps-pinned-snapshots` and `overview-selection-restores-gc-before-prompt`; compare Overview/Materialize/Open through entry to `completing-read` with `python3 tools/bench.py interactive --baseline COMMIT --quick --samples 5 --pairs 3`, requiring equal candidate fingerprints and no unexplained latency or decode-count regression.
@@ -68,7 +69,7 @@ evidence anchors: [[file:docs/invariants.org][docs/invariants.org]].
     `glance:` body link is canonical; `org-glance-material:` and `org-glance-visit:` are
     deprecated aliases; `relations` AND `links` metadata are
    projections, never written independently. Compaction removes deleted IDs' occurrence snapshots while retaining immutable events and neighboring families.
-6. Ids are path-safety-checked via `error` (never `cl-assert`) before any filesystem use.
+6. IDs are checked via `error` before filesystem use. Their path components are literal and relative. Family creation preserves the ID's spelling on case-insensitive volumes.
 7. Store staleness uses the full snapshot (mtime + size + segment names), never
    mtime alone; JSON configuration transactions use the shared mkdir/revision lock.
 8. Git conflicts heal by union merge. Writer-owned `meta/tag-metrics-seg-*.eld`
@@ -214,8 +215,9 @@ evidence anchors: [[file:docs/invariants.org][docs/invariants.org]].
 47. Extraction decrypts scratch content before selection and requires acknowledged
     clipboard publication; Linux locks source payload buffers and enforces
     sleep-inclusive deadlines; X11 sends payloads directly through XCB's raw
-    socket API. Linux cleanup preserves newer owners; macOS expires text with
-    ownership-conditional AppKit writes. Extracted values bypass the kill ring,
+    socket API. Linux cleanup preserves newer owners; macOS refuses confidential
+    copy before sending text to a helper or changing the pasteboard. Extracted
+    values bypass the kill ring,
     PRIMARY, messages and helper arguments; confidential paste bypasses the kill
     ring. Ordinary paste and destination undo/save policies can retain plaintext.
 

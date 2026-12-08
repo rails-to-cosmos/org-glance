@@ -1,0 +1,55 @@
+#+TITLE: macOS confidential-copy availability
+#+STATUS: done
+
+* Decision
+
+The user approved strict refusal. macOS confidential copy now refuses before
+sending text to a helper. Linux extraction and ordinary paste remain
+available. Successful macOS confidential copying remains deferred pending
+the full native lifecycle guarantee.
+
+* Evidence
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/view/org-glance-clipboard-osx.el#L54][current publisher]] fails at JXA array conversion. Correcting that call
+allows publication but exposes the independent owner-death defect: after a
+successful paste and publisher SIGKILL, a fresh reader obtains the secret
+beyond the three-second cleanup bound.
+
+[[file:../tasks/macos-clipboard-2026-12-07/probes/expiry.org][Native expiry controls]] establish a server deadline that survives helper
+death and preserves later copies. Published deadlines resist renewal and
+shortening. [[file:../tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][Server implementation controls]] identify process ownership,
+generation and content guards. A third helper moves the unhandled owner-death
+case to that process. Forked Core Foundation use requires exec, which discards
+the inherited reference.
+
+* Implementation
+
+- Make =org-glance-clipboard-osx:copy= signal =user-error= before launching a
+  process or changing the clipboard: “Confidential copying is unavailable on
+  macOS: crash-safe clipboard cleanup is unsupported”.
+- Keep the public backend dispatch and TTL validation; document the macOS
+  refusal in extraction help and the changelog.
+- Have Astra freeze a regression proving that refusal neither launches a
+  publisher nor changes an existing clipboard value; have Sol implement it.
+- Keep the positive macOS lifecycle cases and their bug record pending;
+  explicitly record the availability exclusion in the review scope before
+  resuming the repository cleanup and final review.
+
+* Alternative requiring a different contract
+
+Use the configured, server-enforced expiry deadline after a helper crash.
+Healthy publication keeps its requested lifetime, and a later copy survives.
+For a 60-second lease whose owner dies after one second, plaintext can remain
+available for about 59 seconds. This changes the retained prompt-death-cleanup
+guarantee and requires separate approval. The private server-expiry interface
+also needs a guarded capability check and native acceptance tests.
+
+* Verification
+
+The three new refusal regressions failed against the former publisher and
+passed after the repair. They cover public dispatch, direct backend calls and
+preservation of existing text on an isolated native pasteboard. The six former
+JXA and successful-publication tests remain in
+[[file:../../test/clipboard-osx-pending.el][the explicit restoration fixture]].
+The approved scope excludes successful macOS confidential publication from
+the current repository gate. [[file:../tasks/macos-clipboard-2026-12-07/task.org][Implementation and review evidence]].

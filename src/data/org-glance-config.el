@@ -10,6 +10,11 @@
 (defvar org-glance-config--migration-offered (make-hash-table :test 'equal)
   "Directories already offered retired settings migration this session.")
 
+(defconst org-glance-config--tree-fields
+  '("inboxTag" "headlineHistoryDepth" "repositoryAutosync"
+    "repositoryRemote" "googleOAuthClientId" "defaultAgent")
+  "Supported tree-setting keys in policy/1 fingerprint order.")
+
 (cl-defstruct (org-glance-settings (:constructor org-glance-settings--make)
                                    (:conc-name org-glance-settings:))
   tree cycles template tags storage views colors diagnostics role-cycles)
@@ -270,8 +275,7 @@ NEL, line/paragraph separators and format characters are excluded.")
                 (org-glance-config--field object "tree" #'hash-table-p (make-hash-table :test 'equal))))
          (raw-tags (org-glance-config--field object "tags" #'hash-table-p (make-hash-table :test 'equal)))
          (seen (make-hash-table :test 'equal)) tags storage diagnostics)
-    (org-glance-config--known tree '("inboxTag" "headlineHistoryDepth" "repositoryAutosync"
-                                     "repositoryRemote" "googleOAuthClientId" "defaultAgent"))
+    (org-glance-config--known tree org-glance-config--tree-fields)
     (let ((values (make-hash-table :test 'equal)))
       (let ((inbox (org-glance-config--tag-name
                     (org-glance-config--field tree "inboxTag" #'org-glance-config--tag "inbox"))))
@@ -346,8 +350,13 @@ NEL, line/paragraph separators and format characters are excluded.")
 
 (defun org-glance-config:header (settings file tags &optional declarations)
   "Render SETTINGS' effective FILE and TAGS declaration with DECLARATIONS metadata."
-  (let* ((keywords (org-glance-config:keywords settings file tags))
-         (cycles (append (org-glance-settings:cycles settings)
+  (org-glance-config--render-header
+   settings :tags tags :declarations declarations
+   :keywords (org-glance-config:keywords settings file tags)))
+
+(cl-defun org-glance-config--render-header (settings &key tags declarations keywords)
+  "Render resolved KEYWORDS using SETTINGS, TAGS and DECLARATIONS for decoration."
+  (let* ((cycles (append (org-glance-settings:cycles settings)
                          (mapcan (lambda (tag) (copy-sequence (nth 2
                                                                    (assoc (org-glance-config--tag-name tag) (org-glance-settings:tags settings))))) tags)))
          (tokens (append (apply #'append (mapcar (lambda (c) (append (car c) (cdr c))) cycles))
@@ -406,8 +415,7 @@ NEL, line/paragraph separators and format characters are excluded.")
                                         tag-seed))
        (hash "policy/1" (vconcat (cons (vconcat (org-glance-settings:storage settings))
                                        (mapcar (lambda (k) (or (gethash k tree) :null))
-                                               '("inboxTag" "headlineHistoryDepth" "repositoryAutosync" "repositoryRemote"
-                                                 "googleOAuthClientId" "defaultAgent")))))
+                                               org-glance-config--tree-fields))))
        (hash "presentation/2" (vector (cycles (org-glance-settings:cycles settings))
                                       (or (org-glance-settings:template settings) :null)
                                       (vconcat (mapcar (lambda (tag) (vector (car tag)
@@ -487,8 +495,14 @@ SCOPES contains (NAME . PRESENTATION) pairs."
 (defun org-glance-config:native-keywords (settings file tags &optional declarations)
   "Resolve SETTINGS, FILE and TAGS while preserving native cycle boundaries.
 DECLARATIONS retains source-owned cycle metadata."
+  (cdr (org-glance-config:native-context
+        settings :file file :tags tags :declarations declarations)))
+
+(cl-defun org-glance-config:native-context (settings &key file tags declarations)
+  "Return (MEANING . CYCLES) for SETTINGS, FILE, TAGS and DECLARATIONS."
   (let* ((meaning (org-glance-config:keywords settings file tags))
-         (header (org-glance-config:header settings file tags declarations))
+         (header (org-glance-config--render-header
+                  settings :tags tags :declarations declarations :keywords meaning))
          (tokens (split-string (substring header (length "#+TODO: "))))
          (tag-cycles (org-glance-config--effective-tag-cycles settings))
          (raw (append (org-glance-settings:cycles settings)
@@ -518,7 +532,7 @@ DECLARATIONS retains source-owned cycle metadata."
              (cl-remove-if-not (lambda (token) (member (word token) (cdr meaning))) (cdr cycle))))
       (add (cl-set-difference (car meaning) seen :test #'equal)
            (cl-set-difference (cdr meaning) seen :test #'equal)))
-    (nreverse result)))
+    (cons meaning (nreverse result))))
 
 (defvar-local org-glance-config--org-context nil
   "Function returning effective native TODO cycles for this Org buffer.")
@@ -694,8 +708,7 @@ reading and matching its exact byte revision."
 (cl-defun org-glance-config:set-tree-setting (graph key value &key expected)
   "Write known tree setting KEY to VALUE in GRAPH at revision EXPECTED."
   (org-glance-config:current graph)
-  (unless (member key '("inboxTag" "headlineHistoryDepth" "repositoryAutosync"
-                        "repositoryRemote" "googleOAuthClientId" "defaultAgent"))
+  (unless (member key org-glance-config--tree-fields)
     (org-glance-config--error "Unknown tree setting"))
   (let ((saved (org-glance-config-file:write
                 (org-glance-graph:directory graph) :expected expected
@@ -758,9 +771,7 @@ Return the saved snapshot; the caller applies it and retains its retry receipt."
 (defun org-glance-config-set-tree-setting (key json-value)
   "Set KEY to JSON-VALUE in the current tree's JSON configuration."
   (interactive
-   (list (completing-read "Tree setting: " '("inboxTag" "headlineHistoryDepth"
-                                           "repositoryAutosync" "repositoryRemote"
-                                           "googleOAuthClientId" "defaultAgent") nil t)
+   (list (completing-read "Tree setting: " org-glance-config--tree-fields nil t)
          (read-string "JSON value (or reset): ")))
   (let* ((graph (org-glance-ensure-init))
          (_ (org-glance-config:current graph))

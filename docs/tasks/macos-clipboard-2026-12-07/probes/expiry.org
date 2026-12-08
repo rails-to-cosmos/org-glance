@@ -1,0 +1,59 @@
+#+TITLE: Pasteboard server expiry and Core Pasteboard ownership
+
+On macOS 27.0.1 (26A434), a server deadline survived publisher death.
+The system honored the original deadline. Every attempt to shorten or
+extend it after publishing text failed. This leaves the interval between
+a publisher's death and its original deadline uncovered.
+
+* Reproduction
+
+From the repository root, run the following command on a Mac with Python 3
+and the Command Line Tools' AppKit, ApplicationServices and Mac Catalyst SDKs.
+
+#+begin_src sh
+python3 docs/tasks/macos-clipboard-2026-12-07/probes/run.py
+#+end_src
+
+The runner builds helpers and an ad hoc signed Catalyst bundle in a temporary
+directory. Each case uses a fresh named pasteboard, synthetic text, and a
+separate process holding the board alive throughout the observation. Each
+read starts a new process. [[file:macos-27.0.1.txt][Recorded output]].
+
+* Server expiry
+
+The native publisher prepared the board, set its deadline with the private
+=_setExpirationDate:= selector, then wrote the item. After a successful
+remote read and SIGKILL, a fresh reader still obtained the value immediately.
+After the two-second deadline a fresh reader obtained empty text.
+A replacement written before expiry survived the old deadline.
+[[file:native.m][Native probe]] · [[https://github.com/WebKit/WebKit/commit/978bbafb7a3ab151703ba7e9694b78e2d63c3fe1][WebKit usage]].
+
+The live publisher and a separate guardian each tried shortening a 20-second
+deadline to 0.1 seconds. All calls returned false, including the guardian's
+attempt after SIGKILL. A read 0.65 seconds later retained the value.
+The owner also tried extending a two-second deadline to ten seconds after a
+remote read. The call returned false and the original alarm fired. With an
+interposed replacement, the old owner again received false and the replacement
+survived. Repopulating the board requires another ownership change, which can
+replace a concurrent copy. [[file:run.py][Scenario ordering]].
+
+* Public interfaces
+
+Core Pasteboard supplies synchronization, indexed item access, and flavor
+writes. Its SDK declares shared ownership among references in the process that
+cleared the board. A second instance of the same executable synchronized with
+the board after publisher death. It found the current item, saw no owner flag
+and received =notPasteboardOwnerErr= (−25135) when writing an empty flavor.
+A separate AppKit reader retained the synthetic value for flags 0, 1, 2, 4,
+8 and 14. These cover the sender-only, translated, not-saved and request-only
+flags individually, plus a combination. The macOS 27 SDK's HIServices
+=Pasteboard.h= has no export for transferring ownership or clearing a
+specified generation. [[file:native.m][Core Pasteboard probe]].
+
+A Mac Catalyst writer using =UIPasteboardOptionExpirationDate= set a
+three-second deadline and requested local-only storage. An independent AppKit
+process read the same named board before SIGKILL and still read its text seven
+seconds after SIGKILL. This observation covers the tested named board, helper
+bundle and OS version. Apple's UIKit documentation describes system expiry
+for its platform interface. [[file:catalyst.m][Catalyst probe]] ·
+[[https://developer.apple.com/documentation/uikit/uipasteboard/optionskey/expirationdate][UIKit expirationDate]].

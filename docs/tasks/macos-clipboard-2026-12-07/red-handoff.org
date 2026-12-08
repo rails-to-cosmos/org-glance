@@ -1,0 +1,76 @@
+#+TITLE: macOS clipboard native regression evidence
+#+DATE: 2026-12-07
+
+* Verdict
+
+The strict clipboard contract remains blocked on macOS 27.0.1. On
+[[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb15]], all three lifecycle tests fail at publication. A scratch publisher
+that publishes successfully leaves previously read text available to another
+process three seconds after the publisher receives SIGKILL. Every probe used
+synthetic text on an isolated named pasteboard.
+
+* Frozen cases
+
+- [[file:../../../test/test-clipboard.el][Helper termination]], Git blob =782a12948c3dc2f9e006abc4ed03ac79f80d04ff=.
+  A fresh native reader obtains the text. The test sends SIGKILL to the
+  child publisher or the guardian PID of a ten-second lease. Fresh readers
+  poll for at most three seconds. A functioning backend must pass both cases.
+- [[file:../../../test/clipboard-osx-cleanup-native.js][Cleanup race]], Git blob =abe29383666fe7c8a862f69cb8dbc98c3ad8b568=.
+  A separate process reads the published text. Another observes the final
+  board after uncontended cleanup or replacement before cleanup, after the
+  final generation check, or during the write. All four scenarios pass
+  while the original publisher is alive.
+
+From the repository root, using Emacs 29.2 and Eask:
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-clipboard.el \
+  --eval '(ert-run-tests-batch-and-exit "clipboard-mac-native-")'
+#+end_src
+
+The unmodified baseline and both strengthened fixtures produced one pass
+and three failures. Expiry, helper termination and replacement preserved
+each reported “Confidential clipboard publication failed”. The JXA bridge
+passed an Objective-C dictionary to AppKit's array-taking publisher.
+
+* Isolated successful-publication controls
+
+Replacing the publisher for this ERT process with the scratch
+=declareTypesOwner= publisher changes the results to two passes and two
+failures. The independent initial read succeeded. After publisher SIGKILL,
+the helper-termination case failed its =should empty= assertion. The
+expiry test also observed retained text. The replacement and race cases
+passed. The first failing victim ends the helper-termination test.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-clipboard.el \
+  -l docs/tasks/macos-clipboard-2026-12-07/probes/declared-trial.el
+#+end_src
+
+The [[file:probes/declared-trial.el][retained loader]] resolves its publisher relative to itself; its SHA-256 is
+=b18c3055d7ed4873d85d2540861f5aa16d1bc5fcad727bafd81430d06732d995=.
+The [[file:probes/declared-publisher.js][trial publisher]] has SHA-256
+=be1cefe6f3408878b7607ab87682df34dfbabc7a7861cb84d3e3704ed92a7b77=.
+The [[file:../review-until-clean-2026-12-06/conversation/mac-native-ownership.org][native ownership probes]] document the independent provider and guardian
+checks. A further control using both a native-array item and declared text
+observed an empty string after the live owner cleared the text and again
+after its normal exit. The [[file:probes/normal-exit.py][normal-exit control]] explicitly allowed the owner to finish
+its write before exit ([[file:probes/normal-exit.txt][output]]).
+
+The guardian's deadline handler can terminate its publisher before the
+publisher finishes its cleanup. This ordering could explain the scratch
+expiry failure. The SIGKILL case deliberately removes the publisher's
+opportunity to finish.
+
+* Server expiration
+
+The [[file:probes/macos-27.0.1.txt][independent expiration probes]] observed expiry after a prior paste and
+publisher SIGKILL when a deadline was installed before publication.
+After publication the original owner attempted to extend a two-second
+deadline to ten seconds. AppKit returned false and the board expired at
+the original deadline. A replacement survived the obsolete deadline. An
+initial ten-second expiry would leave the text readable past the three-second
+helper-death bound. A fixed two-second expiry would cut short a healthy
+ten-second lease. No rolling renewal passed these controls.

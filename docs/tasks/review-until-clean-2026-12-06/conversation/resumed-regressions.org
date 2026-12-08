@@ -1,0 +1,130 @@
+#+TITLE: Independent regression handoffs after macOS availability approval
+#+DATE: 2026-12-07
+
+The [[file:../../macos-clipboard-2026-12-07/refusal-handoff.org][macOS refusal handoff]] preserves the three original failures and six
+historical publication controls. The approved-scope baseline passed 822 of
+823 tests, with one native Linux skip on macOS, before the following
+regressions were added or strengthened.
+
+* Frozen cases
+
+The identities below are Git blob IDs of the individual test definitions
+at handoff. The prior source was [[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb158]] plus the preceding in-scope
+repairs. The observed failures precede the corresponding production edits.
+
+| Test | Definition blob | Observed failure |
+|------+-----------------+------------------|
+| =compatibility-batch-looks-up-each-id-once= | =4b0c8c7f0a8b775257db91d174206b31c121047f= | Transaction read the WAL again after receiving an empty snapshot. |
+| =local-family-creation-beside-portable-shards= | =055bccba5c2ced301910ddb37d60761b59ccab92= | Creating local =ab= beside portable =ablong= required explicit localization. |
+| =org-glance-config-test-resolves-todo-meaning-once-per-context= | =465da736d100b4a7da2bf9271965511547060205= | Native keywords resolved meaning twice. Two Overview rows sharing a context resolved it three times. |
+| =shared-cache-folds-schema-2-rejections= | =21f2ec621b373bc3c27af5357768651978101c9e= | Encoding four family events produced eight serializations. |
+| =duplicate-storage-authority-is-refused= | =d4b1e2da3083f5c700fe1fab26565db2c2165e96= | Empty portable scaffolding caused a duplicate-family error beside actual local legacy data. |
+| =graph-unsafe-id-rejected= | =dcc4285d064e1c5d3c03c787aefc9f1298e50c59= | Dot and home-expanding components reached storage. A second red run caught a NUL-containing ID. The test traps lookups before filesystem access. |
+| =family-write-preserves-logical-id-case= | =f4c81994b548951ac05c2a49ec1525559cb014e0= | On a case-insensitive volume a write acknowledged =AB= beside =ab=. Census returned only =ab=. |
+| =case-checks-have-linear-shard-enumeration-work= | =0397b149ff5c078acb4d60fe74c1a158a31026e2= | Updating 16 existing IDs enumerated 136 names in their shared shard. The linear bound is 48. |
+
+The companion =case-rename-between-updates-refuses-stale-spelling=,
+definition =3c42014ea32e80deb6059230356da3bb513f8efa=, exercises name-cache
+invalidation. During a real batch update, a case-only rename follows the
+first family write. The second update must refuse the stale spelling and
+leave that family's version inventory intact. The case passed against the
+stamp-validated cache on macOS 27.0.1.
+
+* Focused replay
+
+Run from the repository root with Emacs 29.2 and Eask. Except for the
+fully qualified configuration test, the IDs above use the
+=org-glance-test:= prefix.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-version.el -l test/test-graph.el \
+  -l test/test-config.el -l test/test-cache.el \
+  --eval "(ert-run-tests-batch-and-exit '(member
+    org-glance-test:compatibility-batch-looks-up-each-id-once
+    org-glance-test:local-family-creation-beside-portable-shards
+    org-glance-config-test-resolves-todo-meaning-once-per-context
+    org-glance-test:shared-cache-folds-schema-2-rejections
+    org-glance-test:duplicate-storage-authority-is-refused
+    org-glance-test:graph-unsafe-id-rejected
+    org-glance-test:family-write-preserves-logical-id-case
+    org-glance-test:case-checks-have-linear-shard-enumeration-work
+    org-glance-test:case-rename-between-updates-refuses-stale-spelling))"
+#+end_src
+
+* Xvfb startup
+
+A real Linux Xvfb wrote its display number and terminating newline
+separately. The harness closed the pipe after one read and Xvfb exited
+before the X11 cases could run. The two =XvfbHandshake= tests, frozen
+class blob =3edbc8ce3d9a78a26f9c898644429ebd44b06525=, failed four
+assertions. A one-byte read selected display 1 from =17=, and the fixture
+accepted truncated, empty and nonnumeric input.
+
+Run =python3 -B test/test-clipboard-native.py XvfbHandshake=. Both tests
+passed on the repaired fixture, blob =94aaf105916a3054ff6fb6fb66722bca1c28404a=.
+An independent child wrote one digit and held the pipe open. The fixture
+refused at 5.015 seconds and reaped the child after SIGTERM.
+
+* Findings during the dry review
+
+The dry review of the =d076978c= candidate found two shared causes. An
+unpublished staging directory could establish authority during the census.
+A case-insensitive filesystem could resolve an absent logical ID to another
+family's directory. The new cases exercised public reads, edits and cleanup
+in temporary graphs. Each reproduced its failure before the corresponding
+production repair.
+
+| Test | Final frozen definition blob | Red observation |
+|------+------------------------------+-----------------|
+| =checkpoint-omits-local-families= | =e99077080fc524bd785c14a07407dfc15141c949= | A local staging directory excluded a real portable event from the sealed artifact. The decompressed =headline_event= table contained zero rows. |
+| =material-picker-distinguishes-empty-filter-and-repair-failure= | =962b9badaf0d29eaf44865fc3ba567651dde4e1f= | An otherwise empty graph with an unpublished staging payload signaled automatic repair failure on search. |
+| =family-write-preserves-logical-id-case= | =3bee2086f9d280d5179b7ab4c4d1f89e326cf2e0= | A legacy point read of =XY= returned the bytes of =xy=. The original write controls remain in the test. |
+| =compaction-preserves-differently-cased-legacy-family= | =21749736c48916ff87e2738c905314fb4424e85f= | Compacting a compatibility tombstone for =XY= erased =xy/data.org=. A later red run also reproduced the loss during direct deletion after a peer WAL row. |
+| =case-distinct-families-in-independent-roots= | =79c978cff632eea9690b11ecd26b461e2db47675= | Reading portable =AB= beside local =ab= raised a duplicate-family error despite distinct physical roots. |
+| =virtual-publication-refuses-renamed-legacy-family= | =ae35bd3e17d333ff264ea752e40f0f0dfff6afb4= | Publishing a valid receipt for =xy= after a case-only directory rename migrated the renamed family's legacy payload. |
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-graph.el -l test/test-material.el \
+  -l test/test-material-virtual.el -l test/test-checkpoint.el \
+  --eval "(ert-run-tests-batch-and-exit '(member
+    org-glance-test:checkpoint-omits-local-families
+    org-glance-test:material-picker-distinguishes-empty-filter-and-repair-failure
+    org-glance-test:family-write-preserves-logical-id-case
+    org-glance-test:compaction-preserves-differently-cased-legacy-family
+    org-glance-test:case-distinct-families-in-independent-roots
+    org-glance-test:virtual-publication-refuses-renamed-legacy-family))"
+#+end_src
+
+The independent replay passed all six cases on the frozen candidate
+=d760cfb2aec73b2379d9507e7952f79269ec25be90e13164bbfc6f51da4ffc74=.
+The graph source Git blob was =70e23a616c4312d090333dc9de20da6caaa984f5=,
+and the cache source blob was =a0f5306cb25293c72079826c603d3a3d01a1ee17=.
+
+The independent filesystem witness still recursively included unpublished
+portable payloads. The strengthened =checkpoint-seal-and-exact-hydrate-roundtrip=
+definition, blob =7adf20229da71c886cbf7eb88db373fbf1ea20a3=, stages
+=data.org= and =meta.json= under both a temporary publication directory and a
+=.tmp= directory before refreshing SQLite. Sealing then failed because the
+verified and observed inventories differed. A second assertion holds the
+verified path list fixed and requires an actual new peer event to prevent
+sealing.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-checkpoint.el \
+  --eval "(ert-run-tests-batch-and-exit 'org-glance-test:checkpoint-seal-and-exact-hydrate-roundtrip)"
+#+end_src
+
+The next round caught a namespace collision in the new filesystem witness.
+The valid ID =abdata.org= occupies =ab/data.org/=, a directory. The witness
+treated it as the short family's legacy file and refused sealing. The final
+roundtrip fixture uses =abdata.org= as its single portable family. It retains
+the staging and peer-publication assertions and compares the complete
+pre-hydration and post-hydration projection without relying on SQL row order.
+
+Definition blob =c6d3d539c3aeff91507901b465832e0f3e0f699b= failed on checkpoint
+source blob =75226981ee01d608886dbbeb0a37f2fcdbf730cf=. The same replay
+passed with the released-for-review checkpoint source
+=d62fb3f7e59d9f04c461698888062094d53ff298=.

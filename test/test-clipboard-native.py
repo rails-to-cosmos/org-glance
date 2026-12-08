@@ -237,6 +237,32 @@ class Wayland(Native):
         self.assertEqual(server.selection_requests, [server.source])
 
 
+class XvfbHandshake(unittest.TestCase):
+    def start_fixture(self, response):
+        class Fixture(X11):
+            pass
+
+        read = os.read
+        with patch.object(shutil, 'which', return_value='fixture'), \
+                patch.object(subprocess, 'Popen') as launch, \
+                patch.object(os, 'read', side_effect=lambda fd, size: read(fd, min(size, 1))):
+            def write_response(*args, pass_fds, **kwargs):
+                os.write(pass_fds[0], response)
+                return launch.return_value
+
+            launch.side_effect = write_response
+            Fixture.setUpClass()
+        return Fixture.environment['DISPLAY']
+
+    def test_fragmented_display_number(self):
+        self.assertEqual(self.start_fixture(b'17\n'), ':17')
+
+    def test_incomplete_or_invalid_display_number(self):
+        for response in (b'17', b'', b'word\n'):
+            with self.subTest(response=response), self.assertRaises(RuntimeError):
+                self.start_fixture(response)
+
+
 class X11(Native):
     @classmethod
     def setUpClass(cls):
@@ -244,16 +270,40 @@ class X11(Native):
         if not xvfb or not shutil.which('xclip'):
             raise unittest.SkipTest('Xvfb and xclip are required for isolated X11 tests')
         read, write = os.pipe()
-        cls.server = subprocess.Popen([xvfb, '-displayfd', str(write), '-screen', '0',
-                                       '800x600x24', '-nolisten', 'tcp'], pass_fds=[write],
-                                      stderr=subprocess.DEVNULL)
-        os.close(write)
-        if not select.select([read], [], [], 5)[0]:
-            cls.server.terminate()
-            raise RuntimeError('Xvfb did not start')
-        display = os.read(read, 32).decode().strip()
-        os.close(read)
-        cls.environment = dict(os.environ, DISPLAY=':' + display)
+        server = None
+        try:
+            try:
+                server = subprocess.Popen([xvfb, '-displayfd', str(write), '-screen', '0',
+                                           '800x600x24', '-nolisten', 'tcp'], pass_fds=[write],
+                                          stderr=subprocess.DEVNULL)
+            finally:
+                os.close(write)
+
+            deadline = time.monotonic() + 5
+            response = bytearray()
+            while len(response) < 32 and not response.endswith(b'\n'):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([read], [], [], remaining)[0]:
+                    raise RuntimeError('Xvfb did not report a display within five seconds')
+                chunk = os.read(read, 32 - len(response))
+                if not chunk:
+                    break
+                response.extend(chunk)
+            if not re.fullmatch(rb'[0-9]+\n', response):
+                raise RuntimeError('Xvfb reported an invalid display number')
+        except BaseException:
+            if server is not None:
+                server.terminate()
+                try:
+                    server.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+            raise
+        finally:
+            os.close(read)
+        cls.server = server
+        cls.environment = dict(os.environ, DISPLAY=':' + response[:-1].decode('ascii'))
 
     @classmethod
     def tearDownClass(cls):

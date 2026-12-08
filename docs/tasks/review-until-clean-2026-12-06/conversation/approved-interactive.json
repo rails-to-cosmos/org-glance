@@ -1,0 +1,1236 @@
+{
+  "format": 1,
+  "current_revision": "83dcb15802b28720c2dad8d353ec5c54a708b5d2",
+  "baseline_revision": "83dcb15802b28720c2dad8d353ec5c54a708b5d2",
+  "dirty": true,
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "process_pairs": 3,
+  "runs": {
+    "baseline": [
+      {
+        "harness": "interactive",
+        "operation": "org-glance-overview (before prompt)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 2.67791748046875,
+        "samples-ms": [
+          2.4521350860595703,
+          2.3970603942871094,
+          2.959012985229492,
+          2.382993698120117,
+          2.9249191284179688,
+          2.463817596435547,
+          2.67791748046875,
+          2.3970603942871094,
+          2.904176712036133,
+          2.4871826171875,
+          2.743959426879883,
+          3.2432079315185547,
+          2.7878284454345703,
+          3.0798912048339844,
+          2.4721622467041016
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          }
+        ],
+        "fingerprint": "2eda36c630afdfe533b2e1354cc06f243fa8d0d4516f5cb3bc3c00acf8ec2617",
+        "process-samples-ms": [
+          [
+            2.4521350860595703,
+            2.3970603942871094,
+            2.959012985229492,
+            2.382993698120117,
+            2.9249191284179688
+          ],
+          [
+            2.463817596435547,
+            2.67791748046875,
+            2.3970603942871094,
+            2.904176712036133,
+            2.4871826171875
+          ],
+          [
+            2.743959426879883,
+            3.2432079315185547,
+            2.7878284454345703,
+            3.0798912048339844,
+            2.4721622467041016
+          ]
+        ]
+      },
+      {
+        "harness": "interactive",
+        "operation": "org-glance-materialize (before prompt)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 7.822990417480469,
+        "samples-ms": [
+          7.742881774902344,
+          7.762908935546875,
+          7.215976715087891,
+          8.669853210449219,
+          7.288932800292969,
+          7.462024688720703,
+          7.822990417480469,
+          8.383035659790039,
+          7.869958877563477,
+          7.837057113647461,
+          7.547855377197266,
+          8.033037185668945,
+          8.291006088256836,
+          8.04281234741211,
+          7.538080215454102
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          }
+        ],
+        "fingerprint": "49edb59efa4dab2edaa9cedf370797a44f77894b430829e0716aad9cf0a5d5c7",
+        "process-samples-ms": [
+          [
+            7.742881774902344,
+            7.762908935546875,
+            7.215976715087891,
+            8.669853210449219,
+            7.288932800292969
+          ],
+          [
+            7.462024688720703,
+            7.822990417480469,
+            8.383035659790039,
+            7.869958877563477,
+            7.837057113647461
+          ],
+          [
+            7.547855377197266,
+            8.033037185668945,
+            8.291006088256836,
+            8.04281234741211,
+            7.538080215454102
+          ]
+        ]
+      },
+      {
+        "harness": "interactive",
+        "operation": "org-glance-open (before prompt)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 7.979869842529297,
+        "samples-ms": [
+          7.767915725708008,
+          8.047103881835938,
+          7.896900177001953,
+          7.619142532348633,
+          7.739067077636719,
+          7.843971252441406,
+          8.445024490356445,
+          8.021116256713867,
+          7.931947708129883,
+          8.419036865234375,
+          7.282018661499023,
+          8.442878723144531,
+          8.150100708007812,
+          7.979869842529297,
+          8.295059204101562
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          }
+        ],
+        "fingerprint": "49edb59efa4dab2edaa9cedf370797a44f77894b430829e0716aad9cf0a5d5c7",
+        "process-samples-ms": [
+          [
+            7.767915725708008,
+            8.047103881835938,
+            7.896900177001953,
+            7.619142532348633,
+            7.739067077636719
+          ],
+          [
+            7.843971252441406,
+            8.445024490356445,
+            8.021116256713867,
+            7.931947708129883,
+            8.419036865234375
+          ],
+          [
+            7.282018661499023,
+            8.442878723144531,
+            8.150100708007812,
+            7.979869842529297,
+            8.295059204101562
+          ]
+        ]
+      },
+      {
+        "harness": "interactive",
+        "operation": "org-glance-materialize (automatic selection)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 10.57291030883789,
+        "samples-ms": [
+          12.842893600463867,
+          9.917020797729492,
+          10.071992874145508,
+          9.9029541015625,
+          9.95492935180664,
+          12.686967849731445,
+          10.060787200927734,
+          10.99395751953125,
+          9.598016738891602,
+          10.57291030883789,
+          13.345956802368164,
+          11.080026626586914,
+          10.716915130615234,
+          10.388851165771484,
+          10.693073272705078
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          }
+        ],
+        "fingerprint": "49edb59efa4dab2edaa9cedf370797a44f77894b430829e0716aad9cf0a5d5c7",
+        "process-samples-ms": [
+          [
+            12.842893600463867,
+            9.917020797729492,
+            10.071992874145508,
+            9.9029541015625,
+            9.95492935180664
+          ],
+          [
+            12.686967849731445,
+            10.060787200927734,
+            10.99395751953125,
+            9.598016738891602,
+            10.57291030883789
+          ],
+          [
+            13.345956802368164,
+            11.080026626586914,
+            10.716915130615234,
+            10.388851165771484,
+            10.693073272705078
+          ]
+        ]
+      }
+    ],
+    "current": [
+      {
+        "harness": "interactive",
+        "operation": "org-glance-overview (before prompt)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 2.5539398193359375,
+        "samples-ms": [
+          2.3469924926757812,
+          2.2230148315429688,
+          3.1239986419677734,
+          2.691984176635742,
+          2.8510093688964844,
+          2.2699832916259766,
+          2.324819564819336,
+          2.462148666381836,
+          2.5382041931152344,
+          2.721071243286133,
+          2.5539398193359375,
+          2.724170684814453,
+          2.8350353240966797,
+          2.5072097778320312,
+          2.560853958129883
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1,
+            "deserializations": 0
+          }
+        ],
+        "fingerprint": "2eda36c630afdfe533b2e1354cc06f243fa8d0d4516f5cb3bc3c00acf8ec2617",
+        "process-samples-ms": [
+          [
+            2.3469924926757812,
+            2.2230148315429688,
+            3.1239986419677734,
+            2.691984176635742,
+            2.8510093688964844
+          ],
+          [
+            2.2699832916259766,
+            2.324819564819336,
+            2.462148666381836,
+            2.5382041931152344,
+            2.721071243286133
+          ],
+          [
+            2.5539398193359375,
+            2.724170684814453,
+            2.8350353240966797,
+            2.5072097778320312,
+            2.560853958129883
+          ]
+        ]
+      },
+      {
+        "harness": "interactive",
+        "operation": "org-glance-materialize (before prompt)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 7.866144180297852,
+        "samples-ms": [
+          8.178949356079102,
+          7.774114608764648,
+          7.803916931152344,
+          8.44883918762207,
+          7.566928863525391,
+          7.715940475463867,
+          7.0209503173828125,
+          7.866144180297852,
+          7.972002029418945,
+          7.621049880981445,
+          10.335922241210938,
+          8.656024932861328,
+          8.183956146240234,
+          7.330894470214844,
+          8.215904235839844
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          }
+        ],
+        "fingerprint": "49edb59efa4dab2edaa9cedf370797a44f77894b430829e0716aad9cf0a5d5c7",
+        "process-samples-ms": [
+          [
+            8.178949356079102,
+            7.774114608764648,
+            7.803916931152344,
+            8.44883918762207,
+            7.566928863525391
+          ],
+          [
+            7.715940475463867,
+            7.0209503173828125,
+            7.866144180297852,
+            7.972002029418945,
+            7.621049880981445
+          ],
+          [
+            10.335922241210938,
+            8.656024932861328,
+            8.183956146240234,
+            7.330894470214844,
+            8.215904235839844
+          ]
+        ]
+      },
+      {
+        "harness": "interactive",
+        "operation": "org-glance-open (before prompt)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 7.879018783569336,
+        "samples-ms": [
+          7.573127746582031,
+          7.702112197875977,
+          7.648944854736328,
+          7.962942123413086,
+          7.688999176025391,
+          7.671833038330078,
+          7.771015167236328,
+          7.826089859008789,
+          7.879018783569336,
+          7.973909378051758,
+          8.177042007446289,
+          9.287834167480469,
+          8.427858352661133,
+          8.642911911010742,
+          8.558988571166992
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 0
+          }
+        ],
+        "fingerprint": "49edb59efa4dab2edaa9cedf370797a44f77894b430829e0716aad9cf0a5d5c7",
+        "process-samples-ms": [
+          [
+            7.573127746582031,
+            7.702112197875977,
+            7.648944854736328,
+            7.962942123413086,
+            7.688999176025391
+          ],
+          [
+            7.671833038330078,
+            7.771015167236328,
+            7.826089859008789,
+            7.879018783569336,
+            7.973909378051758
+          ],
+          [
+            8.177042007446289,
+            9.287834167480469,
+            8.427858352661133,
+            8.642911911010742,
+            8.558988571166992
+          ]
+        ]
+      },
+      {
+        "harness": "interactive",
+        "operation": "org-glance-materialize (automatic selection)",
+        "size": 1000,
+        "emacs": "29.2",
+        "median-ms": 10.75601577758789,
+        "samples-ms": [
+          13.20505142211914,
+          10.864973068237305,
+          10.956048965454102,
+          10.392904281616211,
+          9.998798370361328,
+          11.558055877685547,
+          10.75601577758789,
+          10.583877563476562,
+          10.010957717895508,
+          10.452985763549805,
+          13.890981674194336,
+          12.380123138427734,
+          10.85519790649414,
+          10.60795783996582,
+          10.69784164428711
+        ],
+        "iterations": 1,
+        "gc-counts": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "gc-ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "work": [
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          },
+          {
+            "candidates": 1000,
+            "deserializations": 2
+          }
+        ],
+        "fingerprint": "49edb59efa4dab2edaa9cedf370797a44f77894b430829e0716aad9cf0a5d5c7",
+        "process-samples-ms": [
+          [
+            13.20505142211914,
+            10.864973068237305,
+            10.956048965454102,
+            10.392904281616211,
+            9.998798370361328
+          ],
+          [
+            11.558055877685547,
+            10.75601577758789,
+            10.583877563476562,
+            10.010957717895508,
+            10.452985763549805
+          ],
+          [
+            13.890981674194336,
+            12.380123138427734,
+            10.85519790649414,
+            10.60795783996582,
+            10.69784164428711
+          ]
+        ]
+      }
+    ]
+  },
+  "comparison": [
+    {
+      "process_pairs": 3,
+      "paired_delta_ms": -0.0040531158447265625,
+      "paired_delta_ci95_ms": [
+        -0.2269744873046875,
+        0.23984909057617188
+      ],
+      "harness": "interactive",
+      "operation": "org-glance-overview (before prompt)",
+      "size": 1000,
+      "baseline_ms": 2.67791748046875,
+      "current_ms": 2.5539398193359375,
+      "ratio": 0.9537037037037037,
+      "fingerprints_equal": true
+    },
+    {
+      "process_pairs": 3,
+      "paired_delta_ms": 0.04092852274576823,
+      "paired_delta_ci95_ms": [
+        -0.12111663818359375,
+        0.18286705017089844
+      ],
+      "harness": "interactive",
+      "operation": "org-glance-materialize (before prompt)",
+      "size": 1000,
+      "baseline_ms": 7.822990417480469,
+      "current_ms": 7.866144180297852,
+      "ratio": 1.0055162745337072,
+      "fingerprints_equal": true
+    },
+    {
+      "process_pairs": 3,
+      "paired_delta_ms": 0.04498163859049479,
+      "paired_delta_ci95_ms": [
+        -0.19502639770507812,
+        0.4088878631591797
+      ],
+      "harness": "interactive",
+      "operation": "org-glance-open (before prompt)",
+      "size": 1000,
+      "baseline_ms": 7.979869842529297,
+      "current_ms": 7.879018783569336,
+      "ratio": 0.9873618165521363,
+      "fingerprints_equal": true
+    },
+    {
+      "process_pairs": 3,
+      "paired_delta_ms": 0.35309791564941406,
+      "paired_delta_ci95_ms": [
+        0.010967254638671875,
+        0.9100437164306641
+      ],
+      "harness": "interactive",
+      "operation": "org-glance-materialize (automatic selection)",
+      "size": 1000,
+      "baseline_ms": 10.57291030883789,
+      "current_ms": 10.75601577758789,
+      "ratio": 1.0173183601677716,
+      "fingerprints_equal": true
+    }
+  ]
+}

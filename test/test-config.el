@@ -577,6 +577,24 @@
     (org-glance-cache:reconcile-inventory graph t)
     (f-join (org-glance-version:directory version) "data.org")))
 
+(ert-deftest org-glance-config-test-resolves-todo-meaning-once-per-context ()
+  "Resolve TODO meaning once for native keywords and each Overview row context."
+  (let* ((settings (org-glance-config:decode (org-glance-config-file:decode "{\"format\":1}")))
+         (done (make-org-glance-headline-metadata :id "done" :state "DONE" :tags []))
+         (todo (make-org-glance-headline-metadata :id "todo" :state "TODO" :tags []))
+         (resolve (symbol-function 'org-glance-config:keywords))
+         (calls 0) native-calls)
+    (cl-letf (((symbol-function 'org-glance-config:keywords)
+               (lambda (&rest args) (cl-incf calls) (apply resolve args))))
+      (should (equal '((sequence "TODO" "|" "DONE"))
+                     (org-glance-config:native-keywords settings nil nil)))
+      (setq native-calls calls calls 0)
+      (let ((projection (org-glance-overview--json-rows
+                         nil '(:done t) settings (list (list todo) (list done)))))
+        (should (equal (car projection) (list done)))
+        (should (equal (cdr projection) "#+TODO: TODO | DONE\n")))
+      (should (cl-every (lambda (count) (<= count 1)) (list native-calls calls))))))
+
 (ert-deftest org-glance-config-test-overview-source-context-is-metadata-only ()
   (org-glance-test:with-graph graph
     (org-glance-test:publish-config graph

@@ -27,7 +27,11 @@
   "A sealed projection reconstructs the exact searchable result."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
-      (org-glance-test:headline "portable" "* TODO Portable :work:"))
+      (org-glance-test:headline "abdata.org" "* TODO Portable :work:"))
+    (let ((dir (org-glance-graph:headline-data-path graph "abdata.org")))
+      (dolist (stage '(".version-pending" "unpublished.tmp"))
+        (org-glance-test:write (f-join dir "versions" stage "data.org") "* Unpublished")
+        (org-glance-test:write (f-join dir "versions" stage "meta.json") "{}")))
     (org-glance-cache:refresh graph)
     (let* ((before (org-glance-cache:authority graph))
            (sealed (org-glance-checkpoint:seal graph "test-writer"))
@@ -49,7 +53,14 @@
                    (plist-get artifact :logicalBytes))))
       (org-glance-test:delete-shared-cache graph)
       (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
-      (should (equal before (org-glance-cache:authority graph))))))
+      (should (equal before (org-glance-cache:authority graph)))
+      (let ((verified (org-glance-cache:checkpoint-source-paths graph))
+            (dir (org-glance-graph:headline-data-path graph "peer")))
+        (org-glance-version:write-snapshot
+         dir "peer" nil "peer" (org-glance-test:org-with-id "* Peer" "peer"))
+        (cl-letf (((symbol-function 'org-glance-cache:checkpoint-source-paths)
+                   (lambda (_) verified)))
+          (should-error (org-glance-checkpoint:seal graph "stale-observation")))))))
 
 (ert-deftest org-glance-test:checkpoint-omits-local-families ()
   "A sealed artifact carries only the portable family projection."
@@ -60,10 +71,17 @@
        dir "local-witness" nil "glance"
        (org-glance-test:org-with-id "* Local title witness" "local-witness"
                                     "[[glance:away][Portable]]")))
+    (let ((staging (f-join (org-glance-graph:local-data-path graph) "aw" "ay" "versions")))
+      (make-directory (f-join staging ".version-pending") t)
+      (make-directory (f-join staging "unpublished.tmp")))
     (org-glance-cache:reconcile-inventory graph t)
     (let* ((sealed (org-glance-checkpoint:seal graph "test-writer"))
            (bytes (org-glance-checkpoint--decompress
                    (org-glance-checkpoint--read-bytes (plist-get sealed :object)))))
+      (let* ((tables (plist-get (org-glance-checkpoint--decode bytes) :tables))
+             (events (cl-find "headline_event" tables
+                              :key (lambda (table) (plist-get table :name)) :test #'equal)))
+        (should (equal '("away") (mapcar #'car (plist-get events :rows)))))
       (should (string-match-p "Portable witness" bytes))
       (should-not (string-match-p "local-witness\\|Local title witness\\|\\.org-glance/local/" bytes))
       (let ((incoming (org-glance-cache:incoming-relations graph "away")))

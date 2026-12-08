@@ -1,0 +1,89 @@
+#+TITLE: Final approved-scope semantic mutation results
+#+DATE: 2026-12-07
+
+* Result
+
+The [[file:approved-candidate-manifest.json][89-file manifest]] has SHA-256
+=a17bf09ce7794a783d50b30ace7dea3a700b2a7d96513c33111674b190355155=.
+All 22 unmutated controls passed in an isolated source copy on macOS 27.0.1
+using Emacs 29.2 and the checkout's Eask dependencies. One control verified
+that loaded libraries belonged to the isolated checkout. The reviewer
+hashed all manifest files in both checkouts after the run.
+
+All 35 semantic mutants were killed. Of these, 32 had exactly one failing
+test among the selected controls. The 39 individual failures comprised
+27 ERT assertion failures and 12 errors from the mutated production paths.
+These included missing recovery metadata, refused valid writes, spurious
+duplicate families and checkpoint admission failures. Each mutant ran in
+a fresh Emacs process and its source file was restored. All active tests
+were retained. The six historical macOS publication tests remain separately
+loadable under the approved availability scope.
+
+* Attribution
+
+Names beginning with =org-glance-config-test-= or =org-glance-table-config-test-=
+are complete. Other test names take the prefix =org-glance-test:=. A dash
+means that all selected tests failed.
+
+| Mutation | Tests that killed it | Selected tests that still passed |
+|----------+----------------------+----------------------------------|
+| =no-recovery-org-glance-cache:metadata= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =admit-rejected-org-glance-cache:metadata= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =accept-multiple-org-glance-cache:metadata= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =no-recovery-org-glance-cache:family-headline= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =admit-rejected-org-glance-cache:family-headline= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =accept-multiple-org-glance-cache:family-headline= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =no-recovery-org-glance-cache--headline= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =admit-rejected-org-glance-cache--headline= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =accept-multiple-org-glance-cache--headline= | =logical-readers-agree-on-projection-roles= | =shared-cache-inventory-finds-a-relay-free-snapshot= |
+| =snapshot-envelope= | =shared-cache-projects-distinct-digests= | =shared-cache-folds-schema-2-rejections= |
+| =rejected-envelope= | =shared-cache-folds-schema-2-rejections= | =shared-cache-projects-distinct-digests= |
+| =rejected-fields= | =shared-cache-folds-schema-2-rejections= | =shared-cache-projects-distinct-digests= |
+| =delete-live-nil= | =compatibility-batch-looks-up-each-id-once= | — |
+| =retain-absent= | =compatibility-batch-looks-up-each-id-once= | — |
+| =refresh-observed-empty= | =compatibility-batch-looks-up-each-id-once= | — |
+| =skip-macos-refusal= | =clipboard-mac-refuses-public-copy=, =clipboard-mac-refuses-direct-copy= | — |
+| =skip-public-macos-refusal= | =clipboard-mac-refuses-public-copy= | =clipboard-mac-refuses-direct-copy= |
+| =local-family-directory-implies-ownership= | =local-family-creation-beside-portable-shards= | — |
+| =repeat-todo-resolution= | =org-glance-config-test-resolves-todo-meaning-once-per-context= | — |
+| =allow-dot-component= | =graph-unsafe-id-rejected= | — |
+| =allow-home-component= | =graph-unsafe-id-rejected= | — |
+| =omit-owner-spelling-check= | =family-write-preserves-logical-id-case= | =local-family-creation-beside-portable-shards= |
+| =admit-empty-family-scaffold= | =duplicate-storage-authority-is-refused=, =checkpoint-omits-local-families=, =material-picker-distinguishes-empty-filter-and-repair-failure= | — |
+| =admit-staging-as-authority= | =checkpoint-omits-local-families=, =material-picker-distinguishes-empty-filter-and-repair-failure= | =duplicate-storage-authority-is-refused= |
+| =ignore-case-across-roots= | =case-distinct-families-in-independent-roots= | =duplicate-storage-authority-is-refused= |
+| =encode-event-twice= | =shared-cache-folds-schema-2-rejections= | =shared-cache-projects-distinct-digests= |
+| =reverse-family-fingerprint= | =shared-cache-folds-schema-2-rejections= | =shared-cache-projects-distinct-digests= |
+| =reuse-stale-parent-spellings= | =case-rename-between-updates-refuses-stale-spelling= | =case-checks-have-linear-shard-enumeration-work= |
+| =repeat-shard-enumeration= | =case-checks-have-linear-shard-enumeration-work= | =case-rename-between-updates-refuses-stale-spelling= |
+| =create-parents-during-layout-reset= | =org-glance-table-config-test-no-op-and-reset-keep-exact-bytes= | — |
+| =allow-stale-receipt-path= | =virtual-publication-refuses-renamed-legacy-family= | =compaction-preserves-differently-cased-legacy-family= |
+| =allow-aliased-delete= | =compaction-preserves-differently-cased-legacy-family= | =virtual-publication-refuses-renamed-legacy-family= |
+| =compact-aliased-family= | =compaction-preserves-differently-cased-legacy-family= | =virtual-publication-refuses-renamed-legacy-family= |
+| =replace-independent-filesystem-witness= | =checkpoint-seal-and-exact-hydrate-roundtrip= | =checkpoint-omits-local-families= |
+| =admit-family-directory-as-legacy-payload= | =checkpoint-seal-and-exact-hydrate-roundtrip= | =checkpoint-omits-local-families= |
+
+* Unique kills
+
+These counts apply within the selected controls of each mutant. The
+relay-free inventory test covers an independent maintenance contract. It
+keeps its coverage despite having no unique kill in this sample.
+
+| Test | Mutants killed by this test alone |
+|------+-----------------------------------|
+| =logical-readers-agree-on-projection-roles= | 9 |
+| =shared-cache-folds-schema-2-rejections= | 4 |
+| =compatibility-batch-looks-up-each-id-once= | 3 |
+| =graph-unsafe-id-rejected= | 2 |
+| =compaction-preserves-differently-cased-legacy-family= | 2 |
+| =checkpoint-seal-and-exact-hydrate-roundtrip= | 2 |
+| =shared-cache-projects-distinct-digests= | 1 |
+| =clipboard-mac-refuses-public-copy= | 1 |
+| =local-family-creation-beside-portable-shards= | 1 |
+| =org-glance-config-test-resolves-todo-meaning-once-per-context= | 1 |
+| =family-write-preserves-logical-id-case= | 1 |
+| =case-distinct-families-in-independent-roots= | 1 |
+| =case-rename-between-updates-refuses-stale-spelling= | 1 |
+| =case-checks-have-linear-shard-enumeration-work= | 1 |
+| =org-glance-table-config-test-no-op-and-reset-keep-exact-bytes= | 1 |
+| =virtual-publication-refuses-renamed-legacy-family= | 1 |
