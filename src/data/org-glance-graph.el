@@ -376,14 +376,21 @@ NEWEST-FIRST reverses the order.  Orphans outside the MANIFEST are omitted."
                    maximize (org-glance-graph--segment-generation f))
           0)))
 
-(cl-defun org-glance-graph--scan-file (graph path fn)
+(cl-defun org-glance-graph--scan-file (graph path fn &key end digest)
   "Call FN on each non-empty UTF-8 JSON record in GRAPH's segment PATH, top-down.
-A parse error is ignored on the open segment's final line only (invariant 32)."
+Stop at byte END and verify the raw DIGEST when supplied."
   (when (f-exists? path)
     (let ((tolerate-torn (string= path (org-glance-graph--open-segment-path graph))))
       (with-temp-buffer
-        (let ((coding-system-for-read 'utf-8))
-          (insert-file-contents path))
+        (if digest
+            (insert (with-temp-buffer
+                      (set-buffer-multibyte nil)
+                      (insert-file-contents-literally path nil nil end)
+                      (unless (equal digest (secure-hash 'sha256 (current-buffer)))
+                        (error "Org-glance: checkpoint WAL changed: %s" path))
+                      (decode-coding-string (buffer-string) 'utf-8)))
+          (let ((coding-system-for-read 'utf-8))
+            (insert-file-contents path nil nil end)))
         (goto-char (point-min))
         (while (not (eobp))
           (let ((line (buffer-substring-no-properties (line-beginning-position) (line-end-position))))
@@ -400,13 +407,13 @@ A parse error is ignored on the open segment's final line only (invariant 32)."
   (dolist (seg (org-glance-graph--live-segments graph))
     (org-glance-graph--scan-file graph seg fn)))
 
-(cl-defun org-glance-graph--read-state (graph)
-  "Decode GRAPH's WAL once into records, total count, and maximum sequence."
+(cl-defun org-glance-graph--read-state (graph &optional (scan #'org-glance-graph--scan-forward))
+  "Decode GRAPH's WAL through SCAN into records, count and maximum sequence."
   (let ((latest (make-hash-table :test 'equal))
         (order nil)
         (total 0)
         (max-seq 0))
-    (org-glance-graph--scan-forward
+    (funcall scan
      graph (lambda (record)
              (cl-incf total)
              (when-let* ((seq (plist-get record :seq)))
@@ -740,10 +747,30 @@ The directory is per-machine and git-ignored (`--ensure-gitignore')."
       (f-join data (substring id 0 2) (substring id 2))
     (f-join data id)))
 
+(defun org-glance-graph--child-directories (directory)
+  "Return DIRECTORY's immediate real child directories."
+  (when (file-directory-p directory)
+    (cl-remove-if-not
+     (lambda (path) (and (file-directory-p path) (not (file-symlink-p path))))
+     (directory-files directory t directory-files-no-dot-files-regexp))))
+
+(cl-defun org-glance-graph--map-family-directories
+    (visit root &key (children #'org-glance-graph--child-directories))
+  "Call VISIT with each candidate family ID and directory below ROOT.
+Use CHILDREN to enumerate immediate directories during the traversal."
+  (dolist (path (funcall children root))
+    (let ((prefix (file-name-nondirectory path)))
+      (when (<= (length prefix) 2) (funcall visit prefix path))
+      (when (= (length prefix) 2)
+        (dolist (leaf (funcall children path))
+          (funcall visit (concat prefix (file-name-nondirectory leaf)) leaf))))))
+
 (defun org-glance-graph--family-directory-p (path)
   "Test for published events or a legacy payload in PATH."
   (or (file-regular-p (f-join path "data.org"))
-      (funcall org-glance-graph--family-events-function path)))
+      (condition-case nil
+          (funcall org-glance-graph--family-events-function path)
+        (org-glance-version-migration-pending t))))
 
 (cl-defun org-glance-graph:headline-data-path (graph id)
   "Return the directory of ID's data blob in GRAPH; signal on an unsafe ID.
@@ -877,19 +904,16 @@ Signal a `user-error' when ID has concurrent leaves of either kind."
 
 (cl-defun org-glance-graph--observation-for-write (dir id)
   "Return ID's observation in DIR after migrating its legacy root."
-  (let* ((observation (org-glance-version:observe dir id))
-         (history (org-glance-version-observation:history observation))
-         (readable (cl-remove-if-not
-                    (lambda (version)
-                      (and (memq (org-glance-version:kind version)
-                                 '(snapshot tombstone))
-                           (org-glance-version:valid version)))
-                    history)))
-    (when (cl-find "legacy" readable
-                   :key #'org-glance-version:producer :test #'equal)
-      (org-glance-version:migrate-legacy dir id)
-      (setq observation (org-glance-version:observe dir id)))
-    observation))
+  (condition-case nil
+      (let ((observation (org-glance-version:observe dir id)))
+        (if (org-glance-version-observation:legacy observation)
+            (progn
+              (org-glance-version:migrate-legacy dir id)
+              (org-glance-version:observe dir id))
+          observation))
+    (org-glance-version-migration-pending
+     (org-glance-version:migrate-legacy dir id)
+     (org-glance-version:observe dir id))))
 
 (cl-defun org-glance-graph:prepare-edit
     (graph &key id contents metadata expected-frontier revision
@@ -920,6 +944,21 @@ REQUIRE-CANDIDATE refuses a source rejected before publication."
                dir id :parents expected-frontier :producer "org-glance"
                :kind 'snapshot :contents contents))))
 
+(defun org-glance-graph--validate-edit-source (receipt observation)
+  "Refuse RECEIPT when its editing source changed in OBSERVATION."
+  (let* ((history (org-glance-version-observation:history observation))
+         (leaves (org-glance-version-observation:leaves observation))
+         (source (cl-find (org-glance-publication:source-version receipt)
+                          history :key #'org-glance-version:id :test #'equal)))
+    (unless (and (equal (sort (mapcar #'org-glance-version:id leaves) #'string<)
+                        (org-glance-version:parents (org-glance-publication:version receipt)))
+                 source (org-glance-version:valid source)
+                 (or (not (org-glance-publication:require-candidate receipt))
+                     (memq source (org-glance-version:candidates history :leaves leaves)))
+                 (equal (org-glance-publication:source-digest receipt)
+                        (org-glance-version:content-sha256 source)))
+      (user-error "Headline %s changed; save refused" (org-glance-publication:id receipt)))))
+
 (cl-defun org-glance-graph:publish-edit (receipt)
   "Publish or complete RECEIPT's exact event and return RECEIPT.
 Errors and quits leave RECEIPT retryable, including after event rename."
@@ -943,26 +982,13 @@ Errors and quits leave RECEIPT retryable, including after event rename."
                             (org-glance-version:content-sha256 version)))
               (error "Published event %s failed recovery verification"
                      (org-glance-version:id version)))
-          (let* ((observation (org-glance-version:observe dir id))
-                 (history (org-glance-version-observation:history observation))
-                 (frontier (sort (mapcar #'org-glance-version:id
-                                         (org-glance-version-observation:leaves
-                                          observation))
-                                 #'string<))
-                 (source (cl-find (org-glance-publication:source-version receipt)
-                                  history :key #'org-glance-version:id :test #'equal)))
-            (unless (and (equal frontier (org-glance-version:parents version))
-                         source (org-glance-version:valid source)
-                         (or (not (org-glance-publication:require-candidate receipt))
-                             (memq source
-                                   (org-glance-version:candidates
-                                    history :leaves
-                                    (org-glance-version-observation:leaves observation))))
-                         (equal (org-glance-publication:source-digest receipt)
-                                (org-glance-version:content-sha256 source)))
-              (user-error "Headline %s changed; save refused" id))
-            (when (cl-find "legacy" history :key #'org-glance-version:producer :test #'equal)
-              (org-glance-version:migrate-legacy dir id))
+          (let ((observation (org-glance-version:observe dir id)))
+            (org-glance-graph--validate-edit-source receipt observation)
+            (when-let* ((legacy (org-glance-version-observation:legacy observation)))
+              (org-glance-version:migrate-legacy
+               dir id :expected-digest (org-glance-version:content-sha256 legacy))
+              (setq observation (org-glance-version:observe dir id))
+              (org-glance-graph--validate-edit-source receipt observation))
             (org-glance-version--publish
              version (org-glance-publication:contents receipt) observation
              (apply-partially #'org-glance-graph--message-digest graph))))
@@ -1051,15 +1077,11 @@ Exact version Row IDs read their digest-verified projected source."
   (org-glance-graph--check-storage graph)
   (let ((count 0))
     (dolist (data (org-glance-graph:data-paths graph))
-      (when (file-directory-p data)
-        (dolist (path (directory-files-recursively data "data\\.org\\'"))
-          (unless (org-glance-version:file-p path)
-            (let* ((dir (f-parent path))
-                   (parts (split-string (f-relative dir data) "/" t))
-                   (id (apply #'concat parts)))
-              (when (and (memq (length parts) '(1 2))
-                         (org-glance-version:migrate-legacy dir id))
-                (cl-incf count)))))))
+      (org-glance-graph--map-family-directories
+       (lambda (id directory)
+         (when (org-glance-version:migrate-legacy directory id)
+           (cl-incf count)))
+       data))
     count))
 
 (cl-defun org-glance-graph:add (graph &rest headlines)

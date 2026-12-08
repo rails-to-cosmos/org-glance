@@ -23,6 +23,200 @@
     (dolist (held (list path (concat path "-shm") (concat path "-wal")))
       (when (file-exists-p held) (delete-file held)))))
 
+(ert-deftest org-glance-test:checkpoint-seal-binds-source-to-exported-generation ()
+  "An exact old clone may only hydrate its own projected rows."
+  (org-glance-test:with-graph source
+    (org-glance-test:with-graph clone
+      (org-glance-graph:add source (org-glance-test:headline "older" "* Already tracked"))
+      (org-glance-cache:refresh source)
+      (let ((root (org-glance-graph:directory source))
+            (inventory (symbol-function 'org-glance-checkpoint--inventory))
+            changed sealed)
+        (cl-labels ((copy-relative (name)
+                      (let ((target (expand-file-name name (org-glance-graph:directory clone))))
+                        (make-directory (file-name-directory target) t)
+                        (copy-file (expand-file-name name root) target t))))
+          (mapc #'copy-relative (org-glance-checkpoint--authority-paths source))
+          (cl-letf (((symbol-function 'org-glance-checkpoint--inventory)
+                     (lambda (&rest args)
+                       (prog1 (apply inventory args)
+                         (unless changed
+                           (setq changed t)
+                           (org-glance-graph:add
+                            source (org-glance-test:headline "peer" "* Published during seal")))))))
+            (setq sealed
+                  (condition-case err (org-glance-checkpoint:seal source "test-writer")
+                    (error
+                     (should (string-match-p
+                              "changed\\|stale\\|inventor\\|refresh"
+                              (error-message-string err)))
+                     nil))))
+          (should changed)
+          (if (null sealed)
+              (should-not (org-glance-checkpoint--descriptors source))
+            (dolist (key '(:descriptor :object))
+              (copy-relative (file-relative-name (plist-get sealed key) root)))
+            (let* ((descriptor (car (org-glance-checkpoint--descriptors clone)))
+                   (old (org-glance-checkpoint--current-source-p clone descriptor))
+                   (target (if old clone source)))
+              (when (eq target source) (org-glance-test:delete-shared-cache source))
+              (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate target) :kind)))
+              (should (org-glance-cache:headline target "older"))
+              (should (eq (not old) (and (org-glance-cache:headline target "peer") t))))))))))
+
+(ert-deftest org-glance-test:checkpoint-seal-verifies-observed-legacy-bytes ()
+  "A replacement at an existing source name must agree with the sealed rows."
+  (org-glance-test:with-graph graph
+    (let* ((file (f-join (org-glance-graph:headline-data-path graph "abc") "data.org"))
+           (inventory (symbol-function 'org-glance-checkpoint--inventory))
+           replaced sealed)
+      (org-glance-test:write file (org-glance-test:org-with-id "* Old title" "abc"))
+      (org-glance-cache:rebuild graph)
+      (cl-letf (((symbol-function 'org-glance-checkpoint--inventory)
+                 (lambda (&rest args)
+                   (unless replaced
+                     (setq replaced t)
+                     (org-glance--atomic-write
+                      file (org-glance-test:org-with-id "* New title" "abc")))
+                   (apply inventory args))))
+        (setq sealed
+              (condition-case err (org-glance-checkpoint:seal graph "test-writer")
+                (error
+                 (should (string-match-p
+                          "changed\\|stale\\|inventor\\|refresh\\|digest"
+                          (error-message-string err)))
+                 nil))))
+      (should replaced)
+      (if sealed
+          (progn
+            (org-glance-test:delete-shared-cache graph)
+            (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+            (should (equal "New title" (org-glance-headline-metadata:title
+                                        (org-glance-cache:headline graph "abc")))))
+        (should-not (org-glance-checkpoint--descriptors graph))))))
+
+(ert-deftest org-glance-test:checkpoint-seal-verifies-compatibility-wal ()
+  "A verified legacy payload cannot vouch for a newer metadata-only WAL row."
+  (org-glance-test:with-graph graph
+    (let ((file (f-join (org-glance-graph:headline-data-path graph "abc") "data.org")))
+      (org-glance-test:write file (org-glance-test:org-with-id "* Old title" "abc"))
+      (org-glance-graph:insert graph
+        (list (org-glance-headline:metadata (org-glance-test:headline "abc" "* Old title"))))
+      (org-glance-cache:refresh graph)
+      (let (org-glance-graph-after-family-append-functions)
+        (org-glance-graph:insert graph
+          (list (org-glance-headline:metadata (org-glance-test:headline "abc" "* WAL title")))))
+      (if (condition-case err (org-glance-checkpoint:seal graph "test-writer")
+            (error
+             (should (string-match-p
+                      "changed\\|stale\\|inventor\\|refresh\\|WAL" (error-message-string err)))
+             nil))
+          (progn
+            (org-glance-test:delete-shared-cache graph)
+            (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+            (should (equal '(("WAL title"))
+                           (org-glance-cache--read-db
+                            graph (lambda (db)
+                                    (sqlite-select
+                                     db "SELECT json_extract(record,'$.title') FROM org_headline"))))))
+        (should-not (org-glance-checkpoint--descriptors graph))))))
+
+(ert-deftest org-glance-test:checkpoint-seal-preserves-readable-recovery ()
+  "An unchanged damaged payload retains its verified recovery projection."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "abc" "* Original"))
+    (let ((file (org-glance-graph:content-path graph "abc")))
+      (org-glance--atomic-write file (org-glance-test:org-with-id "* Recovery" "abc"))
+      (org-glance-cache:rebuild graph)
+      (should (org-glance-checkpoint:seal graph "test-writer"))
+      (org-glance-test:delete-shared-cache graph)
+      (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+      (should (equal "Recovery" (org-glance-headline-metadata:title
+                                 (org-glance-cache:headline graph "abc")))))))
+
+(ert-deftest org-glance-test:checkpoint-hydrate-refuses-a-historical-mixed-artifact ()
+  "A descriptor emitted by an unpinned sealer cannot introduce phantom rows."
+  (org-glance-test:with-graph source
+    (org-glance-test:with-graph clone
+      (org-glance-graph:add source (org-glance-test:headline "older" "* Source"))
+      (org-glance-cache:refresh source)
+      (let* ((old (org-glance-checkpoint:seal source "original"))
+             (root (org-glance-graph:directory source)))
+        (cl-labels ((body (seal)
+                      (json-parse-string
+                       (org-glance-checkpoint--read-bytes (plist-get seal :descriptor))))
+                    (copy-relative (name)
+                      (let ((target (expand-file-name name (org-glance-graph:directory clone))))
+                        (make-directory (file-name-directory target) t)
+                        (copy-file (expand-file-name name root) target t))))
+          (mapc #'copy-relative (org-glance-checkpoint--authority-paths source))
+          (org-glance-graph:add source (org-glance-test:headline "later" "* Later"))
+          (org-glance-cache:refresh source)
+          (let* ((new (org-glance-checkpoint:seal source "original"))
+                 (descriptor (body new)))
+            (puthash "source" (gethash "source" (body old)) descriptor)
+            (let* ((bytes (org-glance-checkpoint--encode descriptor))
+                   (path (org-glance-checkpoint--descriptor-path
+                          clone (secure-hash 'sha256 bytes))))
+              (copy-relative (file-relative-name (plist-get new :object) root))
+              (org-glance-checkpoint--publish path bytes)))
+          (org-glance-cache:rebuild clone)
+          (should (org-glance-cache:headline clone "older"))
+          (should-not (org-glance-cache:headline clone "later"))
+          (should-error (org-glance-checkpoint:hydrate clone))
+          (should (org-glance-cache:headline clone "older"))
+          (should-not (org-glance-cache:headline clone "later")))))))
+
+(ert-deftest org-glance-test:checkpoint-selection-reuses-authority ()
+  "Exact and tail selection inspect each unchanged source once across writers."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "older" "* Source"))
+    (org-glance-cache:refresh graph)
+    (dolist (writer '("first" "second" "third"))
+      (org-glance-checkpoint:seal graph writer))
+    (let ((payload (org-glance-graph:content-path graph "older"))
+          (digest (symbol-function 'org-glance-cache--file-digest))
+          (authority (symbol-function 'org-glance-checkpoint--authority-paths))
+          samples)
+      (dolist (kind '(exact tail))
+        (when (eq kind 'tail)
+          (org-glance-graph:add graph (org-glance-test:headline "newer" "* Tail")))
+        (let ((scans 0) (hashes 0))
+          (cl-letf (((symbol-function 'org-glance-checkpoint--authority-paths)
+                     (lambda (&rest args) (cl-incf scans) (apply authority args)))
+                    ((symbol-function 'org-glance-cache--file-digest)
+                     (lambda (path &rest args)
+                       (when (equal path payload) (cl-incf hashes))
+                       (apply digest path args))))
+            (should (eq kind (car (org-glance-checkpoint--select graph)))))
+          (push (list kind scans hashes) samples)))
+      (should (equal (nreverse samples) '((exact 1 1) (tail 1 1)))))))
+
+(ert-deftest org-glance-test:checkpoint-translates-each-payload-path-once ()
+  "A repeated portable payload has one physical row-path check per operation."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "older" "* Source"))
+    (org-glance-cache:refresh graph)
+    (let ((payload (org-glance-graph:content-path graph "older"))
+          (root (directory-file-name (org-glance-graph:data-path graph)))
+          (contains (symbol-function 'file-in-directory-p))
+          (count 0) sealed hydrated)
+      (cl-letf (((symbol-function 'file-in-directory-p)
+                 (lambda (path directory)
+                   (when (and (equal path payload)
+                              (equal root (directory-file-name directory)))
+                     (cl-incf count))
+                   (funcall contains path directory))))
+        (org-glance-checkpoint:seal graph "writer")
+        (setq sealed count count 0)
+        (org-glance-test:delete-shared-cache graph)
+        (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+        (setq hydrated count))
+      (should (equal "Source" (org-glance-headline-metadata:title
+                               (org-glance-cache:headline graph "older"))))
+      (should (<= sealed 1))
+      (should (<= hydrated 1)))))
+
 (ert-deftest org-glance-test:checkpoint-seal-and-exact-hydrate-roundtrip ()
   "A sealed projection reconstructs the exact searchable result."
   (org-glance-test:with-graph graph
@@ -54,13 +248,14 @@
       (org-glance-test:delete-shared-cache graph)
       (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
       (should (equal before (org-glance-cache:authority graph)))
-      (let ((verified (org-glance-cache:checkpoint-source-paths graph))
-            (dir (org-glance-graph:headline-data-path graph "peer")))
+      (let ((dir (org-glance-graph:headline-data-path graph "peer")))
         (org-glance-version:write-snapshot
          dir "peer" nil "peer" (org-glance-test:org-with-id "* Peer" "peer"))
-        (cl-letf (((symbol-function 'org-glance-cache:checkpoint-source-paths)
-                   (lambda (_) verified)))
-          (should-error (org-glance-checkpoint:seal graph "stale-observation")))))))
+        (cl-letf (((symbol-function 'org-glance-cache--inventory-proof-current-p) #'always))
+          (should (string-match-p
+                   "verified and observed checkpoint inventories differ\\|inventory omits authority: .*pe/er/"
+                   (error-message-string
+                    (should-error (org-glance-checkpoint:seal graph "stale-observation"))))))))))
 
 (ert-deftest org-glance-test:checkpoint-omits-local-families ()
   "A sealed artifact carries only the portable family projection."
@@ -240,6 +435,14 @@
           (org-glance-checkpoint--publication-hook
            (lambda () (error "simulated checkpoint publication failure"))))
       (should-error (org-glance-checkpoint:hydrate graph) :type 'error)
+      (let* ((path (org-glance-graph:content-path graph "atomic"))
+             (org-glance-checkpoint--publication-hook
+              (lambda ()
+                (org-glance--atomic-write
+                 path (org-glance-test:org-with-id "* Peer replacement" "atomic")))))
+        (should (string-match-p
+                 "sources changed before publication"
+                 (error-message-string (should-error (org-glance-checkpoint:hydrate graph))))))
       (should (equal before
                      (org-glance-checkpoint--read-bytes
                       (org-glance-cache:path graph))))

@@ -1,0 +1,12 @@
+#+TITLE: Legacy migration could delete a peer replacement
+#+STATUS: fixed
+
+At [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]], a writer could replace =data.org= between migration's immutable
+publication and its deletion of the legacy pathname. That replacement vanished.
+
+Migration now atomically claims the original file and retires only that
+claim after verifying the deterministic root. Interrupted claims remain
+recoverable. Editor and Message-seal checks can restore a claim without
+overwriting an occupied legacy name. The regressions cover peer replacement,
+interruption, a stale save and interrupted restoration.
+See [[file:../../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][frozen evidence]].

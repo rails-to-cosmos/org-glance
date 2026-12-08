@@ -1,0 +1,171 @@
+#+TITLE: Checkpoint and legacy migration concurrency review
+#+STATUS: done
+#+DATE: 2026-12-08
+
+The scope is checkpoint seal/hydrate consistency and legacy migration
+ownership, including their graph and cache callers. Starting revision:
+[[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]].
+The starting tree was clean. Physical LOC: 15,672 source lines in 36 files
+and 18,048 test lines in 47 files.
+
+The baseline is macOS 27.0.1 arm64, Emacs 29.2 with SQLite, Eask 0.12.9,
+and the same sibling Glance configuration fixtures as the
+[[file:../review-until-clean-2026-12-06/conversation/approved-checks.org][release gate]].
+The baseline benchmark code is byte-compiled in disposable snapshots with
+the common driver. Both revisions use 100 synthetic families, five samples
+per process and three alternating process pairs. No live graph is used.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH python3 docs/tasks/checkpoint-and-legacy-races-2026-12-08/bench.py authority --baseline 692b48e --quick --sizes 100 --samples 5 --pairs 3
+#+end_src
+
+The stock graph, material and point-read workloads apply if the repair
+changes their normal write or read paths. Explicit checkpoint sealing,
+exact hydration and legacy migration have no stock latency rows. The scoped
+fixtures measure all three and retain result counts alongside latency.
+
+The initial independent probes reproduced both races on the release and
+its predecessor. Checkpoint sealing after a peer commit produced an
+exact hydration for an older copy with a phantom searchable row. A peer
+replacement between migration publication and retirement was deleted.
+The initial focused run passed the 17 existing checkpoint cases and
+failed the additional mixed-generation probe.
+
+* Frozen defects
+
+| Regression | Baseline failure |
+|------------+------------------|
+| =checkpoint-seal-binds-source-to-exported-generation= | Exact hydration admits a peer row absent from the source inventory. |
+| =checkpoint-seal-verifies-observed-legacy-bytes= | Snapshot records an older title against a replacement file's digest. |
+| =checkpoint-seal-verifies-compatibility-wal= | The artifact preserves obsolete metadata despite a newer compatibility WAL record. |
+| =checkpoint-seal-preserves-readable-recovery= | The first repair refused a stable damaged family that the release could checkpoint. |
+| =checkpoint-hydrate-refuses-a-historical-mixed-artifact= | A historical mixed descriptor installs newer rows over older sources. |
+| =legacy-migration-preserves-peer-replacement= | Cleanup removes the peer's replacement. |
+| =legacy-migration-retries-after-peer-replacement= | Retry after interruption can recover only the replacement. |
+| =virtual-legacy-validation-precedes-root-migration= | The first repair could publish a root from bytes that replaced the validated source before the claim. |
+| =legacy-migration-observes-a-new-peer-message-seal= | The first repair reused a pre-claim observation and published an incompatible migration root. |
+| =legacy-migration-leaves-immutable-directories-unopened= | Bulk migration opened all 12 historical payload directories with zero legacy files to migrate. |
+| =checkpoint-selection-reuses-authority= | Three compatible descriptors triggered three complete inventories for exact selection and six for tail selection. |
+
+Astra authored and ran the failing cases before the corresponding repairs.
+The first four reds against the starting revision used checkpoint test blob
+=e5d4e04dd1f40cdf7d2ea6884b53a981282d95a1= and version test blob
+=5a33eca777d8081f64917a9ff5920f294f536fda=. Evidence includes the
+exact interim regression failures and fixture identities under =/tmp/og-p1-*=.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch -L test \
+  -l test/test-helpers.el -l test/test-checkpoint.el \
+  -l test/test-version.el -l test/test-material-virtual.el \
+  --eval '(progn (advice-add (quote ert-run-test) :around (function org-glance-test--run-isolated)) (ert-run-tests-batch-and-exit (regexp-opt (list "checkpoint-" "legacy-migration-" "virtual-legacy-validation-precedes-root-migration"))))'
+#+end_src
+
+The legacy migration code in the sibling Glance repository uses its own
+unconditional deletion. The org-glance repair covers cleanup initiated
+by org-glance. The sibling implementation is outside this review scope.
+
+* Structural review shortlist
+
+Astra's independent passes rank one canonical graph layout walker first for
+low-risk application. Bulk migration can traverse the same short and sharded
+family directories as census and checkpointing. Cache retains its stamped
+enumerator. This removes recursive visits to historical payloads and avoids
+inferring family IDs from paths that merely contain a file named =data.org=.
+
+The checkpoint export can derive its SQL-side source evidence from the very
+rows it serializes into the artifact. The filesystem witness stays independent.
+That removes multiple SQL scans and keeps portability filtering in one place.
+An operation-local hydration witness saves repeated hashing across several
+descriptors. The interim benchmark justified this next abstraction. Fresh
+authority checks before publication must still detect any intervening change.
+
+* Interim timing
+
+Candidate =1ea392dd8706ed48f8fd4bd2ee77c0dd44bfd7c5a470d4b34fcb92673acba5be=
+matched all workload counters and result fingerprints.
+[[file:interim-authority.json][Measurements]] ·
+[[file:interim-manifest.json][Manifest]]
+
+| Workload, 100 families | Baseline median ms | Interim median ms | Change |
+|-----------------------+--------------------+-------------------+--------|
+| Seal checkpoint | 2,280.41 | 2,185.88 | −4.1% |
+| Hydrate exact checkpoint | 2,095.13 | 2,190.87 | +4.6% |
+| Migrate legacy roots | 556.55 | 396.42 | −28.8% |
+
+The paired hydration delta was +80.56 ms, with a +67.36 to +104.64 ms
+interval. The performance gate stays open while the shared observation
+removes redundant source hashing without relaxing generation checks.
+
+The [[file:receipt-manifest.json][shared observation candidate]] reduced exact
+selection to one census and retained payload hash across three descriptors.
+Its [[file:receipt-authority.json][repeated comparison]] improved sealing by 4.8%
+and migration by 22.3%. Exact hydration remained 3.4% slower, with all three
+pairs slower. The next comparison checks whether shared row-path validation
+recovers this cost.
+
+A separate instrumented hydration took 2,285 ms at 100 families. The row
+translation helper made 701 calls totaling 1,359 ms. There were 1,206
+=file-in-directory-p= calls across source observation and row localization.
+Checking source rows took 131 ms, WAL verification 17 ms, and hashing all
+203 files took 23 ms. The path checks dominate the repeated work.
+
+* Platform check
+
+The Linux-only clipboard ERT wrapper passed under Emacs 28.2 in a disposable
+Podman container. All 19 native cases passed without skips, using Xvfb for X11
+and a Wayland protocol fixture. Clipboard inputs are unchanged from the baseline.
+The container was removed and the dedicated VM returned to its stopped state.
+
+* Frozen verification
+
+[[file:final-manifest.json][91-file manifest]]
+=56f20c366bec8c28792a9e9f42ee0228a861de9d6a4688c51936ed7d7ae3ce03=.
+Source 15,672 → 16,011 lines. Tests 18,048 → 18,362 lines.
+The final structural review found no remaining high-impact generalization
+in scope. Four shared operations replaced recursive event traversal, repeated
+SQL proof scans, repeated descriptor source observation and redundant row-path
+validation. The added source lines implement consistency and recovery checks.
+
+| Check | Result |
+|-------+--------|
+| =eask recompile= | 33 libraries, zero warnings |
+| =eask run command test= | 842 cases, 841 pass, one Linux platform skip checked in Podman, zero failures, 268.651 seconds |
+| =eask lint regexps= | 33 libraries, no findings |
+| =eask lint checkdoc= | 201 findings, down from 202, no added diagnostics |
+| Python LOC and benchmark driver | 1 and 9 pass |
+| Isolated semantic mutation replay | 14 clean controls pass, 14 mutants killed, 13 unique-to-one-control kills |
+| =git diff --check= | Clean |
+
+[[file:astra-review.org][Independent design review and mutation attribution]].
+
+* Final authority timings
+
+Three alternating process pairs with five samples each used the same
+compiled revisions and 100-family fixtures. All work arrays and result
+fingerprints matched. [[file:final-authority.json][Raw results]].
+
+| Workload | Baseline median ms | Candidate median ms | Change | Paired interval ms |
+|----------+--------------------+---------------------+--------+--------------------|
+| Seal checkpoint | 2,280.09 | 1,164.03 | −49.0% | −1,153.70 to −1,082.37 |
+| Hydrate exact checkpoint | 2,120.91 | 1,172.00 | −44.7% | −965.51 to −936.71 |
+| Migrate legacy roots | 571.30 | 413.86 | −27.6% | −167.55 to −146.20 |
+
+Reusing row-path validation reduced the instrumented containment calls
+from 1,206 to 606. The checkpoint still hashed all 203 source files in that
+fixture. The final paired comparison removes the interim hydration slowdown.
+
+The [[file:final-stock.json][stock N=100 comparison]] matched all 20 work
+arrays and all 14 available fingerprints. An initial 1.4% insertion increase
+did not repeat. The [[file:final-insert-repeat.json][five-pair insertion replay]]
+matched every work sample and fingerprint and measured 1,233.55 → 1,227.11 ms.
+Its paired interval includes zero (−10.51 to +107.24 ms). The slowest candidate
+process accounts for most of the positive paired mean. Overview prompt entry
+moved by 0.030 ms with unchanged work and code. The other picker prompt
+medians improved.
+
+Astra passed both the design and performance gates for the exact final
+manifest. [[file:astra-review.org::*Verdict][Written verdict]].
+
+Release =1.65.2.0.20261208.0= changes the package version header. The other
+90 manifest inputs match byte for byte. Release verification compiled all
+33 libraries without warnings and passed all 37 focused checks.

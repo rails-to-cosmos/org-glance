@@ -5,6 +5,13 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.65.2.0.20261208.0
+
+** Fixed
+
+- =org-glance-checkpoint:seal= rejects mismatched source and projection generations, and =org-glance-checkpoint:hydrate= refuses existing mismatched archives.
+- =org-glance-graph:migrate-versions= preserves peer replacements of =data.org= and recovers interrupted legacy migrations.
+
 * 1.65.1.0.20261208.0
 
 ** Fixed

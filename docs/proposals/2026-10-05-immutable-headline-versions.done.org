@@ -22,9 +22,11 @@ readable payloads. The implementation and focused regression tests are in
 =src/data/org-glance-version.el:119= and =test/test-version.el:41=.
 
 Legacy =data.org= reads as a deterministic implicit snapshot root. Migration
-publishes that root atomically, verifies an interrupted publication, and removes
-the compatibility file after publication. Canonical compact JSON field order
-and a trailing newline match Glance byte for byte.
+claims the legacy file atomically, publishes the deterministic root, and
+retires the claimed file after verifying that publication. A peer can publish
+a replacement at the original name while migration runs. Canonical compact
+JSON field order and a trailing newline match Glance byte for byte.
+See [[file:../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][the concurrency review]].
 
 Rejected readable Leaves remain projected with exact =HEADLINE/VERSION= Row
 identities. Materializing one opens its own immutable payload; saving publishes

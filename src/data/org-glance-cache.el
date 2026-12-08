@@ -612,6 +612,21 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
            ((org-glance-version:valid version) (cons "available" metadata))
            (t (cons "mismatch" metadata))))))))
 
+(defun org-glance-cache--family-record (id event role observation contents)
+  "Encode ID's EVENT with ROLE, payload OBSERVATION and exact CONTENTS."
+  (when (cdr observation)
+    (let ((record (org-glance-headline-metadata:serialize (cdr observation))))
+      (unless (equal "available" (car observation))
+        (setq record (plist-put record :recovery (car observation))))
+      (when (member role '("conflict" "rejected"))
+        (setq record (plist-put record :id (concat id "/" event))))
+      (decode-coding-string
+       (org-glance-cache--context-record
+        (org-glance-headline-metadata:serialize
+         (org-glance-headline-metadata:deserialize record))
+        contents)
+       'utf-8 t))))
+
 (defvar org-glance-cache--observed-family-events nil
   "Family inventories observed during one complete directory proof.")
 
@@ -743,24 +758,8 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
                           ((not (org-glance-version:valid version)) "recovery")
                           ((> (length candidate-ids) 1) "conflict")
                           (t "current")))
-                   (metadata
-                    (and (cdr observation)
-                         (let ((record
-                                (org-glance-headline-metadata:serialize
-                                 (cdr observation))))
-                           (unless (equal "available" (car observation))
-                             (setq record (plist-put record :recovery
-                                                     (car observation))))
-                           (when (member role '("conflict" "rejected"))
-                             (setq record (plist-put record :id
-                                                     (concat id "/" event))))
-                           (org-glance-headline-metadata:deserialize record))))
-                   (payload (and metadata
-                                 (decode-coding-string
-                                  (org-glance-cache--context-record
-                                   (org-glance-headline-metadata:serialize metadata)
-                                   (cdr (gethash event payloads)))
-                                  'utf-8 t))))
+                   (payload (org-glance-cache--family-record
+                             id event role observation (cdr (gethash event payloads)))))
               (when payload
                 (setq projected t)
                 (emit
@@ -832,23 +831,10 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
   "Return GRAPH's live compatibility-WAL metadata."
   (org-glance-graph--wal-headlines graph))
 
-(defun org-glance-cache--map-family-directories (visit root)
-  "Call VISIT with each candidate family ID and directory below ROOT."
-  (cl-labels ((children (directory)
-                (org-glance-cache--observe-inventory-directory
-                 directory
-                 (lambda ()
-                   (cl-remove-if-not
-                    (lambda (path)
-                      (and (file-directory-p path) (not (file-symlink-p path))))
-                    (when (file-directory-p directory)
-                      (directory-files directory t directory-files-no-dot-files-regexp)))))))
-    (dolist (path (children root))
-      (let ((prefix (file-name-nondirectory path)))
-        (when (<= (length prefix) 2) (funcall visit prefix path))
-        (when (= (length prefix) 2)
-          (dolist (leaf (children path))
-            (funcall visit (concat prefix (file-name-nondirectory leaf)) leaf)))))))
+(defun org-glance-cache--family-child-directories (directory)
+  "Observe DIRECTORY's child-directory names for the current census."
+  (org-glance-cache--observe-inventory-directory
+   directory (apply-partially #'org-glance-graph--child-directories directory)))
 
 (cl-defun org-glance-cache--family-ids
     (graph &optional include-legacy (roots (org-glance-graph:data-paths graph)))
@@ -856,7 +842,7 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
 Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
   (let ((seen (make-hash-table :test #'equal)) ids)
     (dolist (root roots)
-      (org-glance-cache--map-family-directories
+      (org-glance-graph--map-family-directories
        (lambda (id directory)
          (when (or (org-glance-cache--inventory-event-ids directory)
                    (and include-legacy (file-regular-p (f-join directory "data.org"))))
@@ -864,7 +850,7 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
              (error "org-glance: family %s exists in portable and local storage" id))
            (puthash id t seen)
            (push id ids)))
-       root))
+       root :children #'org-glance-cache--family-child-directories))
     (sort ids #'string<)))
 
 (defvar org-glance-cache--inventory-directory-proofs
@@ -1338,17 +1324,21 @@ Return the number of searchable rows; leave the live cache intact on failure."
       (error "org-glance: checkpoint authority path is unsafe: %s" path))
     (file-relative-name absolute root)))
 
+(defun org-glance-cache--check-verified-families (db)
+  "Refuse a checkpoint when DB has unverified headline families."
+  (when (sqlite-select
+         db "SELECT logical_id FROM headline_family WHERE verified!=1 LIMIT 1")
+    (error "org-glance: checkpoint requires every family to be verified")))
+
 (cl-defun org-glance-cache:checkpoint-source-paths (graph)
   "Return GRAPH's exact verified authority paths for checkpoint admission.
 Paths are sorted, distinct, relative to GRAPH, and exclude local cache state."
   (unless (org-glance-cache--inventory-proof-current-p graph)
     (error "org-glance: checkpoint requires a current source inventory"))
-  (org-glance-cache--with-db
+  (org-glance-cache--read-db
    graph
    (lambda (db)
-     (when (sqlite-select
-            db "SELECT logical_id FROM headline_family WHERE verified!=1 LIMIT 1")
-       (error "org-glance: checkpoint requires every family to be verified"))
+     (org-glance-cache--check-verified-families db)
      (let ((paths
             (append
              (list (org-glance-graph--manifest-path graph))

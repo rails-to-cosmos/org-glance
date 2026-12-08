@@ -1,0 +1,24 @@
+#+TITLE: Share checkpoint and family observations
+#+STATUS: done
+#+DATE: 2026-12-08
+
+Checkpoint proof and export independently selected the same tables. Exact
+and tail selection repeatedly read the same physical files for each
+descriptor. Bulk migration discovered families by visiting historical event
+payloads, while the cache already had a canonical family traversal.
+
+The graph owns canonical short and sharded family traversal. Cache census
+supplies its stamped directory enumeration. Migration checks each family
+directory for a legacy file or recovery claim.
+
+Checkpoint sealing derives both the artifact and expected evidence from one
+pinned portable SQLite export. The filesystem witness stays independent.
+Selection shares one operation-local physical observation, with a digest per
+required path and per distinct WAL prefix. Publication revalidates the names
+and stamps and obtains a fresh byte proof if they changed. Export and import
+each translate and validate distinct row paths once per operation.
+
+The checkpoint format and immutable migration root format are preserved.
+The verification cost moves from repeated scans to operation-local lookup
+tables. Fresh checks retain the guarantee across concurrent source changes.
+See [[file:../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][the review and measurements]].
