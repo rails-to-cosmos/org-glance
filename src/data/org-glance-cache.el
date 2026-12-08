@@ -470,8 +470,8 @@ Reuse an idle connection; retry one file replacement before invoking FN."
          (version (and receipt (org-glance-publication:version receipt)))
          (path (if version (f-join (org-glance-version:directory version) "data.org")
                  (org-glance-graph:content-path graph id)))
-         (row-id (org-glance-cache--row-id id path))
-         (source (when (and (not receipt) (f-file? path))
+         (row-id (and path (org-glance-cache--row-id id path)))
+         (source (when (and (not receipt) path (f-file? path))
                    (org-glance-version--read-payload path)))
          (contents (if receipt (org-glance-publication:contents receipt)
                      (and source (org-glance-version--payload-contents source))))
@@ -532,13 +532,17 @@ Reuse an idle connection; retry one file replacement before invoking FN."
            db "INSERT OR REPLACE INTO edge(src,dst,kind,via) VALUES(?,?,?,?)"
            (vector src dst (cdr edge) "row")))))))
 
+(defsubst org-glance-cache--event-kind (kind)
+  "Return the shared schema-2 name for event KIND."
+  (pcase kind
+    ('snapshot "snapshot-published")
+    ('tombstone "tombstone-published")
+    ('rejection "leaves-rejected")))
+
 (cl-defun org-glance-cache--event-envelope (version)
   "Return VERSION as a canonical shared schema-2 event envelope."
   (let* ((kind (org-glance-version:kind version))
-         (event (pcase kind
-                  ('snapshot "snapshot-published")
-                  ('tombstone "tombstone-published")
-                  ('rejection "leaves-rejected")))
+         (event (org-glance-cache--event-kind kind))
          (identity (list :version 2 :event event
                          :headline (org-glance-version:headline version)
                          :id (org-glance-version:id version)))
@@ -608,13 +612,21 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
            ((org-glance-version:valid version) (cons "available" metadata))
            (t (cons "mismatch" metadata))))))))
 
+(defvar org-glance-cache--observed-family-events nil
+  "Family inventories observed during one complete directory proof.")
+
 (cl-defun org-glance-cache--inventory-event-ids (dir)
   "Return every event-directory name currently observable below DIR."
-  (let ((versions (f-join dir "versions")))
-    (when (file-directory-p versions)
-      (org-glance-cache--observe-inventory-directory
-       versions
-       (lambda () (org-glance-version:inventory dir))))))
+  (let* ((path (directory-file-name dir))
+         (held (and org-glance-cache--observed-family-events
+                    (gethash path org-glance-cache--observed-family-events))))
+    (if held (cdr held)
+      (let ((events (org-glance-cache--observe-inventory-directory
+                     (f-join path "versions")
+                     (lambda () (org-glance-version:inventory path)))))
+        (when org-glance-cache--observed-family-events
+          (puthash path (cons t events) org-glance-cache--observed-family-events))
+        events))))
 
 (cl-defun org-glance-cache--inventory-proof (event-ids)
   "Return a stable local inventory proof for EVENT-IDS."
@@ -672,12 +684,14 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
          (current (and sole (org-glance-version:id sole)))
          (revived (and (member state '("live" "damaged"))
                        (org-glance-cache--revived-p history current)))
-         (ordered (sort (copy-sequence history)
-                        (lambda (a b) (string< (org-glance-version:id a)
-                                               (org-glance-version:id b)))))
-         (envelopes (mapcar #'org-glance-cache--event-envelope ordered))
+         (events (mapcar (lambda (version)
+                           (cons version (org-glance-cache--event-envelope version)))
+                         history))
+         (ordered (sort (copy-sequence events)
+                        (lambda (a b) (string< (org-glance-version:id (car a))
+                                               (org-glance-version:id (car b))))))
          (fingerprint (secure-hash 'sha256
-                                   (mapconcat #'identity envelopes "")))
+                                   (mapconcat #'cdr ordered "")))
          (inventory-proof (org-glance-cache--inventory-proof inventory))
          (admitted (mapcar #'org-glance-version:id history))
          (payload-observations (make-hash-table :test #'equal))
@@ -689,27 +703,24 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
         (emit
          "INSERT INTO headline_family(logical_id,state,current_version_id,family_fingerprint,reconciled_epoch,verified,revived) VALUES(?,?,?,?,?,?,?)"
          (vector id state current fingerprint inventory-proof 1 (if revived 1 0)))
-        (dolist (version history)
-          (let* ((event (org-glance-version:id version))
+        (dolist (entry events)
+          (let* ((version (car entry))
+                 (event (org-glance-version:id version))
                  (version-kind (org-glance-version:kind version))
-                 (kind (pcase version-kind
-                         ('snapshot "snapshot-published")
-                         ('tombstone "tombstone-published")
-                         ('rejection "leaves-rejected")))
+                 (kind (org-glance-cache--event-kind version-kind))
                  (parents (json-serialize
                            (apply #'vector (org-glance-version:parents version))))
                  (targets (json-serialize
                            (apply #'vector (org-glance-version:targets version))))
                  (observed (json-serialize
                             (apply #'vector
-                                   (org-glance-version:observed-leaves version))))
-                 (envelope (org-glance-cache--event-envelope version)))
+                                   (org-glance-version:observed-leaves version)))))
             (emit
              "INSERT INTO headline_event(logical_id,event_id,kind,parents_json,targets_json,observed_leaves_json,payload_digest,producer,created,envelope) VALUES(?,?,?,?,?,?,?,?,?,?)"
              (vector id event kind parents targets observed
                      (org-glance-version:content-sha256 version)
                      (org-glance-version:producer version)
-                     (org-glance-version:created version) envelope))
+                     (org-glance-version:created version) (cdr entry)))
             (when (eq 'snapshot (org-glance-version:kind version))
               (let ((observation
                      (org-glance-cache--payload-observation
@@ -821,39 +832,39 @@ METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
   "Return GRAPH's live compatibility-WAL metadata."
   (org-glance-graph--wal-headlines graph))
 
+(defun org-glance-cache--map-family-directories (visit root)
+  "Call VISIT with each candidate family ID and directory below ROOT."
+  (cl-labels ((children (directory)
+                (org-glance-cache--observe-inventory-directory
+                 directory
+                 (lambda ()
+                   (cl-remove-if-not
+                    (lambda (path)
+                      (and (file-directory-p path) (not (file-symlink-p path))))
+                    (when (file-directory-p directory)
+                      (directory-files directory t directory-files-no-dot-files-regexp)))))))
+    (dolist (path (children root))
+      (let ((prefix (file-name-nondirectory path)))
+        (when (<= (length prefix) 2) (funcall visit prefix path))
+        (when (= (length prefix) 2)
+          (dolist (leaf (children path))
+            (funcall visit (concat prefix (file-name-nondirectory leaf)) leaf)))))))
+
 (cl-defun org-glance-cache--family-ids
     (graph &optional include-legacy (roots (org-glance-graph:data-paths graph)))
   "Return family IDs in GRAPH's canonical one- or two-level layout.
 Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
   (let ((seen (make-hash-table :test #'equal)) ids)
-    (cl-labels
-        ((children (directory)
-           (org-glance-cache--observe-inventory-directory
-            directory
-            (lambda ()
-              (cl-remove-if-not
-               (lambda (path) (and (file-directory-p path) (not (file-symlink-p path))))
-               (when (file-directory-p directory)
-                 (directory-files directory t directory-files-no-dot-files-regexp))))))
-         (family-p (directory shared)
-           (or (if shared
-                   (org-glance-cache--inventory-event-ids directory)
-                 (file-directory-p (f-join directory "versions")))
-               (and include-legacy (file-regular-p (f-join directory "data.org")))))
-         (admit (id)
+    (dolist (root roots)
+      (org-glance-cache--map-family-directories
+       (lambda (id directory)
+         (when (or (org-glance-cache--inventory-event-ids directory)
+                   (and include-legacy (file-regular-p (f-join directory "data.org"))))
            (when (gethash id seen)
              (error "org-glance: family %s exists in portable and local storage" id))
            (puthash id t seen)
            (push id ids)))
-      (dolist (data roots)
-        (dolist (path (children data))
-          (let ((prefix (file-name-nondirectory path)))
-            (when (and (<= (length prefix) 2) (family-p path t)) (admit prefix))
-            (when (= (length prefix) 2)
-              (dolist (leaf (children path))
-                (let ((suffix (file-name-nondirectory leaf)))
-                  (when (family-p leaf (equal "versions" suffix))
-                    (admit (concat prefix suffix))))))))))
+       root))
     (sort ids #'string<)))
 
 (defvar org-glance-cache--inventory-directory-proofs
@@ -1060,7 +1071,10 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
 (cl-defun org-glance-cache--record-complete-inventory (graph thunk)
   "Call THUNK and retain GRAPH's stable directory-entry proof on success."
   (let ((org-glance-cache--collect-inventory-proof t)
-        (org-glance-cache--observed-inventory-directories nil))
+        (org-glance-cache--observed-inventory-directories nil)
+        (org-glance-cache--observed-family-events (make-hash-table :test #'equal))
+        (org-glance-graph--family-components (make-hash-table :test #'equal))
+        (org-glance-graph--family-events-function #'org-glance-cache--inventory-event-ids))
     (prog1 (funcall thunk)
       (let ((proof (delete-dups org-glance-cache--observed-inventory-directories)))
         (when org-glance-cache--staging-path
@@ -1412,9 +1426,9 @@ COMPLETED and TOTAL count UNIT values."
            (touched-ids (make-hash-table :test #'equal)))
       (dolist (id touched) (puthash id t touched-ids))
       (dolist (metadata headlines)
-        (when (gethash (org-glance-headline-metadata:id metadata) touched-ids)
-          (puthash (org-glance-headline-metadata:id metadata)
-                   (org-glance-cache--prepare-headline graph metadata) prepared)))
+        (let ((id (org-glance-headline-metadata:id metadata)))
+          (when (gethash id touched-ids)
+            (puthash id (org-glance-cache--prepare-headline graph metadata) prepared))))
       (org-glance-cache--with-db
        graph
        (lambda (db)
@@ -1426,26 +1440,19 @@ COMPLETED and TOTAL count UNIT values."
             (dolist (family families)
               (org-glance-cache--apply-family db family)))))))))
 
-(cl-defun org-glance-cache--project-compatibility-changes
-    (db graph ids &optional headlines prepared)
+(defun org-glance-cache--project-compatibility-changes
+    (db graph ids headlines prepared)
   "Project compatibility IDS and affected edges into DB for GRAPH.
-HEADLINES defaults to GRAPH's live compatibility-WAL metadata.
-PREPARED holds compatibility statements already computed for each changed ID."
-  (let ((live (or headlines (org-glance-cache--headlines graph)))
-        (changed (delete-dups (copy-sequence ids)))
-        (by-id (make-hash-table :test #'equal))
-        (changed-ids (make-hash-table :test #'equal)))
-    (dolist (id changed) (puthash id t changed-ids))
-    (dolist (metadata live)
-      (let ((id (org-glance-headline-metadata:id metadata)))
-        (unless (gethash id by-id) (puthash id metadata by-id))))
-    (dolist (id changed)
-      (if-let* ((metadata (gethash id by-id)))
-          (if prepared
-              (org-glance-cache--apply-statements db (gethash id prepared))
-            (org-glance-cache--project db graph metadata))
-        (org-glance-cache--delete db graph id)))
-    (dolist (metadata live)
+HEADLINES is the observed live WAL snapshot.  PREPARED maps each live changed
+ID to statements, possibly nil.  Delete an ID absent from PREPARED."
+  (let ((changed-ids (make-hash-table :test #'equal)))
+    (dolist (id (delete-dups (copy-sequence ids)))
+      (puthash id t changed-ids)
+      (let ((statements (gethash id prepared :absent)))
+        (if (eq statements :absent)
+            (org-glance-cache--delete db graph id)
+          (org-glance-cache--apply-statements db statements))))
+    (dolist (metadata headlines)
       (when (or (gethash (org-glance-headline-metadata:id metadata) changed-ids)
                 (cl-some (lambda (target) (gethash target changed-ids))
                          (org-glance-headline-metadata:relation-targets metadata)))
@@ -1708,7 +1715,6 @@ Return the number of families folded."
        graph
        (lambda ()
          (let ((current (org-glance-cache--family-ids graph include-legacy))
-               (inventories (make-hash-table :test #'equal))
                legacy-metadata)
            (when include-legacy
              (setq current
@@ -1716,7 +1722,6 @@ Return the number of families folded."
                     (lambda (id)
                       (let* ((dir (org-glance-graph:headline-data-path graph id))
                              (events (org-glance-cache--inventory-event-ids dir)))
-                        (puthash id (cons id events) inventories)
                         (when (and (null events) (file-regular-p (f-join dir "data.org")))
                           (push (org-glance-cache--legacy-metadata graph id) legacy-metadata)
                           t)))
@@ -1733,9 +1738,8 @@ Return the number of families folded."
                      (observed
                       (mapcar
                        (lambda (id)
-                         (or (gethash id inventories)
-                             (cons id (org-glance-cache--inventory-event-ids
-                                       (org-glance-graph:headline-data-path graph id)))))
+                         (cons id (org-glance-cache--inventory-event-ids
+                                   (org-glance-graph:headline-data-path graph id))))
                        ids))
                      (changed
                       (if complete

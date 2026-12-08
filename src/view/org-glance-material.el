@@ -553,9 +553,9 @@ An integer, or t/inf/unlimited for all; junk reads as 0, floats truncate.")
     (if org-glance-material--encrypted
         (message "org-glance: encrypted headline keeps no occurrence history")
       (org-glance--with-demoted-errors "org-glance: occurrence snapshot failed: %S"   ; inv 9
-        (let* ((graph org-glance-material--graph)
-               (id org-glance-material--id)
-               (dir (org-glance-graph:occurrences-path graph id)))
+        (when-let* ((graph org-glance-material--graph)
+                    (id org-glance-material--id)
+                    (dir (org-glance-graph:occurrences-path graph id)))
           (f-mkdir-full-path dir)
           (org-glance--atomic-write
            (f-join dir (concat (org-glance-material--occurrence-stamp ts) ".org"))
@@ -1952,7 +1952,8 @@ Replaces the buffer's first active range outside crypt blocks, or inserts one."
 
 (cl-defun org-glance-material:extract-here ()
   "Copy a body `KEY: value' pair from this materialized headline (`C-c e').
-Read live edits; decrypt sealed blocks in a scratch buffer before selection."
+Read live edits; decrypt sealed blocks in a scratch buffer before selection.
+Confidential copying is unavailable on macOS."
   (interactive)
   (org-glance-material--ensure)
   (org-glance-headline:with-contents
@@ -1961,7 +1962,8 @@ Read live edits; decrypt sealed blocks in a scratch buffer before selection."
 
 ;;;###autoload
 (cl-defun org-glance-extract ()
-  "Choose a headline from the graph and extract a key-value pair from it."
+  "Choose a headline from the graph and confidentially copy a property.
+Confidential copying is unavailable on macOS."
   (interactive)
   (org-glance-material:extract
    (org-glance-material--pick-headline

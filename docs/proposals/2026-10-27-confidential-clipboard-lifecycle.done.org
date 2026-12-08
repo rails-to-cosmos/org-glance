@@ -42,7 +42,7 @@ buffers already delivered to consumers remain outside the lease.  The payload
 limit is 16 MiB, subject to the process memory-lock limit and X11 request size;
 allocation, memory-lock and transfer-size failures refuse publication.
 
-macOS uses a publisher and a separate guardian.  Both check Darwin's
+The historical macOS backend uses a publisher and a separate guardian.  Both check Darwin's
 =CLOCK_MONOTONIC_RAW=, which uses =mach_continuous_time=.  The publisher observes
 its parent, and the guardian observes its child.  Their cleanup checks the
 lease token and pasteboard generation, then expires only the text through
@@ -52,15 +52,17 @@ arriving between the check and write therefore reaches the conditional-write
 guard.  Nonsecret lease, confidentiality, transient and local-host metadata
 remain in place.
 
+macOS confidential copy is currently unavailable. The [[file:../bugs/2026-12-06-macos-confidential-clipboard-owner-death.org][pending macOS lifecycle repair]]
+owns the cleanup contract required for restoration.
+
 The confidential paste command reads clipboard text directly and inserts it
 without importing it into the kill ring.  Destination undo/save policies apply.
 
 * Limits
 
-A macOS pasteboard value already materialized in the OS can outlive stopped
-or simultaneously terminated helpers.  Independent cleanup reduces that risk;
-it cannot impose a hard read deadline on the pasteboard server.  Clipboard
-history tools and recipients can retain values already delivered to them.
+A pasteboard value from the historical macOS backend could outlive both helpers.
+Independent cleanup could shorten exposure while the pasteboard owner survived.
+Clipboard history tools and recipients can retain values already delivered to them.
 Emacs, the display/pasteboard server and recipient memory remain subject to
 host swap and hibernation policy.  Locking the helper's payload cannot protect
 copies outside that process.
@@ -72,18 +74,16 @@ malicious clipboard replacement.
 * Verification
 
 [[file:../../test/test-clipboard.el][ERT contracts]] reproduce delayed startup
-failure and extraction followed by ordinary and confidential paste.  macOS
-native artifacts cover expiry, either helper's termination and newer ownership;
-these require a Mac and are skipped on Linux.
+failure, extraction followed by ordinary and confidential paste, and macOS
+refusal. The [[file:../../test/clipboard-osx-pending.el][pending macOS restoration tests]]
+cover expiry, either helper's termination and newer ownership. Load them
+explicitly against a publishing backend on macOS.
 
-The [[file:../../test/test-clipboard-osx-cleanup.js][cleanup model]] executes the
-production JXA cleanup function under AppKit's documented conditional-write
-contract.  It checks preservation before and after the final ownership read
-and during the write.  It requires Node.js and supplies no native macOS race
-evidence.  The [[file:../../test/clipboard-osx-cleanup-native.js][native race probe]]
-uses the actual AppKit object and injects a separate process's replacement at
-the final-read and write boundaries.  It verifies that cleanup reports failure
-and leaves the replacement intact.  This probe requires macOS and is skipped here.
+The [[file:../../test/test-clipboard-osx-cleanup.js][cleanup model]] executes JXA
+from a publishing backend and checks replacement preservation at the final
+ownership read and write. The [[file:../../test/clipboard-osx-cleanup-native.js][native race probe]]
+injects a separate process's replacement at those boundaries and checks the
+result through an independent AppKit reader.
 
 [[file:../../test/test-clipboard-native.py][Linux native contracts]] use an
 isolated Xvfb server and a Wayland protocol fixture.  They cover Unicode,

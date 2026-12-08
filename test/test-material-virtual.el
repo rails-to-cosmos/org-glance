@@ -741,6 +741,33 @@
         (should (string-match-p "from hook" (org-glance-graph:get-content graph "a")))))))
 
 
+(ert-deftest org-glance-test:virtual-publication-refuses-renamed-legacy-family ()
+  "Keep another spelling's legacy bytes intact when a prepared edit commits."
+  (org-glance-test:with-graph graph
+    (skip-unless (file-name-case-insensitive-p (org-glance-graph:data-path graph)))
+    (let* ((id "xy")
+           (dir (org-glance-graph:headline-data-path graph id))
+           (source (org-glance-test:org-with-id "* Legacy" id))
+           (change (org-glance-test:headline id "* Draft"))
+           (moved (f-join (org-glance-graph:data-path graph) "XY")))
+      (org-glance-test:write (f-join dir "data.org") source)
+      (let* ((current (car (org-glance-version:current dir id)))
+             (event (org-glance-version:id current))
+             (receipt (org-glance-graph:prepare-edit
+                       graph :id id :contents (org-glance-headline:contents change)
+                       :metadata (org-glance-headline:metadata change)
+                       :expected-frontier (list event) :source-version event
+                       :source-digest (org-glance-version:content-sha256 current))))
+        (rename-file dir (concat dir "-moved"))
+        (rename-file (concat dir "-moved") moved)
+        (let ((refused (condition-case nil
+                           (progn (org-glance-graph:publish-edit receipt) nil)
+                         (error t))))
+          (should (file-regular-p (f-join moved "data.org")))
+          (should (equal source (f-read-text (f-join moved "data.org") 'utf-8)))
+          (should-not (org-glance-version:inventory moved))
+          (should refused))))))
+
 (ert-deftest org-glance-test:virtual-preparation-refuses-content-identity-mismatch ()
   "Preparation validates content and metadata identity before creating an event."
   (org-glance-test:with-graph graph

@@ -25,3 +25,11 @@ measurements, longer no-op samples, GC pauses and zero / 3,000 operation memory
 controls are retained in the sibling Glance author handoff. Byte indentation
 normalization preserves every read Lisp form. No installation or live migration
 occurred. Existing unrelated proposal/roadmap drafts remain outside this slice.
+
+* Shared native layout traversal
+
+Reads, resets and replacements now use =org-glance-table-config--collection=.
+Only replacements install missing parents. Explicit null and other nonobject
+parents still fail validation. The layout tests preserve no-op/reset bytes,
+nested extensions and the saved refresh receipt. The previous separate writer
+traversal is recorded in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/view/org-glance-table-config.el#L204][83dcb15]].

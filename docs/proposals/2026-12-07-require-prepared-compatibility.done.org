@@ -1,0 +1,14 @@
+#+TITLE: Require prepared compatibility writes
+#+DATE: 2026-12-07
+#+STATUS: done
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-cache.el#L1429][old compatibility projector]] accepted optional inputs and reread the WAL
+inside the transaction when the observed snapshot was empty.
+
+=org-glance-cache--project-compatibility-changes= requires the observed WAL and
+the prepared statement map. A present ID with nil statements keeps its row.
+An absent changed ID deletes its row. All row changes precede edge projection.
+
+=compatibility-batch-looks-up-each-id-once= covers the empty snapshot,
+statement-map presence, duplicate deletions and ordered edge projection.
+See [[file:../invariants.org][the compatibility work contract]].

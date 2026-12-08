@@ -292,11 +292,21 @@
         (should (= (1+ depth) (length (org-glance-version:inventory dir))))))))
 
 (ert-deftest org-glance-test:graph-unsafe-id-rejected ()
-  "Path-unsafe ids are rejected before touching the filesystem."
+  "Reject path-unsafe IDs before consulting family storage."
   (org-glance-test:with-graph graph
-    (should-error (org-glance-graph:headline-data-path graph "../escape") :type 'error)
-    (should-error (org-glance-graph:headline-data-path graph "a/b") :type 'error)
-    (should (org-glance-graph:headline-data-path graph "whitepaper-d41d8cd98f00b204"))))
+    (let ((lookup (lambda (&rest _) (throw 'lookup 'consulted))) accepted)
+      (cl-letf (((symbol-function 'org-glance-graph:data-paths) lookup)
+                ((symbol-function 'file-truename) lookup))
+        (dolist (id '("../escape" "a/b" "/absolute" "." "ab." "~" "ab~" "ab~/child" "ab\0x"))
+          (unless (eq 'rejected
+                      (catch 'lookup
+                        (condition-case nil
+                            (progn (org-glance-graph:headline-data-path graph id) 'accepted)
+                          (error 'rejected))))
+            (push id accepted))))
+      (should-not (nreverse accepted)))
+    (dolist (id '("whitepaper-d41d8cd98f00b204" "abc.def"))
+      (should (org-glance-graph:headline-data-path graph id)))))
 
 (ert-deftest org-glance-test:graph-flags-roundtrip ()
   "The `linked?'/`propertized?' projection flags compute at add and round-trip."
@@ -605,5 +615,144 @@ the two paths rather than trusting either."
         (should (equal leaf-ids
                        (mapcar #'org-glance-version:id
                                (org-glance-version:current dir "owned"))))))))
+
+(ert-deftest org-glance-test:local-family-creation-beside-portable-shards ()
+  "Place new local families beside existing portable families with shared paths."
+  (org-glance-test:with-graph graph
+    (org-glance-test:publish-config graph "{\"format\":1}")
+    (dolist (pair '(("ablong" "ab") ("xy" "xyversions")))
+      (let ((portable (car pair)) (local (cadr pair)))
+        (org-glance-graph:add graph (org-glance-test:headline portable "* Portable"))
+        (should-error (org-glance-graph:add
+                       graph (org-glance-test:headline portable "* Retagged :notification:"))
+                      :type 'user-error)
+        (let ((before (org-glance-graph:content-path graph portable)))
+          (org-glance-graph:add graph (org-glance-test:headline local "* Local :notification:"))
+          (should (file-in-directory-p (org-glance-graph:content-path graph local)
+                                       (org-glance-graph:local-data-path graph)))
+          (should (equal before (org-glance-graph:content-path graph portable)))
+          (should (equal "Portable" (org-glance-headline-metadata:title
+                                     (org-glance-graph:live-meta graph portable))))
+          (should (equal "Local" (org-glance-headline-metadata:title
+                                  (org-glance-graph:live-meta graph local)))))))))
+
+(ert-deftest org-glance-test:family-write-preserves-logical-id-case ()
+  "Keep acknowledged IDs discoverable with their original case."
+  (org-glance-test:with-graph graph
+    (skip-unless (file-name-case-insensitive-p (org-glance-graph:data-path graph)))
+    (let ((dir (org-glance-graph:headline-data-path graph "xy"))
+          (content (org-glance-test:org-with-id "* Legacy" "xy")))
+      (org-glance-test:write (f-join dir "data.org") content)
+      (should (equal content (org-glance-graph:get-content graph "xy")))
+      (should-not (org-glance-graph:get-content graph "XY")))
+    (dolist (pair '(("ab" "AB") ("mnfirst" "MNsecond")))
+      (let ((first (car pair)) (second (cadr pair)))
+        (org-glance-graph:add graph (org-glance-test:headline first "* First"))
+        (let ((before (org-glance-graph:content-path graph first))
+              (published (condition-case nil
+                             (progn
+                               (org-glance-graph:add graph
+                                 (org-glance-test:headline second "* Second"))
+                               t)
+                           (error nil))))
+          (when published
+            (should (member second (org-glance-cache--family-ids graph t)))
+            (should (equal "Second" (org-glance-headline-metadata:title
+                                     (org-glance-graph:live-meta graph second)))))
+          (should (equal before (org-glance-graph:content-path graph first)))
+          (should (member first (org-glance-cache--family-ids graph t)))
+          (should (equal "First" (org-glance-headline-metadata:title
+                                  (org-glance-graph:live-meta graph first)))))))))
+
+(ert-deftest org-glance-test:case-checks-have-linear-shard-enumeration-work ()
+  "Bound names enumerated while updating existing families in a shared shard."
+  (org-glance-test:with-graph graph
+    (skip-unless (file-name-case-insensitive-p (org-glance-graph:data-path graph)))
+    (let* ((n 16)
+           (shard (f-join (org-glance-graph:data-path graph) "zz"))
+           (ids (cl-loop for i from 1 to n collect (concat "zz" (make-string i ?a))))
+           (initial (mapcar (lambda (id) (org-glance-test:headline id "* Initial")) ids))
+           (updates (mapcar (lambda (id) (org-glance-test:headline id "* Changed")) ids))
+           (complete (symbol-function 'file-name-all-completions))
+           (list-files (symbol-function 'directory-files))
+           (entries 0))
+      (apply #'org-glance-graph:add graph initial)
+      (cl-labels ((count-entries (directory result)
+                    (when (equal (directory-file-name directory) shard)
+                      (cl-incf entries (length result)))
+                    result))
+        (cl-letf (((symbol-function 'file-name-all-completions)
+                   (lambda (prefix directory)
+                     (count-entries directory (funcall complete prefix directory))))
+                  ((symbol-function 'directory-files)
+                   (lambda (directory &rest options)
+                     (count-entries directory (apply list-files directory options)))))
+          (apply #'org-glance-graph:add graph updates)))
+      (dolist (id ids)
+        (should (equal "Changed" (org-glance-headline-metadata:title
+                                  (org-glance-graph:live-meta graph id)))))
+      (should (<= entries (* 3 n))))))
+
+(ert-deftest org-glance-test:case-rename-between-updates-refuses-stale-spelling ()
+  "Revalidate the shard after a sibling is renamed during a batch update."
+  (org-glance-test:with-graph graph
+    (skip-unless (file-name-case-insensitive-p (org-glance-graph:data-path graph)))
+    (org-glance-graph:add graph (org-glance-test:headline "zzfirst" "* First")
+                          (org-glance-test:headline "zzsecond" "* Second"))
+    (let* ((put (symbol-function 'org-glance-graph:put-content))
+           (family (org-glance-graph:headline-data-path graph "zzsecond"))
+           (parent (file-name-directory family))
+           (tmp (expand-file-name "temporary-spelling" parent))
+           (new (expand-file-name "SECOND" parent))
+           (before (org-glance-version:inventory family))
+           (calls 0))
+      (cl-letf (((symbol-function 'org-glance-graph:put-content)
+                 (lambda (g h)
+                   (when (= 2 (cl-incf calls))
+                     (rename-file family tmp)
+                     (rename-file tmp new))
+                   (funcall put g h))))
+        (should-error
+         (org-glance-graph:add graph (org-glance-test:headline "zzfirst" "* Changed")
+                               (org-glance-test:headline "zzsecond" "* Unwanted"))
+         :type 'user-error))
+      (should (= 2 calls))
+      (should (equal before (org-glance-version:inventory new))))))
+
+(ert-deftest org-glance-test:compaction-preserves-differently-cased-legacy-family ()
+  "Keep another legacy family's payload and occurrences while compacting a tombstone."
+  (org-glance-test:with-graph graph
+    (skip-unless (file-name-case-insensitive-p (org-glance-graph:data-path graph)))
+    (let* ((dir (org-glance-graph:headline-data-path graph "xy"))
+           (file (f-join dir "data.org"))
+           (content (org-glance-test:org-with-id "* Legacy" "xy"))
+           (occurrence (f-join dir "occurrences" "20260101T000000.org")))
+      (org-glance-test:write file content)
+      (org-glance-test:write occurrence content)
+      (org-glance-graph:insert
+       graph (list (org-glance-headline:metadata (org-glance-test:headline "XY" "* Peer row"))))
+      (condition-case nil (org-glance-graph:delete graph "XY") (user-error nil))
+      (should (file-regular-p file))
+      (should-not (org-glance-version:inventory dir))
+      (org-glance-graph:insert graph '((:id "XY" :tombstone t)))
+      (org-glance-graph:compact graph)
+      (should-not (org-glance-graph:purge-occurrences graph "XY"))
+      (dolist (path (list file occurrence))
+        (should (file-regular-p path))
+        (should (equal (f-read-text path 'utf-8) content))))))
+
+(ert-deftest org-glance-test:case-distinct-families-in-independent-roots ()
+  "Resolve the exact family when portable and local names differ only by case."
+  (org-glance-test:with-graph graph
+    (skip-unless (file-name-case-insensitive-p (org-glance-graph:data-path graph)))
+    (dolist (entry (list (list "AB" (org-glance-graph:data-path graph) "* Portable")
+                         (list "ab" (org-glance-graph:local-data-path graph) "* Local")))
+      (pcase-let ((`(,id ,root ,heading) entry))
+        (org-glance-test:write (f-join root id "data.org")
+                               (org-glance-test:org-with-id heading id))))
+    (dolist (entry '(("AB" "* Portable") ("ab" "* Local")))
+      (pcase-let ((`(,id ,heading) entry))
+        (should (equal (org-glance-test:org-with-id heading id)
+                       (org-glance-graph:get-content graph id)))))))
 
 (provide 'test-graph)

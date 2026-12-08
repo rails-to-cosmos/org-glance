@@ -1,0 +1,45 @@
+#+TITLE: Verification after the macOS availability decision
+
+Candidate =a17bf09ce7794a783d50b30ace7dea3a700b2a7d96513c33111674b190355155=.
+[[file:approved-candidate-manifest.json][Manifest]] covers 89 source, test, tool and build files.
+Source is 15,672 lines in 36 files (+35 from 83dcb15). Tests are 18,048
+lines in 47 files (+375), including the manual macOS restoration fixture.
+The build uses Emacs 29.2 with SQLite, Eask 0.12.9 and macOS 27.0.1.
+
+| Check | Result |
+|-------+--------|
+| =eask recompile= | 33 libraries, zero warnings |
+| =eask run command test= | 831 cases, 830 passed, one Linux platform skip, zero failures, 343.711 seconds |
+| Focused canonical ownership | 18 passed |
+| Focused checkpoint and event envelope | 21 passed |
+| =eask lint regexps= | 33 libraries, zero diagnostics |
+| =eask lint checkdoc= | 202 diagnostics, same file and message counts as the starting revision |
+| Python LOC and benchmark driver | 1 and 9 passed |
+| =git diff --check= | Clean |
+| Linux native clipboard and Xvfb handshake | 19 passed in a disposable Linux container |
+| Linux-only ERT wrapper replay | 1 passed, zero skips, under Emacs 28.2 in Podman |
+| Isolated semantic mutation replay | 22 clean controls passed, 35 mutants killed |
+| All benchmarks at N=100 | 20 matching work arrays and 14 matching fingerprints |
+| Interactive benchmarks at N=1,000 | Four matching work arrays and fingerprints, prompt-entry intervals span zero |
+| Batched insertion at N=1,000 | Matching work and fingerprint, median 15.8% faster |
+
+The structural and family-ownership review passed for this exact manifest.
+See [[file:approved-performance.org][the performance record]] for the paired intervals.
+
+The three sibling-Glance configuration fixtures match the hashes in
+[[file:../task.org::*Original candidate checks and verdict][the original candidate checks]].
+=OG_CONFIG_BENCH=1= enables the warm-read timing fixture in the full ERT run.
+The Linux native suite exercised X11 and a Wayland protocol fixture over
+real sockets. Platform evidence is reusable because the Linux production
+helpers and native test fixture match the tested inputs. The temporary
+container was removed from the existing running VM.
+
+The approved macOS scope requires refusal before clipboard publication.
+Three refusal tests exercise direct and public dispatch and an isolated
+native pasteboard. Six positive lifecycle controls remain in
+[[file:../../../../test/clipboard-osx-pending.el][the manual restoration fixture]].
+
+Release =1.65.1.0.20261208.0= changes the package version header and adds the
+Podman rule to the working conventions. All other manifest entries match.
+The release compiled 33 libraries without warnings and passed all 41 focused
+correctness and work-contract checks.

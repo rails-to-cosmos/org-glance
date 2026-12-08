@@ -1,0 +1,72 @@
+#+TITLE: Independent Astra review of the resumed clipboard repair
+#+DATE: 2026-12-07
+#+STATUS: blocked
+
+* Verdict
+
+BLOCKED in defect repair. The user retained acknowledged confidential
+publication, the configured lease lifetime, prompt cleanup after either
+helper dies, and preservation of later copies. The native regression
+reproduces on the frozen candidate. The investigated APIs provide no verified
+way to satisfy all four requirements.
+
+* Candidate and reproduction
+
+Base [[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb158]]. I verified all 88 file digests against the source, build and test
+manifest, SHA-256
+=96164a87c9211e310228b35653eea724d6076d033b9d6738cc3aa85189dc0bb2=.
+The two changed fixtures match the Git blob identities in the
+[[file:red-handoff.org][frozen regression handoff]]. Source LOC remains 15,637. Test LOC is 17,686,
+an increase of 13 lines from the base revision.
+
+I ran the following on macOS 27.0.1 with Emacs 29.2. The tests used
+synthetic values on isolated named pasteboards.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-clipboard.el \
+  --eval '(ert-run-tests-batch-and-exit "clipboard-mac-native-")'
+#+end_src
+
+The command exited 1. The native cleanup-race case passed. The native
+expiry, helper-termination and replacement-preserved cases each failed
+at publication with “Confidential clipboard publication failed”.
+
+* Diagnosis and stopping condition
+
+[[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/view/org-glance-clipboard-osx.el#L54][The publisher's array conversion]] prevents acknowledgement. Correcting
+publication exposes the separate ownership defect demonstrated in the
+[[file:red-handoff.org][successful-publication trial]]. After an independent paste and publisher
+SIGKILL, a fresh reader could still retrieve text after the three-second
+cleanup bound. The normal live-owner race control passed, including
+preservation of replacements.
+
+The [[file:probes/expiry.org][native ownership and deadline controls]] show why a fixed expiry
+cannot restore the ten-second lease and prompt cleanup after an early
+death. Published deadlines resist shortening and renewal. The guardian
+lacks conditional write authority after publisher death. Unconditionally
+replacing contents after a token or generation check can erase a copy made
+between that check and the write.
+
+The review-until-clean stopping rule applies because this cycle reproduced
+the same blocker and the available controls supply no credible new repair.
+Generalizer application, the green-baseline simplify-repo phase, and the
+final whole-repository dry review and design PASS remain pending. The
+previous [[file:../review-until-clean-2026-12-06/task.org][repository checks and performance measurements]] cover their recorded
+candidate. This resumed gate reran the four native tests.
+
+* Supplemental native review
+
+The [[file:probes/protocol.org][native protocol report]] records seven observations on macOS 27.0.1.
+Five retained the synthetic value after a prior paste. Two retained a later
+replacement. Each scenario used a newly named board, with independent
+readers. The native entry point accepts only the probe's board-name prefix.
+I reviewed the seven observations and board selection in the runner. The
+private-service replay results are the investigator's measurements.
+They establish the behavior of those requests on the tested system.
+
+The [[file:../../proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability proposal]] accurately distinguishes refusing before disclosure
+from retaining text until the original server deadline after a crash. The
+first option changes feature availability. The second changes the cleanup
+guarantee. The decision remains pending. The current production behavior
+and frozen lifecycle assertions still yield a BLOCKED verdict.

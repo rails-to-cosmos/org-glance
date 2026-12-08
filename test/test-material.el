@@ -38,6 +38,10 @@
 (ert-deftest org-glance-test:material-picker-distinguishes-empty-filter-and-repair-failure ()
   "Report verified emptiness, filtering and failed repairs separately."
   (org-glance-test:with-graph graph
+    (let ((dir (org-glance-graph:headline-data-path graph "abandoned-family")))
+      (org-glance-test:write (f-join dir "versions" ".version-staged" "data.org")
+                             "* Unpublished\n")
+      (should-not (org-glance-cache:headlines graph)))
     (cl-letf (((symbol-function 'org-glance-cache:recover)
                (lambda (&rest _) (ert-fail "verified empty graph rebuilt"))))
       (let ((err (should-error (org-glance-material:completing-read graph)

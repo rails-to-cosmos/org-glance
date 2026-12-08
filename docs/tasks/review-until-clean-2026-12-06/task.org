@@ -1,5 +1,41 @@
 #+TITLE: Repository review, 2026-12-06
-#+STATUS: blocked
+#+STATUS: done
+
+* Current pass after approval
+
+The user approved [[file:../../proposals/2026-12-07-macos-confidential-copy-availability.done.org][strict macOS refusal]] on 2026-12-07. The three refusal
+regressions are green; restoration of successful macOS publication remains
+outside this pass until its full native lifecycle contract can be met.
+The [[file:../macos-clipboard-2026-12-07/refusal-handoff.org][frozen red handoff]] preserves the prior positive acceptance tests.
+The earlier BLOCKED verdicts below describe their recorded candidates.
+
+The resumed pass implements prepared compatibility inputs, shared resolved
+TODO settings, one event-envelope serialization, ordered tree-setting keys
+and shared native-layout traversal. It also repairs family placement, literal
+ID validation, case-sensitive ownership and the Linux Xvfb test handshake.
+Later dry rounds found staging-only directories admitted as families, legacy
+case aliases reaching destructive operations and checkpoint filesystem
+witnesses mistaking scratch files or neighboring directories for authority.
+The [[file:conversation/resumed-regressions.org][frozen regression handoffs]]
+record the observations and repairs.
+
+Candidate =d076978cf12b943568f01ad59c566f0a6430a3efbdc333d517b90e19cfa81b58=
+passed 827 ERT cases with one Linux platform skip and zero unexpected results.
+The separate Linux run passed all 19 native cases. That container was removed;
+the pre-existing running VM and default connection were preserved. Candidate
+=d760cfb2aec73b2379d9507e7952f79269ec25be90e13164bbfc6f51da4ffc74=
+passed 830 ERT cases with the same platform skip and zero unexpected results.
+The subsequent checkpoint fixes pass the final full suite with 830 passes,
+one Linux platform skip and zero unexpected results on candidate =a17bf09c=.
+The same candidate killed 35 semantic mutants. All timed work arrays and
+available result fingerprints match the baseline. Median batched insertion
+at 1,000 families improves by 15.8%. Astra passed the exact candidate under
+the approved macOS refusal scope.
+
+[[file:conversation/approved-checks.org][Exact candidate checks]] ·
+[[file:conversation/approved-mutations.org][Mutation attribution]] ·
+[[file:conversation/approved-performance.org][Performance comparisons]] ·
+[[file:conversation/approved-astra-review.org][Independent Astra review]]
 
 * Scope and identity
 
@@ -16,7 +52,7 @@ Baseline physical LOC: source 15,488 across 36 files; tests 17,463 across
 45 files. These counts include every tracked file under src/ and test/,
 with org-glance.el included in source.
 
-* Baseline
+* Original baseline
 
 =eask recompile= compiled 33 libraries without warnings after resolving the
 Emacs path and installing dependencies. The ERT run used baseline production
@@ -61,7 +97,7 @@ may alias through /var and /private/var; visiting buffers must establish
 buffer-file-truename; a read can change access time while preserving file
 identity and write stamps. The corrected checks independently passed.
 
-* Structural review
+* Original structural review
 
 The three generalizer perspectives covered cross-module repetition,
 abstraction boundaries and future variant costs. The three simplification
@@ -87,14 +123,14 @@ GPG migration, paging, lazy columns, new product surfaces, plugin integrations
 and Windows clipboard support remain their existing feature proposals.
 Version-aware materialization retains its outstanding variant-resolution UI.
 
-* Mutation evidence
+* Original mutation evidence
 
 [[file:conversation/mutations.org][Twelve focused semantic mutations]] were run on isolated source copies.
 The original assertions killed seven. Strengthening the existing logical-role
 matrix and canonical rejection-envelope assertion killed all twelve.
 Each kill is attributed to an individual test; no tests were removed.
 
-* Platform evidence
+* Original platform evidence
 
 All 17 Linux native clipboard tests passed in a disposable container on the
 existing native-validation Podman VM. This exercised X11 ownership, locked
@@ -112,7 +148,7 @@ publisher termination. These experiments do not establish the strict macOS
 contract. The user explicitly retained that guarantee. See the open
 [[file:../../bugs/2026-12-06-macos-confidential-clipboard-owner-death.org][macOS blocker]].
 
-* Candidate checks and verdict
+* Original candidate checks and verdict
 
 The source/build/test manifest fingerprint is
 =8199d7d6ea43c0193faf47d6a6e693f862b7f84ec934974f2d8009d420a5a775=.

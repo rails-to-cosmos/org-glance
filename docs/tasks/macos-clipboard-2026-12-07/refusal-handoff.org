@@ -1,0 +1,43 @@
+#+TITLE: Approved macOS refusal regression handoff
+#+DATE: 2026-12-07
+
+* Frozen red
+
+Before any production edit, on [[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb158]], all three
+[[file:../../../test/test-clipboard.el][active macOS tests]] failed. Their frozen test-file Git blob is
+=cb3534e544ab9d3889dc78eacc638a80fe0ae6a6=. The public dispatcher and
+the direct backend both reached the external transport before refusal.
+The native test seeded a fresh named board with “prior value” and routed
+the actual baseline JXA transport to that board. After refusal its
+independent reader obtained empty text.
+
+#+begin_src sh
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l test/test-clipboard.el \
+  --eval '(ert-run-tests-batch-and-exit "clipboard-mac-")'
+#+end_src
+
+The approved outcome requires an exact user-error message at both entry
+points. The transport, process creation and sending, GUI selection, and
+kill-ring writes are forbidden during the call. The native test requires
+the existing text to survive. Each native access uses an isolated named
+board and synthetic text.
+
+* Pending publication controls
+
+The [[file:../../../test/clipboard-osx-pending.el][explicitly loaded acceptance fixture]] retains all six former dispatch,
+cleanup and lifecycle tests. Frozen Git blob
+=7c45790980ec669103602ca5341c2166014e9eca=. A historical run on macOS
+27.0.1 with Emacs 29.2 passed dispatch, modeled cleanup and native race
+cleanup. Expiry, helper termination and replacement failed at publication.
+The approved availability scope keeps these tests outside the active
+suite until a publishing backend is eligible for review.
+
+#+begin_src sh
+baseline_dir=$(mktemp -d)
+git show 83dcb158:src/view/org-glance-clipboard-osx.el > "$baseline_dir/org-glance-clipboard-osx.el"
+PATH=/Applications/Emacs.app/Contents/MacOS:$PATH eask emacs --batch \
+  -L test -l test/test-helpers.el -l "$baseline_dir/org-glance-clipboard-osx.el" \
+  -l test/clipboard-osx-pending.el \
+  --eval '(ert-run-tests-batch-and-exit "clipboard-mac-")'
+#+end_src

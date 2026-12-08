@@ -132,12 +132,16 @@
     (org-glance-table-config--decode section object)
     object))
 
-(defun org-glance-table-config--collection (object section)
-  "Return OBJECT's native layout SECTION, using an empty object if absent."
+(cl-defun org-glance-table-config--collection (object section &key create)
+  "Return OBJECT's native layout SECTION, creating absent objects with CREATE."
   (org-glance-table-config--fields section)
   (dolist (key (list "clients" "orgGlance" section))
-    (setq object (org-glance-config--object
-                  (gethash key object (make-hash-table :test 'equal)))))
+    (let ((child (gethash key object :missing)))
+      (when (eq child :missing)
+        (setq child (make-hash-table :test 'equal))
+        (if create (puthash key child object)
+          (cl-return-from org-glance-table-config--collection child)))
+      (setq object (org-glance-config--object child))))
   object)
 
 (cl-defun org-glance-table-config:entries (snapshot &key section)
@@ -197,19 +201,12 @@ Each edit is (SECTION KEY VALUE); nil VALUE removes that override."
              (dolist (edit edits)
                (pcase-let ((`(,section ,key ,value) edit))
                  (unless (stringp key) (org-glance-config--error "Layout key must be a string"))
-                 (org-glance-table-config--fields section)
-                 (if (null value)
-                     (remhash key (org-glance-table-config--collection object section))
-                   (let ((parent object))
-                     (dolist (name (list "clients" "orgGlance" section))
-                       (let ((child (gethash name parent :missing)))
-                         (when (eq child :missing)
-                           (setq child (make-hash-table :test 'equal))
-                           (puthash name child parent))
-                         (setq parent (org-glance-config--object child))))
-                     (puthash key (org-glance-table-config--merge
-                                   section (org-glance-table-config:encode section value)
-                                   (gethash key parent)) parent)))))
+                 (let ((parent (org-glance-table-config--collection object section :create value)))
+                   (if value
+                       (puthash key (org-glance-table-config--merge
+                                     section (org-glance-table-config:encode section value)
+                                     (gethash key parent)) parent)
+                     (remhash key parent)))))
              (let ((candidate (org-glance-config-file--make :object object)))
                (dolist (collection org-glance-table-config--collections)
                  (org-glance-table-config:entries candidate :section (car collection)))

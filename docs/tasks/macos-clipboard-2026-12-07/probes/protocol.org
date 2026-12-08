@@ -1,0 +1,35 @@
+#+TITLE: Generation-scoped pasteboard protocol controls
+
+On macOS 27.0.1, the native controls below retained the synthetic value
+after each attempted post-publication expiry or data replacement. They
+used isolated named boards, an independent holder and fresh reader processes.
+
+#+begin_src sh
+python3 docs/tasks/macos-clipboard-2026-12-07/probes/protocol.py
+#+end_src
+
+The [[file:protocol-trace.c][interposer]] records the publisher's own requests. The
+[[file:protocol.py][runner]] captures that publication's UUID, generation and change
+value. The expiry control replays the original request on its original
+connection after a successful independent read. Other controls use a separate
+connection and the recorded publication identity through the
+[[file:protocol-send.m][native sender]]. No request begins a new generation or clears a board.
+The holder releases each disposable board after the observation.
+
+#+begin_example
+expiry original-connection retained glance-synthetic
+expiry alive retained glance-synthetic
+expiry dead retained glance-synthetic
+expiry replacement retained replacement
+register-empty alive retained glance-synthetic
+register-empty dead retained glance-synthetic
+register-empty replacement retained replacement
+#+end_example
+
+For =dead= and =replacement=, the publisher receives SIGKILL after the first
+independent paste. Expiry requests ask for a deadline 0.1 seconds ahead; reads
+occur after one second. Register requests address the recorded text item and
+generation with empty data. Neither route revokes the existing text. The
+controls do not establish any supported private-protocol contract; they rule
+out the tested request shapes as a repair on this system. The
+[[file:ownership-method.org][server method inspection]] identifies the ownership and content guards.

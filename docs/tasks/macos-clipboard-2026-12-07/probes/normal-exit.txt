@@ -1,0 +1,8 @@
+item
+published ["dummy"]
+cleaned=true [""]
+post-exit 0 [""]
+declare
+published ["dummy"]
+cleaned=true [""]
+post-exit 0 [""]

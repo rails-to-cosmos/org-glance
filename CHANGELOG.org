@@ -5,6 +5,8 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.65.1.0.20261208.0
+
 ** Fixed
 
 - =headlines.jsonl= recovery preserves complete final records that lack a newline.
@@ -13,10 +15,19 @@ Notable user-facing changes.  Versions date-based
 - =org-glance-material:crypt-set= removes the selected headline's occurrence snapshots while preserving other families in that directory.
 - =org-glance-checkpoint:seal= exports portable rows, and =org-glance-checkpoint:hydrate= restores local relations from local sources.
 - =org-glance-graph:headline-data-path= resolves short IDs and sharded families independently across portable and local roots.
+- =org-glance-graph:add= creates local-tagged headlines beside portable shard directories without relocating existing families.
+- =org-glance-graph:add= refuses case-aliased family paths on case-insensitive volumes.
+- Headline search and portable checkpoint sealing and hydration ignore unpublished staging directories.
+- Portable checkpoints preserve sharded families whose IDs end in =data.org=.
+- Legacy headline reads, =org-glance-graph:delete=, editor saves and occurrence cleanup preserve exact logical IDs across case-insensitive paths.
 - =org-glance-cache:rebuild= and clean Git reconciliation keep a short headline and a sibling whose ID ends in =versions= distinct.
 - =EXTERNAL.jsonl= rotation refuses directories at notification paths.
 - =org-glance-graph= and view hooks demote auxiliary errors with =debug-on-error= enabled.
 - =make loc= counts tracked filenames containing spaces or newlines on macOS and Linux.
+
+** Removed
+
+- =org-glance-extract= refuses confidential copying on macOS until crash-safe clipboard cleanup is available.
 
 * 1.64.1.0.20261130.0
 

@@ -2,6 +2,11 @@
 #+DATE: 2026-12-06
 #+STATUS: blocked
 
+The [[file:../tasks/macos-clipboard-2026-12-07/probes/protocol.org][generation-scoped protocol controls]] and [[file:../tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][server method inspection]]
+leave owner-death cleanup unresolved. The approved [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability proposal]]
+refuses macOS confidential copy before changing the pasteboard or sending text
+to a helper. Restoring publication remains blocked.
+
 * Contract
 
 Invariant 47 requires acknowledged publication, lease expiry and cleanup that
@@ -10,8 +15,10 @@ cleanup when either the publisher or guardian is killed.
 
 * Reproduction
 
-Run =clipboard-mac-native-expiry=, =clipboard-mac-native-helper-termination=
-and =clipboard-mac-native-replacement-preserved= on macOS 27.0.1. The baseline
+Load the [[file:../../test/clipboard-osx-pending.el][pending lifecycle tests]]
+against a publishing backend to run =clipboard-mac-native-expiry=,
+=clipboard-mac-native-helper-termination= and
+=clipboard-mac-native-replacement-preserved= on macOS. The baseline
 JXA publisher's =writeObjects([item])= passes a dictionary through the bridge
 and fails publication. Constructing a native array permits publication, but
 subsequent cleanup leaves text visible to a fresh reader.
@@ -32,13 +39,21 @@ termination. The independent probes use named pasteboards and synthetic text.
 
 * Disposition
 
-The production publisher remains unchanged. The native race fixture now uses
-a native array, so it tests its intended cleanup contract. The partial
-publication repair was reverted because it enables publication without
-satisfying the cleanup contract.
+The production backend refuses confidential copy. The native race fixture
+uses a native array and remains part of the pending restoration gate.
 
 No documented cross-process ownership-conditional acquisition or expiry
 mechanism was found. Rechecking and clearing can erase a concurrent copy.
-Another sole owner retains the same owner-death failure. The user explicitly
-retained the strict macOS guarantee and review scope. A clean verdict requires
-an implementation that satisfies the native owner-death contract.
+Another sole owner retains the same owner-death failure. The user retained the
+strict cleanup guarantee and approved removing macOS copy from the active
+backend scope. Restoring the feature requires passing the native owner-death
+contract.
+
+* Follow-up, 2026-12-07
+
+The [[file:../tasks/macos-clipboard-2026-12-07/task.org][native follow-up]] confirms that private AppKit server expiration survives
+publisher death and preserves replacements at the configured deadline. It
+refuses shortening or renewal after publication and does not satisfy prompt
+cleanup after an early death. Core Pasteboard rejects guardian writes with
+=notPasteboardOwnerErr=. The strengthened pending regressions use independent
+readers and explicit SIGKILL.

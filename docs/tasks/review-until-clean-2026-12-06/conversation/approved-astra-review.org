@@ -1,0 +1,37 @@
+#+TITLE: Independent Astra review of the approved availability scope
+#+DATE: 2026-12-07
+
+* Scope and evidence
+
+This review compares [[file:approved-candidate-manifest.json][the frozen 89-file candidate]]
+=a17bf09ce7794a783d50b30ace7dea3a700b2a7d96513c33111674b190355155=
+with baseline [[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb15]].
+The candidate contains 15,672 source lines and 18,048 test lines.
+The earlier [[file:astra-review.org][blocked review]] records the previous availability contract.
+The [[file:../../../proposals/2026-12-07-macos-confidential-copy-availability.done.org][approved decision]] retains confidentiality and disables confidential copy on macOS.
+
+* Independent design assessment
+
+- Both macOS copy entry points refuse before process launch and payload transmission. An independent native reader verified the prior value of the isolated named pasteboard. Six historical restoration cases remain loadable for a future supported implementation. Linux retains its publication, deadline and ownership checks. The Xvfb fixture accepts a fragmented decimal display number through its newline under one five-second deadline.
+- Canonical ownership uses exact on-disk spelling and recognized family files. The graph revalidates the parent directory stamp before reusing a case inventory within a write batch. Tests cover a real case-only rename, portable and local names sharing a shard, public reads, material receipts, compaction, occurrence cleanup and deletion. An unrelated family's bytes survive each cleanup.
+- The checkpoint filesystem witness and SQLite projection remain independent observations. One directory walker supplies family classification to census and export. The witness reads actual immutable event inventories and regular files, preserving legitimate longer IDs whose suffix spells a reserved filename. A real portable peer added after the SQLite observation causes seal refusal. The same test seals and hydrates a graph containing abandoned staging entries.
+- Compatibility publication consumes the caller's prepared rows and observed headlines. Tests distinguish a present empty value, a missing value and an empty observation. Envelopes serialize once per observed event. TODO meaning resolves once per operation through the caller's context. Each contract counts work at its actual production boundary.
+- Ordered tree-setting keys have one definition for reading, writing, completion and the policy fingerprint. Key-specific validation and migration retain their individual contracts. The native table-layout traversal shares branch lookup and creation across its levels. Removing an absent layout preserves the tree. Explicit JSON null at any level still fails validation. Baseline policy and serialization probes and sixteen focused layout cases preserved existing behavior.
+
+* Test efficacy and future variants
+
+The [[file:resumed-regressions.org][frozen regression handoffs]] identify the original failing observations. The [[file:approved-mutations.org][isolated mutation replay]] passed all 22 clean controls and killed all 35 semantic mutants on this exact candidate. Thirty-two mutants had one failing control. Every manifest entry matched after the replay.
+
+A future tree field adds its key once and supplies its field-specific handling. A new compatibility producer must provide its prepared evidence at the call boundary. An additional storage artifact must satisfy both family ownership and checkpoint admission. Changes to predicate spelling, stale receipts and reserved family names have independent test oracles. Existing view/table architecture proposals and automatic ERT discovery remain separate work. The table configuration fixtures currently rely on explicit load ordering. The prior SQL query generalization remains rejected on its measured reader cost.
+
+* Gate
+
+All 831 ERT cases completed in 343.711 seconds. There were 830 passes and one Linux-only skip on macOS. The independent Linux native run passed all 19 cases. All 33 libraries compiled without warnings. Regex lint was clean, and checkdoc reported 202 diagnostics, matching the baseline count. The Python LOC and benchmark-driver checks passed.
+
+All twenty [[file:approved-performance.org][broad workloads]] had equal work arrays and all fourteen available fingerprints matched. The small positive paired interval on cold crypt open accompanied a median increase of 0.013 ms, zero observed families and zero garbage collections. One fast baseline process accounted for the largest pair difference. Plain warm lookup shifted 0.1 microseconds with an interval touching zero on its unchanged fast path.
+
+At 1,000 families the three prompt-entry intervals spanned zero. Automatic selection increased 0.183 ms in median and its paired interval was +0.011 to +0.910 ms. The candidate list, decode work and editor-open path matched, and the change in direction at 100 families and the single low baseline process support ordinary timing variation. Batched insertion at 1,000 families improved from 21,049.602 ms to 17,721.749 ms. All three process pairs improved, all fifteen work samples matched and the result fingerprint was equal. [[file:approved-interactive.json][Picker measurements]] and [[file:approved-insertion.json][insertion measurements]] retain the individual samples.
+
+* Verdict
+
+PASS for the exact manifest under the approved macOS availability contract. The production, test and build identities stayed fixed through the full suite, isolated mutation replay and timing comparisons. The dry review found no remaining actionable defect or unexplained work regression in this scope. The historical macOS restoration tests and separately scoped architecture proposals retain their documented status.

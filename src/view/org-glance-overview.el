@@ -191,11 +191,12 @@ Prefix the pragmas FILTER's tags agree on; select by their cycle's done-set."
              (context
               (or (gethash key contexts)
                   (let* ((file (org-glance-tag-config:declaration-keywords declarations))
-                         (cycles (org-glance-config:native-keywords settings file tags declarations))
+                         (resolved (org-glance-config:native-context
+                                    settings :file file :tags tags :declarations declarations))
                          (header (mapconcat (lambda (cycle)
                                               (concat "#+TODO: " (string-join (cdr cycle) " ") "\n"))
-                                            cycles ""))
-                         (done (cdr (org-glance-config:keywords settings file tags)))
+                                            (cdr resolved) ""))
+                         (done (cdar resolved))
                          (predicate (org-glance-filter:predicate
                                      (if (or (not (plist-member spec :done))
                                              (plist-member spec :done-keywords)) spec
@@ -210,8 +211,9 @@ Prefix the pragmas FILTER's tags agree on; select by their cycle's done-set."
                         (org-glance-org-presentation--make :header (car context))) scopes)))))
     (cons (nreverse selected)
           (if scopes (org-glance-config:compatible-header (nreverse scopes))
-            (mapconcat (lambda (cycle) (concat "#+TODO: " (string-join (cdr cycle) " ") "\n"))
-                       (org-glance-config:native-keywords settings nil nil) "")))))
+            (or (car (gethash '(nil nil) contexts))
+                (mapconcat (lambda (cycle) (concat "#+TODO: " (string-join (cdr cycle) " ") "\n"))
+                           (org-glance-config:native-keywords settings nil nil) ""))))))
 
 (defun org-glance-overview--dependency (graph filter)
   "Return FILTER's Overview receipt for GRAPH, ignoring empty SQLite WALs."
@@ -420,7 +422,8 @@ A manifest hit fetches no Rows; transient filters always render."
   (org-glance-material:open-link (org-glance-overview--headline-at-point)))
 
 (cl-defun org-glance-overview:extract ()
-  "Extract a key-value pair from the headline at point."
+  "Extract a key-value pair from the headline at point.
+Confidential copying is unavailable on macOS."
   (interactive)
   (org-glance-material:extract (org-glance-overview--headline-at-point)))
 

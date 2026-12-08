@@ -25,6 +25,12 @@
 (defvar org-glance-graph--checked-storage nil
   "Graphs whose canonical formats were checked for the current operation.")
 
+(defvar org-glance-graph--family-components nil
+  "Stamped exact directory names observed during one add batch.")
+
+(defvar org-glance-graph--family-events-function #'org-glance-version:inventory
+  "Function returning the published event IDs below a family directory.")
+
 (defmacro org-glance-graph--with-source-context (&rest body)
   "Run BODY with operation-local family, payload and parsing observations."
   (declare (indent 0))
@@ -728,34 +734,113 @@ The directory is per-machine and git-ignored (`--ensure-gitignore')."
    graph :headline-meta
    (lambda () (-> (f-join (org-glance-graph:meta-path graph) "headlines.jsonl") (file-truename)))))
 
+(defsubst org-glance-graph--family-path (data id)
+  "Return the path for validated ID below DATA."
+  (if (> (length id) 2)
+      (f-join data (substring id 0 2) (substring id 2))
+    (f-join data id)))
+
+(defun org-glance-graph--family-directory-p (path)
+  "Test for published events or a legacy payload in PATH."
+  (or (file-regular-p (f-join path "data.org"))
+      (funcall org-glance-graph--family-events-function path)))
+
 (cl-defun org-glance-graph:headline-data-path (graph id)
   "Return the directory of ID's data blob in GRAPH; signal on an unsafe ID.
 Ids longer than two characters shard by their first two."
+  (file-truename (org-glance-graph--headline-data-path graph id)))
+
+(defun org-glance-graph--headline-data-path (graph id)
+  "Return GRAPH's selected family path using ID's authored spelling."
   (cl-check-type graph org-glance-graph)
   (cl-check-type id string)
   ;; invariant 6: path-check with `error' -- `cl-assert' can be compiled out.
-  (when (or (string-empty-p id) (string-match-p "/" id) (string-match-p "\\.\\." id))
+  (when (or (string-empty-p id) (string-match-p "[/\0]\\|\\.\\." id)
+            (equal id ".") (eq (aref id 0) ?~)
+            (and (> (length id) 2)
+                 (or (eq (aref id 2) ?~)
+                     (and (= (length id) 3) (eq (aref id 2) ?.)))))
     (error "Unsafe ORG_GLANCE_ID for content-addressable path: %S" id))
   (let* ((paths
           (mapcar
-           (lambda (data)
-             (file-truename
-              (if (> (length id) 2)
-                  (f-join data (substring id 0 2) (substring id 2))
-                (f-join data id))))
+           (lambda (data) (org-glance-graph--family-path data id))
            (org-glance-graph:data-paths graph)))
          (local (cadr paths))
          (existing
           (when (file-directory-p local)
             (cl-remove-if-not
              (lambda (path)
-               (or (file-regular-p (f-join path "data.org"))
-                   (org-glance-version:inventory path)))
+               (and (org-glance-graph--family-directory-p path)
+                    (org-glance-graph--exact-family-path-p path id)))
              paths))))
     (pcase existing
       ('() (car paths))
       (`(,path) path)
       (_ (error "Headline %s exists in portable and local storage" id)))))
+
+(defun org-glance-graph--directory-entry-names (directory)
+  "Return a spelling index for DIRECTORY's current entries."
+  (let* ((path (directory-file-name directory))
+         (stamp (org-glance-storage--record-stamp path))
+         (held (and stamp org-glance-graph--family-components
+                    (gethash path org-glance-graph--family-components))))
+    (if (and held (equal stamp (car held))) (cdr held)
+      (let ((entries (make-hash-table :test #'equal)))
+        (dolist (name (directory-files directory nil directory-files-no-dot-files-regexp t))
+          (puthash name t entries))
+        (unless (equal stamp (org-glance-storage--record-stamp path))
+          (user-error "Headline parent changed during spelling check: %s" directory))
+        (when (and stamp org-glance-graph--family-components)
+          (puthash path (cons stamp entries) org-glance-graph--family-components))
+        entries))))
+
+(defun org-glance-graph--ensure-family-component (path)
+  "Create PATH or require an existing directory with the exact spelling."
+  (condition-case nil
+      (make-directory path)
+    (file-already-exists
+     (unless (and (file-directory-p path) (org-glance-graph--exact-component-p path))
+       (user-error "Headline path conflicts with an existing spelling: %s" path)))))
+
+(defun org-glance-graph--exact-component-p (path)
+  "Return non-nil when PATH's basename has its exact spelling on disk."
+  (let ((name (file-name-nondirectory path))
+        (parent (file-name-directory path)))
+    (if org-glance-graph--family-components
+        (gethash name (org-glance-graph--directory-entry-names parent))
+      (let ((case-fold-search nil))
+        (directory-files parent nil (concat "\\`" (regexp-quote name) "\\'") t 1)))))
+
+(defun org-glance-graph--exact-family-path-p (path id)
+  "Return non-nil when PATH's spelling can address the logical ID."
+  (or (not (file-name-case-insensitive-p path))
+      (and (org-glance-graph--exact-component-p path)
+           (or (<= (length id) 2)
+               (org-glance-graph--exact-component-p
+                (directory-file-name (file-name-directory path)))))))
+
+(defun org-glance-graph--spelled-family-directory (graph id)
+  "Return GRAPH's directory for ID, or nil for another ID's case alias."
+  (let ((path (org-glance-graph--headline-data-path graph id)))
+    (when (or (not (file-directory-p path))
+              (org-glance-graph--exact-family-path-p path id))
+      (file-truename path))))
+
+(defun org-glance-graph--writable-family-directory (graph id)
+  "Return GRAPH's directory for ID or refuse a conflicting spelling."
+  (or (org-glance-graph--spelled-family-directory graph id)
+      (user-error "Headline %s conflicts with an existing spelling" id)))
+
+(defun org-glance-graph--ensure-family-directory (path id)
+  "Create PATH for validated ID and protect its spelling on insensitive volumes."
+  (if (file-name-case-insensitive-p path)
+      (let ((parent (directory-file-name (file-name-directory path))))
+        (if (> (length id) 2)
+            (progn (f-mkdir-full-path (file-name-directory parent))
+                   (org-glance-graph--ensure-family-component parent))
+          (f-mkdir-full-path parent))
+        (org-glance-graph--ensure-family-component path))
+    (f-mkdir-full-path path)))
 
 (defun org-glance-graph--version-family-id (data path)
   "Return the logical family ID of event file PATH below DATA, or nil."
@@ -768,16 +853,20 @@ Ids longer than two characters shard by their first two."
 
 (cl-defun org-glance-graph:content-path (graph id)
   "Return ID's sole current snapshot path in GRAPH, or its legacy creation path.
+Return nil for a legacy path belonging to another logical ID.
 Signal a `user-error' when ID has concurrent leaves of either kind."
-  (let* ((dir (org-glance-graph:headline-data-path graph id))
-         (leaves (org-glance-version:current dir id)))
-    (pcase leaves
-      ('() (f-join dir "data.org"))
-      (`(,version)
-       (if (eq 'snapshot (org-glance-version:kind version))
-           (f-join (org-glance-version:directory version) "data.org")
-         (f-join dir "data.org")))
-      (_ (user-error "Headline %s has %d current variants" id (length leaves))))))
+  (let* ((raw (org-glance-graph--headline-data-path graph id))
+         (dir (file-truename raw))
+         (leaves (org-glance-version:current dir id))
+         (legacy (f-join dir "data.org")))
+    (when (cdr leaves)
+      (user-error "Headline %s has %d current variants" id (length leaves)))
+    (let ((path (if (and leaves (eq 'snapshot (org-glance-version:kind (car leaves))))
+                    (f-join (org-glance-version:directory (car leaves)) "data.org")
+                  legacy)))
+      (when (or (not (equal path legacy)) (not (file-regular-p legacy))
+                (org-glance-graph--exact-family-path-p raw id))
+        path))))
 
 (defconst org-glance-graph--default-headline-history-depth 10)
 
@@ -810,7 +899,7 @@ Capture sealed CONTENTS, METADATA, EXPECTED-FRONTIER and authored REVISION.
 SOURCE-VERSION and SOURCE-DIGEST identify the editing source.
 REQUIRE-CANDIDATE refuses a source rejected before publication."
   (org-glance-graph--check-storage graph)
-  (let* ((dir (org-glance-graph:headline-data-path graph id))
+  (let* ((dir (org-glance-graph--writable-family-directory graph id))
          (settings (org-glance-config:current graph)))
     (unless (and (equal id (org-glance-headline-metadata:id metadata))
                  (equal id (org-glance-headline:id
@@ -841,7 +930,9 @@ Errors and quits leave RECEIPT retryable, including after event rename."
              (id (org-glance-publication:id receipt))
              (version (org-glance-publication:version receipt))
              (final (org-glance-version:directory version))
-             (dir (org-glance-graph:headline-data-path graph id)))
+             (dir (org-glance-graph--writable-family-directory graph id)))
+        (unless (equal final (org-glance-version:path dir (org-glance-version:id version)))
+          (user-error "Headline %s changed storage location; save refused" id))
         (if (file-exists-p final)
             (unless (and
                      (equal (f-read-text (f-join final "meta.json") 'utf-8-unix)
@@ -893,22 +984,23 @@ Return the file path, or nil if HEADLINE has no id."
   (cl-check-type graph org-glance-graph)
   (cl-check-type headline org-glance-headline)
   (when-let* ((id (org-glance-headline:id headline)))
-    (let* ((dir (org-glance-graph:headline-data-path graph id))
+    (let* ((path (org-glance-graph--headline-data-path graph id))
            (settings (org-glance-config:current graph))
            (local (and settings (org-glance-config:local-tags-p
                                  settings (org-glance-headline:tags headline))))
-           (_ (when (and local (file-directory-p dir)
-                         (file-in-directory-p dir (org-glance-graph:data-path graph)))
+           (established (and local (org-glance-graph--family-directory-p path)
+                             (org-glance-graph--exact-family-path-p path id)))
+           (_ (when (and established
+                         (file-in-directory-p path (org-glance-graph:data-path graph)))
                 (user-error "Local tags require explicit localization of family %s" id)))
-           (dir (if (and local (not (file-directory-p dir)))
-                    (if (> (length id) 2)
-                        (f-join (org-glance-graph:local-data-path graph) (substring id 0 2) (substring id 2))
-                      (f-join (org-glance-graph:local-data-path graph) id))
-                  dir))
+           (path (if (and local (not established))
+                     (org-glance-graph--family-path (org-glance-graph:local-data-path graph) id)
+                   path))
+           (_ (org-glance-graph--ensure-family-directory path id))
+           (dir (file-truename path))
            (observation (org-glance-graph--observation-for-write dir id))
            (history (org-glance-version-observation:history observation))
            (leaves (org-glance-version-observation:leaves observation)))
-      (f-mkdir-full-path dir)
       (let* ((candidates (org-glance-version:candidates history :leaves leaves))
              (_ (when (> (length candidates) 1)
                   (user-error "Headline %s has %d current variants"
@@ -927,17 +1019,13 @@ Return the file path, or nil if HEADLINE has no id."
          (or org-glance-version--payloads (make-hash-table :test #'equal))))
     (cl-check-type graph org-glance-graph)
     (cl-check-type id string)
-    (let* ((dir (org-glance-graph:headline-data-path graph id))
-           (path (org-glance-graph:content-path graph id))
-           (held
-            (if (f-file? path) path
-              (cl-find-if
-               #'f-file?
-               (mapcar (lambda (version)
-                         (f-join (org-glance-version:directory version) "data.org"))
-                       (reverse (org-glance-version:history dir id)))))))
-      (when held
-        (org-glance-version--read-payload held)))))
+    (when-let* ((path (org-glance-graph:content-path graph id)))
+      (if (f-file? path) (org-glance-version--read-payload path)
+        (when-let* ((dir (org-glance-graph--spelled-family-directory graph id))
+                    (held (cl-loop for version in (reverse (org-glance-version:history dir id))
+                                   for source = (f-join (org-glance-version:directory version) "data.org")
+                                   when (f-file? source) return source)))
+          (org-glance-version--read-payload held))))))
 
 (cl-defun org-glance-graph:get-content (graph id)
   "Return ID's stored contents in GRAPH, even if tombstoned, or nil if none.
@@ -986,7 +1074,8 @@ Full headlines also persist their contents (invariant 5)."
                                   headline))
                               headlines))
       ;; invariant 5: metadata FIRST, so a projection error writes nothing.
-      (let ((specs (mapcar #'org-glance-headline:metadata* headlines)))
+      (let ((specs (mapcar #'org-glance-headline:metadata* headlines))
+            (org-glance-graph--family-components (make-hash-table :test #'equal)))
         (dolist (headline headlines)
           (when (org-glance-headline? headline)
             (org-glance-graph:put-content graph headline)))
@@ -1054,7 +1143,7 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
   (cl-check-type graph org-glance-graph)
   (cl-check-type id string)
   (when-let* ((spec (org-glance-graph--tombstone-spec graph id)))
-    (let* ((dir (org-glance-graph:headline-data-path graph id))
+    (let* ((dir (org-glance-graph--writable-family-directory graph id))
            (observation (org-glance-graph--observation-for-write dir id))
            (history (org-glance-version-observation:history observation))
            (leaves (org-glance-version-observation:leaves observation)))
@@ -1157,8 +1246,10 @@ Repeaters on body-only timestamps are invisible here."
 
 (cl-defun org-glance-graph:occurrences-path (graph id)
   "Return the directory of ID's occurrence snapshots in GRAPH, maybe absent.
-Holds one immutable `<STAMP>.org' per completed repetition (invariant 5)."
-  (f-join (org-glance-graph:headline-data-path graph id) "occurrences"))
+Return nil for another ID's case alias.  The directory holds one immutable
+`<STAMP>.org' per completed repetition (invariant 5)."
+  (when-let* ((dir (org-glance-graph--spelled-family-directory graph id)))
+    (f-join dir "occurrences")))
 
 (cl-defun org-glance-graph:occurrences (graph id)
   "Return ID's occurrence snapshots in GRAPH as (STAMP . PATH), newest first.
@@ -1170,7 +1261,7 @@ The filenames are the index; STAMP sorts lexically."
 
 (defun org-glance-graph--occurrence-files (dir)
   "Return the occurrence snapshots directly below DIR."
-  (when (file-directory-p dir)
+  (when (and dir (file-directory-p dir))
     (cl-remove-if-not
      (lambda (path)
        (and (file-regular-p path) (not (equal (file-name-nondirectory path) "data.org"))))
@@ -1178,14 +1269,18 @@ The filenames are the index; STAMP sorts lexically."
 
 (defun org-glance-graph:purge-occurrences (graph id)
   "Delete ID's occurrence snapshots in GRAPH and return whether any were removed."
-  (let ((dir (org-glance-graph:occurrences-path graph id)))
-    (if (file-symlink-p dir)
-        (progn (delete-file dir) t)
-      (let ((files (org-glance-graph--occurrence-files dir)))
-        (mapc #'delete-file files)
-        (when (and (file-directory-p dir) (directory-empty-p dir))
-          (delete-directory dir))
-        (and files t)))))
+  (when-let* ((dir (org-glance-graph:occurrences-path graph id)))
+    (org-glance-graph--purge-occurrences-in dir)))
+
+(defun org-glance-graph--purge-occurrences-in (dir)
+  "Remove occurrence snapshots in DIR and return whether any were removed."
+  (if (file-symlink-p dir)
+      (progn (delete-file dir) t)
+    (let ((files (org-glance-graph--occurrence-files dir)))
+      (mapc #'delete-file files)
+      (when (and (file-directory-p dir) (directory-empty-p dir))
+        (delete-directory dir))
+      (and files t))))
 
 (cl-defun org-glance-graph--metas (graph &optional ids)
   "Return GRAPH's live metadata, or just that of IDS, skipping unknown ones."
@@ -1886,17 +1981,17 @@ them (invariant 1).  Reap other orphans; idempotent."
 (defun org-glance-graph--compact-dead-content (graph id)
   "Remove ID's obsolete legacy data and occurrences in GRAPH.
 Preserve the immutable event history."
-  (let* ((dir (org-glance-graph:headline-data-path graph id))
-         (inventory (org-glance-version:inventory dir)))
-    (when (or (null inventory)
-              (pcase (org-glance-version:current dir id)
-                (`(,version) (eq 'tombstone (org-glance-version:kind version)))))
-      (org-glance-graph:purge-occurrences graph id)
-      (unless inventory
-        (let ((legacy (f-join dir "data.org")))
-          (when (file-regular-p legacy) (delete-file legacy)))
-        (when (and (file-directory-p dir) (directory-empty-p dir))
-          (delete-directory dir))))))
+  (when-let* ((dir (org-glance-graph--spelled-family-directory graph id)))
+    (let ((inventory (org-glance-version:inventory dir)))
+      (when (or (null inventory)
+                (pcase (org-glance-version:current dir id)
+                  (`(,version) (eq 'tombstone (org-glance-version:kind version)))))
+        (org-glance-graph--purge-occurrences-in (f-join dir "occurrences"))
+        (unless inventory
+          (let ((legacy (f-join dir "data.org")))
+            (when (file-regular-p legacy) (delete-file legacy)))
+          (when (and (file-directory-p dir) (directory-empty-p dir))
+            (delete-directory dir)))))))
 
 (cl-defun org-glance-graph:compact (graph)
   "Merge all of GRAPH's segments into one, dropping superseded and dead records.

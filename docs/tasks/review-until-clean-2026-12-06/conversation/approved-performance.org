@@ -1,0 +1,57 @@
+#+TITLE: Performance after the macOS availability decision
+
+Candidate =a17bf09ce7794a783d50b30ace7dea3a700b2a7d96513c33111674b190355155=.
+Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/83dcb15802b28720c2dad8d353ec5c54a708b5d2][83dcb15]].
+Three alternating process pairs, five samples per process, with isolated
+compiled revisions and disposable stores. The manifest matched immediately
+before the timing run. The full suite and mutation replay had exited.
+
+* Broad comparison
+
+=python3 tools/bench.py all --baseline 83dcb15 --quick --sizes 100 --samples 5 --pairs 3=
+covers 20 workloads, with the material harness on its default ten-family
+fixture. Work arrays match in all rows and fingerprints match in all 14
+rows that provide them. [[file:approved-performance.json][Raw results]].
+
+| Workload | Baseline median ms | Candidate median ms |
+|----------+--------------------+---------------------|
+| Batched insertion | 1,627.83 | 1,396.68 |
+| Property index cold fill | 741.14 | 553.76 |
+| Full Overview refresh | 9.129 | 8.581 |
+| Reindex | 1,039.90 | 680.71 |
+| Encrypted editor open | 5.830 | 5.843 |
+
+Encrypted open paired medians were 5.850/4.958/5.830 ms in the baseline
+and 5.875/5.597/5.843 ms in the candidate. The unusually fast second
+baseline process accounts for most of the positive paired estimate.
+Both revisions report zero family observations and zero collections. Plain
+warm editor lookup varies by about a tenth of a microsecond per call and
+uses the unchanged warm registry path.
+
+* Completion at 1,000 families
+
+=python3 tools/bench.py interactive --baseline 83dcb15 --quick --samples 5 --pairs 3=
+produced matching fingerprints and work arrays for all four workloads.
+Each prompt entry decoded zero rows. Selecting an editor decoded two rows
+in both revisions. [[file:approved-interactive.json][Raw results]].
+
+| Workload | Baseline median ms | Candidate median ms | Paired interval ms |
+|----------+--------------------+---------------------+--------------------|
+| Overview before prompt | 2.678 | 2.554 | −0.227 to +0.240 |
+| Materialize before prompt | 7.823 | 7.866 | −0.121 to +0.183 |
+| Open before prompt | 7.980 | 7.879 | −0.195 to +0.409 |
+| Materialize automatic selection | 10.573 | 10.756 | +0.011 to +0.910 |
+
+The first baseline automatic selection process measured 9.955 ms, versus
+10.573 and 10.717 ms for the other baseline processes. The paired deltas
+were +0.910, +0.011 and +0.138 ms. The N=100 automatic selection medians
+slightly improve and the paired interval spans zero.
+
+* Batched insertion at 1,000 families
+
+=python3 docs/tasks/review-until-clean-2026-12-06/conversation/bench-insert.py graph --baseline 83dcb15 --quick --sizes 1000 --samples 5 --pairs 3=
+uses the original graph insertion measurement. The fingerprint and all 15
+work arrays match. Median insertion falls from 21,049.60 to 17,721.75 ms
+(15.8%). All three process pairs improve. The mean paired delta is −4,053.65
+ms with interval −5,909.21 to −2,013.23 ms.
+[[file:approved-insertion.json][Raw results]].

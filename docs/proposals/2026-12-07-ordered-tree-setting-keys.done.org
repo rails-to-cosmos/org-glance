@@ -1,0 +1,25 @@
+#+TITLE: Share the ordered tree-setting keys
+#+DATE: 2026-12-07
+#+STATUS: done
+
+* Pattern
+
+Tree validation, policy fingerprinting, writes and completion maintain the
+same six key names independently in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-config.el#L273][=src/data/org-glance-config.el=]].
+
+* Change
+
+Define =org-glance-config--tree-fields= in the existing =policy/1= order and
+reuse it at those four sites. Decode retains each key's predicate, default
+and normalization. The old pragma importer retains its historical mappings.
+Adding a key then requires one declaration and its own decoding rule.
+
+* Verification
+
+Default and populated =policy/1= fingerprints and decoded values match the
+baseline byte for byte. Six configuration contracts pass, including the shared
+vectors and tree-setting writes. The completion list retains its order.
+The ordered metadata schema in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-graph.el#L88][=src/data/org-glance-graph.el=]] is a precedent.
+
+The source change adds nine lines and removes nine lines. Future fields add
+their name to one list.
