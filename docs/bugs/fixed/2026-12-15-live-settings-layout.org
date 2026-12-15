@@ -1,0 +1,23 @@
+#+TITLE: Live settings retain an obsolete record after upgrade
+#+DATE: 2026-12-15
+
+* Symptom
+Opening Material in a running Emacs after upgrading to workflow graph role
+cycles reads missing slot 9 from an eight-field settings record.
+
+* Reproduction
+Retain an earlier settings record in an open graph, then load the current
+package and open a headline or refresh settings at the same JSON revision.
+A delayed layout save can retain the same obsolete record in its receipt.
+The [[file:../../reports/2026-12-15-settings-03-receipt-red.org][frozen regression handoff]]
+records all three cases on the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L636][baseline settings owner]].
+The [[file:../../reports/2026-12-15-settings-21-source-red.org][source reload regression]]
+covers a session that loads the settings source while retaining older utilities.
+
+* Resolution
+The settings owner checks the record layout before reuse and rebuilds the
+observation from current JSON. A failed reload can restore a retained snapshot
+that passes current validation. Reload notifications use a local error handler
+that also runs when older utilities are loaded.
+Independent validation is recorded in the
+[[file:../../reports/2026-12-15-settings-23-integration-review.org][integration review]].

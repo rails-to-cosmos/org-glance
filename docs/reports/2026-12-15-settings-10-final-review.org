@@ -1,0 +1,86 @@
+#+title: Independent live settings design and performance review
+#+date: 2026-12-15
+
+* Verdict
+PASS for the settings cache, reload recovery, delayed layout receipts and their
+Org callers on [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] with the following SHA-256 identities.
+I recomputed all 17 entries in the [[file:2026-12-15-settings-evidence/candidate-manifest.json][candidate manifest]] and its compact JSON
+file-list SHA-256 =56f5e97276ccb876dd8c9fa69bcd81ade67a7139b6b4d90553baf78ce2b42d62=.
+The [[file:2026-12-15-settings-08-initial-review.org][first review]] findings are closed.
+
+| File | SHA-256 | Lines |
+|---+---+---|
+| [[file:../../src/data/org-glance-config.el][org-glance-config.el]] | 4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15 | 774 → 800 |
+| [[file:../../test/test-config.el][test-config.el]] | 8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60 | 1039 → 1108 |
+| [[file:../../test/test-settings.el][test-settings.el]] | 3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81 | 501 → 505 |
+
+* Design
+- The [[file:2026-12-15-settings-19-boundaries-final.org][boundary review]] confirms the owner checks the record type and constructor length at reuse. The [[file:../invariants.org][append-only slot rule]] requires a separate marker for an incompatible same-length change.
+- A matching disk revision permits validation reuse only with compatible typed settings. The graph installs the snapshot, typed settings and both keys together before notifying Org. A failed reload attempts to restore the previous snapshot, and a later valid disk correction succeeds. When neither source validates, the disk error reaches the caller.
+- The [[file:2026-12-15-settings-18-patterns-final.org][caller review]] confirms the prompt, decoder and setter share one ordered list. The discarded initialization read is gone. Preserve independent fingerprint ordering and the table editor's defensive refusal at its own boundary.
+
+* Independent execution
+I ran the [[file:2026-12-15-settings-03-receipt-red.org][three regressions]] and ten neighboring checks on Linux with GNU Emacs 31.1.90 and Eask. All passed, including both paired JSON vector fixtures, unchanged observation identity, file read work, native contexts, error recovery, and layout validation, recency and retry.
+The [[file:2026-12-15-settings-evidence/review-fixtures.org][review fixtures]] and [[file:2026-12-15-settings-evidence/optimized-review.org][source and compiled access checks]] also passed.
+
+- I loaded the [[https://github.com/rails-to-cosmos/org-glance/blob/820372a12b8064728a50a63284c02d79a78113d6/src/data/org-glance-config.el#L12-L14][prior decoder]], edited an open Material and loaded both source and compiled candidates in separate runs. The existing context retained PLAN and local storage, gained WAITING, preserved text, modified state and point, and completed SQLite reconciliation.
+- Repeating the upgrade after damaging the test graph's JSON preserved these editor properties, exposed a reload warning and launched no worker from invalid input.
+- The tree command offered all six editable fields in the established order. Each write survived a fresh disk decode. An unknown setting was rejected at both validation boundaries.
+
+* Test efficacy
+The unchanged control passed all 12 selected tests. The [[file:2026-12-15-settings-evidence/optimized-mutations.txt][per-mutant failures]] cover all 15 isolated variants. Eight variants failed exactly one test. Each of the 12 tests failed at least one variant. Retain the five tests without a unique failure because they exercise distinct validation, error reporting, identity and retry contracts.
+
+| Test | Killed | Unique |
+|---+---+---|
+| =org-glance-config-test-cold-invalid-does-not-fallback= | 1 | 0 |
+| =org-glance-config-test-presentation-reload-does-not-reparse= | 1 | 1 |
+| =org-glance-config-test-runtime-authority-and-errors= | 2 | 0 |
+| =org-glance-config-test-unchanged-observation-reuses-typed-settings= | 1 | 0 |
+| =org-glance-config-test-upgrade-invalid-roles= | 4 | 0 |
+| =org-glance-config-test-upgrade-layout-receipt= | 2 | 1 |
+| =org-glance-config-test-upgrade-live-settings= | 6 | 2 |
+| =org-glance-settings-test-json-authority-skips-migration-work= | 1 | 1 |
+| =org-glance-settings-test-unmigrated-batch-never-prompts= | 1 | 1 |
+| =org-glance-table-config-test-delayed-receipt-observes-newer-bytes= | 1 | 1 |
+| =org-glance-table-config-test-preparation-failure-retains-saved-receipt= | 2 | 0 |
+| =org-glance-table-config-test-prepared-refresh-reuses-validation= | 2 | 1 |
+
+The [[file:2026-12-15-settings-20-tests-final.org][test review]] verified the attribution and the four strengthened work checks. The recorded migration variants ran with the suite's isolated configuration defaults.
+
+* Build and scope
+I checked the [[file:2026-12-15-settings-17-author-performance.org][author verification]], full ERT output and lint evidence.
+Of 821 tests, 817 passed and four macOS-only clipboard tests skipped on Linux.
+Those skips are outside the settings path. Both shared JSON vector fixtures ran.
+The 33-file byte compilation was clean.
+Checkdoc and relint still report baseline diagnostics. I accept these scoped skips.
+
+- The existing file headers and missing TEXT argument in the tag-name documentation are outside the changed functions.
+- The two validation messages begin with exact configuration literals =todoCycles= and =notification=.
+- The unchanged tag character class repeats an underscore. The fingerprint escape class repeats a backslash. Neither controls record reuse. Changes to tag admission or protocol escaping need their own compatibility checks.
+
+* Performance
+PASS. I recalculated 310 records from the [[file:2026-12-15-settings-evidence/pinned-optimized.jsonl][31 pinned pairs]] and 150 from the [[file:2026-12-15-settings-evidence/pinned-control.jsonl][15 baseline control pairs]].
+The [[file:2026-12-15-settings-16-performance-review.org][earlier lookup cost]] is resolved. Each warm accessor reads the graph
+observation once, checks the settings type and length and uses its named
+field directly. I checked the compiled instructions and exercised the
+runtime helper without inlining. The bytecode under test had SHA-256
+=69209fec9e4e2b8605b6858c195f6ceb0c1cd4cb0dcdcaccd0b05ca7420a2d52=.
+
+The [[file:2026-12-15-settings-09-performance.org][measurement report]] matches the [[file:../invariants.org::*Settings observation reuse — 2026-12-15][published table]] at its displayed precision.
+Wall times are microseconds per operation, summarized over batch means.
+The last column is the median of paired percentage differences for CPU time.
+
+| Workload | Median before | After | p95 before | After | CPU change |
+|---+---+---+---+---+---|
+| Current | 0.261 | 0.225 | 0.285 | 0.250 | −13.81% |
+| Parsing key | 0.397 | 0.308 | 0.421 | 0.325 | −22.61% |
+| Presentation key | 0.395 | 0.310 | 0.418 | 0.326 | −21.83% |
+| Snapshot | 0.399 | 0.307 | 0.421 | 0.333 | −23.20% |
+| Unchanged refresh | 220.712 | 219.806 | 250.570 | 239.836 | +0.09% |
+
+Unchanged refresh split 15 faster and 16 slower. Its median paired change was
+smaller than the baseline control's 0.22% variation for that workload. No timed
+batch triggered GC. In each upgrade run, all 4,000 repeated warm reads retained object identity
+with zero disk reads, typed decodes or fingerprint calculations. The measured
+scope covers configuration access and refresh. Editor and picker algorithms
+did not change. Their work contracts ran in the full suite.

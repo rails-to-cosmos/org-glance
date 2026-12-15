@@ -1,0 +1,23 @@
+#+title: Final settings review of variant cost, test compaction and efficacy
+#+date: 2026-12-15
+
+* PASS
+No remaining actionable finding in this review. The candidate uses one set of accepted tree names, preserves the versioned policy sequence and closes the test gaps from [[file:2026-12-15-settings-07-tests.org][review 07]].
+
+Candidate line numbers below refer to these SHA-256 values against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][baseline 16044a2]].
+
+- [[file:../../src/data/org-glance-config.el][org-glance-config.el]] =69eb127a056cd861688334304e90faceaa3245aebe32ddf1293b53ab2e7f9a73=
+- [[file:../../test/test-config.el][test-config.el]] =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60=
+- [[file:../../test/test-settings.el][test-settings.el]] =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81=
+
+* Settings and consumers
+- Config lines 20–23, 286, 717 and 780 implement [[file:../proposals/2026-12-15-settings-tree-fields.done.org][one tree name registration]] for three consumers. The snapshot at line 783 initializes through line 588. Lines 419–422 preserve [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L407-L410][policy/1 order]] independently of completion. Role names, defaults and optional cycles already share one entry per role at lines 248–266.
+- Config lines 13–28, 576–613 and 673–712 check the constructor-derived length and type before returning or reusing typed settings. Appending a slot requires no new registration. A same-length reinterpretation lies outside this check. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config-file.el#L208-L219][JSON reader]] checks byte identity independently for [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table-config.el#L182-L218][layout receipts]].
+- Config lines 554–567 and 652–671 let [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L255-L270][Material]] read the published observation when Org collects keywords. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L395-L411][Committed cache reads]] compare the parsing key. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L381-L396][Layout writes]] retain the saved revision before checking live application.
+
+* Test efficacy
+I recounted the lead review's [[file:2026-12-15-settings-evidence/final-mutations.txt][isolated mutation results]]. The control lists no failures. All 15 mutants failed at least one test, eight failed exactly one and all 12 tests caught at least one. This pass inspected the code and results without running additional builds, tests or timings.
+
+- Config tests at lines 191 and 434 now check reload status after expected success. The presentation test alone catches =force-reconcile=. Object identity and the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-table-config.el#L281-L308][layout validation counts]] both catch =force-redecode= through different entry points.
+- Settings tests at lines 331–343 and 490–502 check counters outside error handlers. Each uniquely detects its targeted mutation, =batch-prompt= or =scan-retired=.
+- Config tests at lines 89–154 share the eight-field fixture. Receipt upgrade catches two mutations including the sole detection of =ignore-stale-receipt=. Live settings catches six including sole detections of =ignore-last-good= and =ignore-local=. Invalid roles catches four and uniquely exercises rejection of unusable retained JSON followed by successful correction. Preserve all three tests. Separate graphs prevent one successful upgrade from masking the next entry point.

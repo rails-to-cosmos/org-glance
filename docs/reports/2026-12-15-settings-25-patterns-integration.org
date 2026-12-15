@@ -1,0 +1,17 @@
+#+title: Settings release integration review of caller reuse
+#+date: 2026-12-15
+
+* PASS
+No actionable generalization, reuse or LOC finding remains in the integrated settings repair for =1.65.3.0.20261215.0=. This static review compared the working files with [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]]. Separate reviewers own runtime, build and timing evidence.
+
+| File | SHA-256 | Before | After |
+| [[file:../../org-glance.el][org-glance.el]] | 434d41f667d3f633f527e6466cbf6f45d5cf7b6e64c06d89763950e02ba461bd | 555 | 555 |
+| [[file:../../src/data/org-glance-config.el][org-glance-config.el]] | 5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df | 785 | 813 |
+| [[file:../../test/test-config.el][test-config.el]] | 046574d732d4491b354e670c38cc58875da714853ef4ae51a31dadefc84e80b5 | 1057 | 1153 |
+| [[file:../../test/test-settings.el][test-settings.el]] | 9ad28109608032e14130bbecd61d61a4c8ffffaed9b98fe41299739d016f204d | 501 | 505 |
+
+* Integration decisions
+- The [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][upstream ordered key list]] owns =policy/1= order and supplies decoding, writes and completion. This supersedes the earlier candidate's separate fingerprint list. The command reads the snapshot once. The public setter still initializes direct calls.
+- The [[file:2026-12-15-settings-21-source-red.org][mixed-version regression]] establishes why the hook handler remains local. Its condition, message, nil return and shared hook body match the [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-utils.el#L45-L50][upstream macro expansion]]. An older loaded utility module lacks that macro. Reintroducing the dependency would break source reload. The child Emacs isolates the missing definition and reuses the shared legacy record fixture.
+- The [[file:../proposals/2026-12-15-settings-observation-projection.done.org][four readers]] share one layout check and projection, preserving the remedy for the [[file:2026-12-15-settings-16-performance-review.org][repeated warm reads]]. Only the settings owner accesses the private graph observation. Refresh and receipt preparation check type and length before reuse. The [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-table.el#L381-L396][layout writer]] retains the saved revision before applying the receipt.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-material.el#L261][Material]] and [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-graph.el#L1694-L1723][scratch parsing]] use live Org context. The upstream native keyword and header logic stays intact. Cache and checkpoint callers use the public snapshot and parsing key. Overview requests both keys separately for its own receipt.

@@ -1,0 +1,74 @@
+{
+  "baseline": "16044a20affb8c76578a94940877c1d50bdd7422",
+  "fingerprint": "56f5e97276ccb876dd8c9fa69bcd81ade67a7139b6b4d90553baf78ce2b42d62",
+  "files": [
+    {
+      "path": "src/data/org-glance-config.el",
+      "sha256": "4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15"
+    },
+    {
+      "path": "test/test-config.el",
+      "sha256": "8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60"
+    },
+    {
+      "path": "test/test-settings.el",
+      "sha256": "3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81"
+    },
+    {
+      "path": "CHANGELOG.org",
+      "sha256": "a469ce29909d396122b811de7448b0774544d843754be9321698e546d0099e29"
+    },
+    {
+      "path": "docs/invariants.org",
+      "sha256": "9a5575593ec774d58638b384b9d4228b718414098a811db66f3fd4ea5c9b9332"
+    },
+    {
+      "path": "docs/proposals/2026-10-18-json-settings-share-one-file.done.org",
+      "sha256": "9ffcac586df215040d41b82c1d762091bb5267f8abb7a96d3d7624b17e0bc35c"
+    },
+    {
+      "path": "docs/proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org",
+      "sha256": "30ff7ecd144a00934d59358aa96d0082fb544b35b0094ee0f12abfaaa14eb0e4"
+    },
+    {
+      "path": "docs/proposals/2026-12-15-settings-tree-fields.done.org",
+      "sha256": "8f9f2b14e7be0b538b78abf1f73c78b7b37448d7fbdff1c87b3a0dceeae2e3c2"
+    },
+    {
+      "path": "docs/proposals/2026-12-15-settings-observation-projection.done.org",
+      "sha256": "cd35103ef6de628f508db36ca0fb59f2822f78477d7591e6ecdff57063f14d11"
+    },
+    {
+      "path": "docs/bugs/fixed/2026-12-15-live-settings-layout.org",
+      "sha256": "dd6d309f4b8ea6265c5ecc0ecf9ac5a21f4c3159249c7eca4852564631e96e0a"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-09-performance.org",
+      "sha256": "1a5a6d8282146ba8df98fc3b7d232147a63b2e248c7285f7196b55f4053b957c"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/config-read-bench-final.el",
+      "sha256": "7d27db05ef0c655a9888cdfe59051c81871f09aebe1564c2cf6c29393f169c7e"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/config-read-paired.el",
+      "sha256": "7a18d979298425cb63dd05336602127cda1769d6e5897f62ffa156277c1c6d57"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/config-read-pinned.el",
+      "sha256": "3b0afaa5a97f4c8aa374db770e78b8527cd76efe406e6b3018d6b20b266a307f"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/compare.py",
+      "sha256": "9bd5d7015696551a288e0d7f74f978425e8b4cdc2ceeb0c3fb5be0b953b94621"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/compare-paired.py",
+      "sha256": "c23c9e0f6e86b17b743d5d661cd3416c066027bea938705a23df7e79da41b79d"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/compare-pinned.py",
+      "sha256": "5b27727450f53364d8e023ab77d144d21c1946ae92545b1beb9160c67cb35f44"
+    }
+  ]
+}

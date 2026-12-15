@@ -1,0 +1,23 @@
+#+title: Final cross-module review of live settings reuse
+#+date: 2026-12-15
+
+* Verdict
+PASS for generalization, reuse and LOC. No remaining actionable finding in the agreed settings scope. This dry review inspected source, call sites and tests. The independent verification pass owns runtime and performance results.
+
+* Frozen inputs
+Changes from [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] with SHA-256 identities and line counts.
+
+| File | SHA-256 | Before | After |
+| [[file:../../src/data/org-glance-config.el][org-glance-config.el]] | 69eb127a056cd861688334304e90faceaa3245aebe32ddf1293b53ab2e7f9a73 | 774 | 790 |
+| [[file:../../test/test-config.el][test-config.el]] | 8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60 | 1039 | 1108 |
+| [[file:../../test/test-settings.el][test-settings.el]] | 3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81 | 501 | 505 |
+
+* Earlier findings
+- The [[file:../proposals/2026-12-15-settings-tree-fields.done.org][tree fields proposal]] now supplies one ordered list to the decoder, setter and required-match prompt. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L407-L410][policy/1 sequence]] keeps its versioned order independent of prompt changes.
+- The [[file:2026-12-15-settings-05-patterns.org][redundant interactive lookup]] is gone. The command obtains the snapshot once. The public setter initializes direct calls.
+- The [[file:2026-12-15-settings-08-initial-review.org][independent reviewer]] retained the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L359-L365][layout editor refusal]]. Its guard protects the editor from treating a failed observation as an absent file. Removing it would couple the editor to the current refresh implementation for a three-line saving.
+
+* Caller checks
+- Only the settings owner accesses the graph's private observation. Material and scratch Org contexts look up current values when collecting keywords. Tag projections, graph reads, cache comparisons and checkpoint snapshots use the same owner. Wrapping the three field accessors in a callback would add dispatch without removing a compatibility decision.
+- File checks establish exact bytes. The layout writer validates one candidate and retains its saved revision. Refresh verifies the record layout before reusing settings, then shares preparation and publication across ordinary reload and recovery. The successful reload alone requests cache reconciliation.
+- The upgrade regressions share one eight-field fixture. Error-state assertions distinguish successful reuse from recovery. The migration prompt and scan counters cover separate startup and refresh conditions.

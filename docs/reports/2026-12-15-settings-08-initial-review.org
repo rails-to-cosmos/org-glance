@@ -1,0 +1,56 @@
+#+title: Independent review of live settings recovery
+#+date: 2026-12-15
+
+* Scope and verdict
+The initial repair passes the [[file:2026-12-15-settings-03-receipt-red.org][three regressions]].
+Request changes for one redundant caller read and false greens in existing
+work tests. Final acceptance awaits the next candidate and timing comparison.
+The baseline is [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+
+- [[file:../../src/data/org-glance-config.el][Settings owner]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=.
+- [[file:../../test/test-config.el][Tests]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
+
+* Independent checks
+- The exact regression command passed 3/3. Ten neighboring contracts passed, including both sibling JSON vector files, native Org context, cold and reload errors, unchanged typed reads, the file warm work contract and three layout receipt cases.
+- Loading the [[https://github.com/rails-to-cosmos/org-glance/blob/820372a12b8064728a50a63284c02d79a78113d6/src/data/org-glance-config.el#L12-L14][earlier decoder]] in batch Emacs and opening an editable Material produced the original eight-field record. Reloading the compiled baseline failed at slot 9 in the existing Org context. Reloading this repair preserved the dirty draft, point, authored PLAN state and local storage, restored WAITING and completed SQLite reconciliation.
+- Across 1,000 repetitions each, the settings, snapshot and two fingerprint accessors returned their existing objects with zero calls to file read, typed decode or fingerprint preparation.
+- The [[file:2026-12-15-settings-05-patterns.org][caller review]] identifies one discarded read before the interactive command requests its snapshot. Remove that read. Retain the direct setter guard and the layout editor's defensive refusal at its own boundary.
+
+* Mutation handoff
+Each isolated source variant exercised nine tests. All twelve variants failed at
+least one test. The [[file:2026-12-15-settings-evidence/initial-mutations.txt][kill list]] identifies the individual failures.
+The forced extra typed decode failed the prepared layout test only. In the
+unchanged observation test, refresh caught =ert-fail=, set a reload warning
+and returned the previous object, satisfying the identity assertion.
+
+Check the graph's reload error after that assertion. The strengthened test
+failed against the forced decode and passed against the unmodified candidate.
+The three upgrade regressions remain frozen. Intermediate test SHA-256
+=7652f058a5f539e308104c7b9c7717ffaefc5a5db0b955f77530605f00f4f412=.
+
+* Generalization
+The [[file:2026-12-15-settings-06-boundaries.org][boundary review]] identifies three matching lists of editable tree fields.
+Use a private ordered constant in the prompt, setter and typed decoder.
+Keep the separate policy fingerprint's wire order. An isolated command test
+offered all six fields in order, wrote and decoded each value and rejected
+an unknown setting at both validation boundaries before this refactor.
+
+* Additional test boundaries
+Three further isolated variants passed their original tests and failed
+their strengthened versions. The [[file:2026-12-15-settings-04-author.org][initial author candidate]] remains unchanged
+in production. The batch migration checks used the suite's isolated defaults.
+A direct invocation without that wrapper had no retired-input warning, so
+the controls and both variants were rerun with the wrapper.
+
+| Fault injected | Test that now fails | Check |
+|---+---+---|
+| Force inventory reconciliation when a template is applied | =org-glance-config-test-presentation-reload-does-not-reparse= | Reload error is clear |
+| Remove the batch prompt guard | =org-glance-settings-test-unmigrated-batch-never-prompts= | Count prompts after activation |
+| Scan retired settings on refresh despite a JSON revision | =org-glance-settings-test-json-authority-skips-migration-work= | Count scans and prompts after refresh |
+
+The timer and declined migration tests already check reload errors. The
+Overview reload test checks new content after the replacement. No test
+was removed. The frozen next-cycle test hashes are
+
+- [[file:../../test/test-config.el][test-config.el]] =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60=
+- [[file:../../test/test-settings.el][test-settings.el]] =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81=

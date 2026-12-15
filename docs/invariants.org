@@ -91,7 +91,9 @@ argument in [[file:proposals][docs/proposals/]].
    precedes publication and exact no-op return, with exclusion through rename.
    Legacy table-layout writers share this lock and refuse publication after
    JSON activation. Layout refresh reuses validated settings only after an exact
-   current-byte digest match; saved receipts survive failed application.
+   current-byte digest match and a compatible record layout; saved receipts survive failed application.
+   Live settings layout changes rebuild the observation and its dependency keys from current JSON, or restore a usable last-good snapshot on reload failure.
+   Typed settings records append slots. Invalidating changes that preserve record length require an explicit compatibility marker.
    Other legacy configuration writers await
    the coordinated JSON cutover; see
    [[file:proposals/2026-10-18-json-settings-share-one-file.partial.org][the partial migration]].
@@ -1223,3 +1225,31 @@ three saves per fixture. Baseline:
 - Control-adjusted intervals use 10,000 independent process-pair resamples with seed 0.
 - Reader benchmark: zero source opens and 100 deserializations per batch, median 0.120 ms/read.
 - The user accepted the measured cold-fold, live-metadata-read and cold property-index-fill timing increases on 2026-11-22.
+
+* Settings observation reuse — 2026-12-15
+- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]; candidate settings-owner SHA-256 =4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15=; [[file:reports/2026-12-15-settings-09-performance.org][measurement evidence]].
+- GNU Emacs 31.1.90, byte-compiled loop and production libraries, Intel i9-10980XE, process affinity CPU 17, 31 alternating pairs with rotating workload order.
+- Warm accessor batches use 200,000 warmups and 500,000 calls; unchanged-refresh batches use 100 warmups and 100 calls; p50 and p95 summarize batch means.
+- The 15-pair baseline-versus-baseline control has paired CPU median changes from −0.94% to +1.08%; every measured batch records zero collections and zero GC time.
+
+| Workload | Baseline wall p50 µs/op | Candidate wall p50 µs/op | Baseline wall p95 µs/op | Candidate wall p95 µs/op | Paired CPU delta % |
+|---+---+---+---+---+---|
+| Current settings | 0.261 | 0.225 | 0.285 | 0.250 | -13.81 |
+| Parsing key | 0.397 | 0.308 | 0.421 | 0.325 | -22.61 |
+| Presentation key | 0.395 | 0.310 | 0.418 | 0.326 | -21.83 |
+| Snapshot | 0.399 | 0.307 | 0.421 | 0.333 | -23.20 |
+| Unchanged refresh | 220.712 | 219.806 | 250.570 | 239.836 | +0.09 |
+
+* Settings observation reuse after origin integration — 2026-12-15
+- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]]; release =1.65.3.0.20261215.0= settings-owner SHA-256 =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=; [[file:reports/2026-12-15-settings-26-origin-performance.org][release measurement evidence]].
+- GNU Emacs 31.1.90, byte-compiled loop and production libraries, Intel i9-10980XE, CPU 17 affinity, 31 alternating pairs plus 15 origin-versus-origin controls, identical fixture and rotating workload order.
+- Accessor batches use 200,000 warmups and 500,000 calls; unchanged-refresh batches use 100 warmups and 100 calls; p50 and p95 summarize batch means; every timed batch has zero collections and zero GC time.
+- Origin control paired CPU median changes span −0.61% to +1.09%; unchanged-refresh wall p95 changes by +0.129 µs/op.
+
+| Workload | Origin wall p50 µs/op | Release wall p50 µs/op | Origin wall p95 µs/op | Release wall p95 µs/op | Paired CPU delta % |
+|---+---+---+---+---+---|
+| Current settings | 0.274 | 0.232 | 0.288 | 0.242 | -15.27 |
+| Parsing key | 0.409 | 0.316 | 0.428 | 0.333 | -22.85 |
+| Presentation key | 0.408 | 0.315 | 0.448 | 0.326 | -22.58 |
+| Snapshot | 0.407 | 0.315 | 0.425 | 0.329 | -22.52 |
+| Unchanged refresh | 229.490 | 227.299 | 238.251 | 238.381 | -1.34 |

@@ -1,0 +1,23 @@
+#+title: Settings release integration — variant cost and regression coverage
+#+date: 2026-12-15
+
+* PASS
+No actionable generalization, test compaction or assertion gap found in this static review of =1.65.3.0.20261215.0= against [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]].
+The release verification owns the new mutation matrix and execution results. I ran no builds, tests or timings. The counts in [[file:2026-12-15-settings-20-tests-final.org][review 20]] apply only to the earlier source.
+
+Candidate line numbers refer to these SHA-256 identities.
+
+- [[file:../../org-glance.el][Package]] =434d41f667d3f633f527e6466cbf6f45d5cf7b6e64c06d89763950e02ba461bd=
+- [[file:../../src/data/org-glance-config.el][Config]] =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=
+- [[file:../../test/test-config.el][Config tests]] =046574d732d4491b354e670c38cc58875da714853ef4ae51a31dadefc84e80b5=
+- [[file:../../test/test-settings.el][Settings tests]] =9ad28109608032e14130bbecd61d61a4c8ffffaed9b98fe41299739d016f204d=
+
+* Integration and extension cost
+- Config lines 13–16, 286, 426, 740 and 803 preserve [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][the upstream ordered tree keys]]. One name supplies decoding, policy encoding, writes and completion. The order is part of =policy/1=. The earlier separate policy list has been superseded.
+- Lines 18–28 and 586–633 derive record length from the constructor and share the refresh decision across four accessors. Appending a slot requires no new reader registrations. Lines 696–735 check both receipt revision and typed compatibility. The [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-cache.el#L395-L411][cache reader]] and [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-table.el#L381-L396][layout writer]] retain distinct key and revision checks.
+- Lines 503–514 and 564–577 retain native context and header resolution for [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-material.el#L255-L270][Material]]. Lines 687–693 use the [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-utils.el#L45-L50][utility macro's error handling]] directly. Calling that macro here would restore the [[file:2026-12-15-settings-21-source-red.org][mixed-version failure]].
+
+* Test efficacy
+- Config tests at lines 89–119 reuse the historical eight-field fixture and [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-core.el#L51-L64][batch worker command]]. Removing the utility macro and loading the exact source file are confined to the child. The keyword assertion verifies recovered role behavior. The invocation count detects skipped or repeated delivery. Checking the reload error detects a listener exception that escapes into recovery. The parent checks the child exit status and retains diagnostic output.
+- Lines 121–181 separately exercise same-revision receipts, unusable retained JSON followed by correction, and three first operations on fresh graphs. Merging their setup would obscure which observation or receipt is stale. Preserve all four regressions.
+- Config test lines 218 and 461 inspect error status after expected success. Settings test lines 340 and 501–502 inspect counters outside error handlers. These checks distinguish successful reuse from recovery after an unexpected call.

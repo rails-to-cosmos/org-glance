@@ -1,0 +1,91 @@
+{
+  "baseline": "a5158a12a40741c62814d524a59af76793f9f567",
+  "version": "1.65.3.0.20261215.0",
+  "fingerprint": "6103f0d843ccc9fccb38f36d62c97aa68228f67d0a16db0ff71ed0a4ca2c44b8",
+  "files": [
+    {
+      "path": "org-glance.el",
+      "sha256": "434d41f667d3f633f527e6466cbf6f45d5cf7b6e64c06d89763950e02ba461bd"
+    },
+    {
+      "path": "src/data/org-glance-config.el",
+      "sha256": "5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df"
+    },
+    {
+      "path": "test/test-config.el",
+      "sha256": "046574d732d4491b354e670c38cc58875da714853ef4ae51a31dadefc84e80b5"
+    },
+    {
+      "path": "test/test-settings.el",
+      "sha256": "9ad28109608032e14130bbecd61d61a4c8ffffaed9b98fe41299739d016f204d"
+    },
+    {
+      "path": "CHANGELOG.org",
+      "sha256": "13a487e74e1fec6c6f4a289d973ffadb951d33b434f768234c0c129cf0b950a0"
+    },
+    {
+      "path": "docs/invariants.org",
+      "sha256": "7e870db2ca0b22443585808f2b3f0a00beac25dff44b1051b50b0aa76185a900"
+    },
+    {
+      "path": "docs/proposals/2026-10-18-json-settings-share-one-file.done.org",
+      "sha256": "9ffcac586df215040d41b82c1d762091bb5267f8abb7a96d3d7624b17e0bc35c"
+    },
+    {
+      "path": "docs/proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org",
+      "sha256": "86fd096173c7671cd935ac1fbdb8af8350271b8d984cd8b82bacfd21eb80df56"
+    },
+    {
+      "path": "docs/proposals/2026-12-15-settings-tree-fields.done.org",
+      "sha256": "4da7da39deb73bd14de1e17f4e3e992e79a51a05b46715177c62c5fdbd8e0170"
+    },
+    {
+      "path": "docs/proposals/2026-12-15-settings-observation-projection.done.org",
+      "sha256": "37705995a0d2c51fb95aaaa5e421068d1ccb84d265bd7aaf45190154ad677b67"
+    },
+    {
+      "path": "docs/bugs/fixed/2026-12-15-live-settings-layout.org",
+      "sha256": "e9c4017a49b337a42281f76dbc3c7ee1105002496db56b75dcb10b76b0565e91"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-26-origin-performance.org",
+      "sha256": "3309f6289fb26aba4dab33200228bb8ab2a23258abbe5170d5eb893f3b0c2da9"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/config-read-pinned.el",
+      "sha256": "3b0afaa5a97f4c8aa374db770e78b8527cd76efe406e6b3018d6b20b266a307f"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/compare-pinned.py",
+      "sha256": "5b27727450f53364d8e023ab77d144d21c1946ae92545b1beb9160c67cb35f44"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/integration-debugger.el",
+      "sha256": "6c7e940ee5e5f0d78b8a948f74c60761ba536828254009ac317848857303ecf1"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/integration-probes.org",
+      "sha256": "223e24cc9d2e360ea3e1b2023bea3e3692a628b246304b74c8d2b11422fa4ccb"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/integration-mutations.txt",
+      "sha256": "4ebd180879cfaee6dbe1bfadc52d5cf2c4d4c539c3358e8f5125d5aeb32e67eb"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/origin-pinned.jsonl",
+      "sha256": "20fc8d5ad03505cc6791d544cde9dd9271e0132a173cd99dc57b8ed867957a1c"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/origin-pinned-comparison.json",
+      "sha256": "f1e97e14c3a686857a2b0aa5a074757dbda91e478cb25d566e04e6d8c08dab77"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/origin-control.jsonl",
+      "sha256": "852a25290cd1baf723dd4286845053d70e3b801f831e1c04b0a5843e2350bcb7"
+    },
+    {
+      "path": "docs/reports/2026-12-15-settings-evidence/origin-control-comparison.json",
+      "sha256": "491456dfd4a8dba9e273b920c8e6a93ffae0b7c088687ea24173baaceccfa2b6"
+    }
+  ]
+}

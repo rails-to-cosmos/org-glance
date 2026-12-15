@@ -1,0 +1,18 @@
+control
+require-new-macro org-glance-config-test-upgrade-source
+debug-propagates
+force-reconcile org-glance-config-test-presentation-reload-does-not-reparse
+batch-prompt org-glance-settings-test-unmigrated-batch-never-prompts
+scan-retired org-glance-settings-test-json-authority-skips-migration-work
+accept-short org-glance-config-test-upgrade-live-settings org-glance-config-test-upgrade-invalid-roles org-glance-config-test-upgrade-layout-receipt org-glance-config-test-upgrade-source
+ignore-stale-receipt org-glance-config-test-upgrade-layout-receipt
+trust-identical-bytes org-glance-config-test-upgrade-live-settings org-glance-config-test-upgrade-invalid-roles org-glance-config-test-upgrade-source
+ignore-last-good org-glance-config-test-upgrade-live-settings
+return-bad-layout org-glance-config-test-upgrade-invalid-roles org-glance-config-test-cold-invalid-does-not-fallback
+drop-error org-glance-config-test-upgrade-live-settings org-glance-config-test-runtime-authority-and-errors org-glance-table-config-test-preparation-failure-retains-saved-receipt
+stale-warning org-glance-config-test-runtime-authority-and-errors org-glance-table-config-test-preparation-failure-retains-saved-receipt
+force-redecode org-glance-config-test-unchanged-observation-reuses-typed-settings org-glance-table-config-test-prepared-refresh-reuses-validation
+ignore-saved-validation org-glance-table-config-test-prepared-refresh-reuses-validation
+wrong-receipt-revision org-glance-table-config-test-delayed-receipt-observes-newer-bytes
+discard-roles org-glance-config-test-upgrade-live-settings org-glance-config-test-upgrade-invalid-roles org-glance-config-test-upgrade-source
+ignore-local org-glance-config-test-upgrade-live-settings

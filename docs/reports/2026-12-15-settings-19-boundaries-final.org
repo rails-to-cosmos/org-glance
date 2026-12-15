@@ -1,0 +1,23 @@
+#+title: Optimized settings observations — final boundary and invariant review
+#+date: 2026-12-15
+
+* PASS
+No outstanding defect, generalization or simplification in the reviewed settings boundary.
+This independent dry pass inspected the source, callers, tests and recorded comparison data against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+It ran no builds, tests, mutations or timings.
+
+* Candidate
+Line references below use the following SHA-256 identities.
+- [[file:../../src/data/org-glance-config.el][org-glance-config.el]] =4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15=
+- [[file:../../test/test-config.el][test-config.el]] =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60=
+- [[file:../../test/test-settings.el][test-settings.el]] =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81=
+
+* Projection and lifecycle
+- Lines 576–612 implement the [[file:../proposals/2026-12-15-settings-observation-projection.done.org][shared projection]]. All four callers supply constant generated accessors. The current reader matches the graph and extracts its observation together. The other readers retain their graph precondition. A compatible observation supplies the field directly. The warm path reads the graph slot once.
+- A nil slot stays nil. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-graph.el#L46-L54][initial unread sentinel]] and incompatible settings trigger refresh. Each accessor then selects from the published graph slot. Lines 13–28 derive the length from the constructor and verify the tag. The [[file:../invariants.org][append-only slot rule]] requires a separate marker for incompatible equal-length changes.
+- Lines 614–623 and 688–722 validate typed receipts separately from [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config-file.el#L208-L219][exact byte reuse]]. The snapshot, settings, parsing key and presentation key are prepared together. An invalid reload can retain compatible settings or rebuild from a valid previous snapshot. Cold errors and unusable recovery snapshots propagate. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L381-L396][layout writer]] retains the saved revision and sees application failures.
+- Lines 662–681 install replacements before callbacks. Direct key comparison avoids recursive refresh. A retained snapshot can be usable while disk input remains invalid, so recovery keeps its separate reconciliation choice. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L395-L411][Cache reads]] independently detect stale keys. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L255-L270][Material callbacks]] and lines 554–567 preserve live Org context. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-overview.el#L216-L223][Overview]] still consumes both keys.
+- Lines 20–23, 286, 727 and 790 implement the [[file:../proposals/2026-12-15-settings-tree-fields.done.org][shared tree fields]]. Lines 419–422 keep the versioned policy order independent. Line 793 obtains the snapshot once. The direct setter retains its own initialization at line 726.
+
+* Evidence check
+The [[file:../invariants.org::*Settings observation reuse — 2026-12-15][published table]] matches the [[file:2026-12-15-settings-evidence/pinned-optimized-comparison.json][31-pair summary]] at the displayed precision. Median paired CPU changes range from −23.20% to −13.81% across the four warm reads. Unchanged refresh at +0.09% lies inside the [[file:2026-12-15-settings-evidence/pinned-control-comparison.json][control]] range. The [[file:2026-12-15-settings-16-performance-review.org][earlier finding]] concerned the superseded source. These figures describe compiled loops and batch means.

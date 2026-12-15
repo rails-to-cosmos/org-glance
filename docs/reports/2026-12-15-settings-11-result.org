@@ -1,0 +1,42 @@
+#+title: Settings compatibility — review-until-clean result
+#+date: 2026-12-15
+
+* Outcome and scope
+PASS. GPT-6.3 Astra at medium reasoning independently approved design, correctness and performance in the [[file:2026-12-15-settings-10-final-review.org][final review]]. GPT-6.2 Sol at medium reasoning was the sole production writer.
+
+The baseline is [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]. Final implementation identity is =56f5e97276ccb876dd8c9fa69bcd81ade67a7139b6b4d90553baf78ce2b42d62= in the [[file:2026-12-15-settings-evidence/candidate-manifest.json][17-file manifest]], including the uncommitted source, tests, implementation documentation and benchmark inputs.
+
+Scope is the settings cache, JSON reload recovery, delayed layout receipts and their direct Org/Material callers. Adjacent settings tests and shared tree-field ownership were included. The delivery remains an uncommitted working tree.
+
+* Changes
+- Detect an obsolete typed settings record before reuse and rebuild the snapshot, typed settings and dependency keys together from current JSON.
+- Recover a valid retained snapshot after a malformed reload; preserve its reload warning and dirty Material buffers. Surface a configuration error when neither source validates, and accept a later corrected file.
+- Revalidate old typed settings in a delayed layout receipt even when its byte revision matches.
+- Share the accepted tree names across decoding, direct writes and completion. Share compatible observation projection across four public accessors, with direct compiled fields and strict type/length checks.
+- Remove one redundant settings lookup and strengthen four tests whose assertion errors could be caught as recoverable reload failures. Retain all unique invariant coverage.
+
+The [[file:../bugs/fixed/2026-12-15-live-settings-layout.org][fixed bug]], two implemented proposals and changelog are reconciled. The three configuration source modules total 1,466 → 1,492 lines (+26). The four adjacent test files total 2,370 → 2,443 (+73).
+
+* System design
+The failure class is reuse of process-local typed settings after its record layout changes. The JSON byte revision alone cannot establish typed-layout compatibility. Current disk settings take precedence; publication installs a coherent observation before reentrant consumers run. Invalid reload recovery uses a snapshot that passes the current decoder.
+
+The observation owner centralizes this decision. The JSON transaction and fingerprint formats retain their existing owners and ordering. The append-only typed-slot rule is recorded in [[file:../invariants.org][invariants.org]]. Incompatible same-length changes require an explicit compatibility marker.
+
+The final [[file:2026-12-15-settings-18-patterns-final.org][reuse]], [[file:2026-12-15-settings-19-boundaries-final.org][boundaries]] and [[file:2026-12-15-settings-20-tests-final.org][test efficacy]] reviews found no remaining actionable finding within scope.
+
+* Verification
+- GNU Emacs 31.1.90 / Eask on Linux x86-64: all 33 files compile warning-free; final full ERT suite has 817 passes, four macOS-only skips and zero unexpected results.
+- Both shared JSON vector fixtures, three failing-before-fix regressions, configuration warm-work contract, neighboring receipt checks and six-setting command smoke pass.
+- Independent source and compiled library reloads exercise earlier live settings, prior Org contexts, unsaved text, point preservation, current/damaged JSON and cold/stale public reads.
+- All 15 isolated semantic mutants are killed; eight are uniquely killed, every sampled test kills at least one, and none survives. The [[file:2026-12-15-settings-10-final-review.org::*Test efficacy][per-test attribution]] records the results. Four previously masked assertions now fail their targeted mutants.
+- Changed-file checkdoc/relint add no diagnostics. Existing diagnostics are recorded and accepted as scoped skips in the final review. Final whitespace and manifest checks pass.
+
+The [[file:2026-12-15-settings-17-author-performance.org][author handoff]] and independent review contain commands, hashes and evidence.
+
+* Performance
+The [[file:2026-12-15-settings-09-performance.org][pinned comparison]] has 31 alternating pairs plus 15 baseline-versus-baseline controls. Four warm lookups reduce median paired CPU time by 13.81–23.20%; wall p50 and p95 also improve. Unchanged refresh changes +0.09% CPU, within control variation. Every measured batch has zero collections and zero GC time.
+
+Repeated warm access performs zero filesystem reads, typed decodes or fingerprint preparation. The final reviewer gives a performance PASS. End-to-end editor/picker latency is unmeasured; their algorithms are unchanged and their applicable work contracts pass in the full suite.
+
+* Open items
+No actionable finding remains in the reviewed scope. Reviewer-agreed limits are the four unrelated macOS-native clipboard tests on Linux and pre-existing lint debt outside the changed behavior. Latency measurements use compiled production code on the recorded Linux/Emacs build; source-file correctness was checked separately.

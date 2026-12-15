@@ -5,6 +5,12 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.65.3.0.20261215.0
+
+** Fixed
+
+- =org-glance-material:open= restores cached JSON settings after a package upgrade in a running Emacs.
+
 * 1.65.2.0.20261208.0
 
 ** Fixed

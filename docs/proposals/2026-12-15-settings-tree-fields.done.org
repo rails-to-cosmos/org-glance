@@ -1,0 +1,8 @@
+#+title: Share the accepted tree setting names
+#+date: 2026-12-15
+
+* Status
+The [[file:2026-12-07-ordered-tree-setting-keys.done.org][ordered tree-setting keys proposal]]
+landed upstream on December 7. Its constant supplies decoding, writes,
+completion and encoding in =policy/1= order. The integrated settings repair
+uses that constant for all four callers.

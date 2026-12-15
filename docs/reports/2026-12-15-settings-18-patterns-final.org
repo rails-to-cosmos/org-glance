@@ -1,0 +1,23 @@
+#+title: Final cross-module review of the optimized settings readers
+#+date: 2026-12-15
+
+* PASS
+No actionable generalization, reuse or LOC finding remains for the frozen inputs below. This dry pass inspected the implementation, tests and callers. Separate passes own compilation, execution, mutation and timing.
+
+* Frozen inputs
+Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]. SHA-256 and line counts follow.
+
+| File | SHA-256 | Before | After |
+| [[file:../../src/data/org-glance-config.el][org-glance-config.el]] | 4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15 | 774 | 800 |
+| [[file:../../test/test-config.el][test-config.el]] | 8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60 | 1039 | 1108 |
+| [[file:../../test/test-settings.el][test-settings.el]] | 3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81 | 501 | 505 |
+
+* Projection and publication
+- The [[file:2026-12-15-settings-16-performance-review.org][previous measurement]] identified repeated observation reads. The [[file:../proposals/2026-12-15-settings-observation-projection.done.org][inlined projection]] adds ten source lines over [[file:2026-12-15-settings-13-patterns-final.org][the preceding candidate]] and removes three nested calls to =:current=. All four callers pass constant generated accessors. The shared operation evaluates its inputs once, checks settings type and arity, and reuses the checked settings on the current-value path.
+- The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-graph.el#L46-L54][graph record]] begins unread. The public current reader matches the graph before extracting its observation. Unread and obsolete observations trigger refresh and then project from the published record. Nil observations remain nil. Earlier JSON can supply recovery only after current validation. Cold failures propagate.
+- The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table-config.el#L186-L218][layout receipt]] has two independent checks, exact bytes and typed compatibility. Refresh compares the previous and replacement keys directly, avoiding a recursive read through the projection. The [[file:2026-12-15-settings-08-initial-review.org][reviewed defensive refusal]] remains in the layout editor.
+
+* Caller sweep
+- Only the settings owner reads the graph's private observation. Material and scratch Org contexts read the graph again during keyword collection. Tag, graph and capture callers use current settings. Cache and checkpoint callers use the key or snapshot. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-overview.el#L216-L223][Overview]] alone combines both keys for its dependency receipt. A new paired API would serve one consumer.
+- The [[file:../proposals/2026-12-15-settings-tree-fields.done.org][accepted tree fields]] still supply decoding, direct writes and completion. The versioned policy sequence retains its wire order. The command obtains one snapshot and the public setter retains its direct-call guard.
+- Upgrade tests share a legacy record fixture. The tests for warm reuse inspect the reload error state and the migration checks count prompt and scan attempts. Their separate observations remain useful.

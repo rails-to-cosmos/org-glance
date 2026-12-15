@@ -1,0 +1,38 @@
+#+title: Settings release performance after origin integration
+#+date: 2026-12-15
+
+* Candidate and baseline
+Release =1.65.3.0.20261215.0= incorporates [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][origin/master at a5158a1]]. Settings source SHA-256 is =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=; compiled SHA-256 is =a201d7ed128bd91a217b707f726a52e1978b65d9ea2d0788c86fce80e8f82b46=.
+The baseline source was extracted from that commit and compiled separately in the same updated Eask environment. Its bytecode SHA-256 is =c19a167105d3a39386e874025625a725fd88dc5872a9b7312ffa19d6951e940d=.
+
+The [[file:2026-12-15-settings-evidence/config-read-pinned.el][same pinned harness]] and [[file:2026-12-15-settings-evidence/compare-pinned.py][analysis script]] from the [[file:2026-12-15-settings-09-performance.org][initial measurement method]] run on Linux, GNU Emacs 31.1.90, Intel i9-10980XE, CPU affinity 17. The source change is frozen during timing. All author and reviewer test jobs and temporary cache workers finished before measurement; the fixture initialization worker is drained before batches.
+
+Each variant loads its exact compiled library outside timing. Thirty-one pairs alternate AB/BA and rotate workload order. Accessors get 200,000 warmups and 500,000 measured calls; unchanged refresh gets 100 each. The process verifies settings identity and both fingerprints at every library switch. The separate 15-pair control loads origin in both slots. No system affinity or governor setting changes; affinity applies only to child processes.
+
+* Results
+The [[file:2026-12-15-settings-evidence/origin-pinned.jsonl][310 paired batch records]] and [[file:2026-12-15-settings-evidence/origin-pinned-comparison.json][summary]] match the [[file:../invariants.org::*Settings observation reuse after origin integration — 2026-12-15][published table]]. Quantiles describe batch means per operation.
+
+| Workload | Median paired CPU delta | Release slower pairs / 31 |
+| Current settings | -15.27% | 0 |
+| Parsing key | -22.85% | 0 |
+| Presentation key | -22.58% | 0 |
+| Snapshot | -22.52% | 0 |
+| Unchanged refresh | -1.34% | 14 |
+
+The [[file:2026-12-15-settings-evidence/origin-control.jsonl][150 control batch records]] and [[file:2026-12-15-settings-evidence/origin-control-comparison.json][control summary]] show paired median CPU changes from -0.61% to +1.09%. Warm accessor p50 and p95 improve. Unchanged refresh improves its median; its wall p95 changes +0.129 µs/op and CPU p95 +0.630 µs/op. The origin-versus-origin refresh control has much wider p95 dispersion. All 460 timed batches record zero collections and zero GC time.
+
+The [[file:2026-12-15-settings-23-integration-review.org][independent integration review]] owns the final performance verdict. End-to-end Material and picker latency is unmeasured; their algorithms are unchanged relative to origin and their applicable work contracts run in the full suite.
+
+* Reproduction
+With the same compiled baseline and release files, run the pinned harness from the repository root. Set both library variables to the origin file with 15 pairs for the control. The analysis script accepts absolute paths to separate scratch output files.
+
+#+begin_src sh
+OG_SETTINGS_BENCH_BASELINE=/tmp/org-glance-settings-origin-config.elc \
+OG_SETTINGS_BENCH_CANDIDATE=/tmp/org-glance-settings-release-config.elc \
+OG_SETTINGS_BENCH_PAIRS=31 taskset -c 17 eask exec emacs -Q --batch \
+  -L . -L src/data -L src/view -L test \
+  -l docs/reports/2026-12-15-settings-evidence/config-read-pinned.el \
+  > /tmp/org-glance-settings-release-repeat.jsonl
+python3 docs/reports/2026-12-15-settings-evidence/compare-pinned.py \
+  /tmp/org-glance-settings-release-repeat.jsonl 31
+#+end_src

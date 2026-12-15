@@ -1,0 +1,24 @@
+#+title: Optimized settings accessors — variant cost and test efficacy
+#+date: 2026-12-15
+
+* PASS
+No remaining actionable finding for generalization, test compaction or test efficacy in the settings upgrade. This review covers the optimized reader that supersedes the candidate in [[file:2026-12-15-settings-15-tests-final.org][review 15]].
+
+Candidate line numbers refer to the following SHA-256 values against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+
+- [[file:../../src/data/org-glance-config.el][org-glance-config.el]] =4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15=
+- [[file:../../test/test-config.el][test-config.el]] =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60=
+- [[file:../../test/test-settings.el][test-settings.el]] =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81=
+
+* Shared behavior
+- Config lines 576–612 share one compatibility and refresh decision across four public readers. Each names its own slot. A compatible settings read returns the checked object directly. Following refresh each accessor reads the replacement on the graph. The [[file:2026-12-15-settings-evidence/optimized-review.org][direct accessor fixture]] puts each reader first on a cold and stale graph, so another reader cannot mask an omitted refresh.
+- Lines 13–28 and 614–623 check record type and constructor-derived length. Appended slots require no registration. An equal-length reinterpretation falls outside this check. Lines 683–722 preserve independent [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config-file.el#L208-L219][byte checks]] and typed validation for [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L381-L396][saved layouts]].
+- Lines 554–567 and 662–681 publish before [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L255-L270][Material refreshes Org context]]. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L395-L411][cache reader]] compares the parsing key independently.
+- Lines 286, 727 and 790 accept names from one declaration. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L407-L410][policy fingerprint sequence]] at lines 419–422 remains independent of completion order. Lines 248–266 already encode each role in a single entry.
+
+* Regression coverage
+I recounted the [[file:2026-12-15-settings-evidence/optimized-mutations.txt][optimized mutation results]]. The control had no failures. All 15 mutants failed at least one test, eight failed exactly one and all 12 tests detected a mutation. This was an independent static review of source and recorded results. I ran no builds, tests or timings.
+
+- Config tests at lines 89–154 share the legacy fixture. The receipt test detected two mutations and alone caught =ignore-stale-receipt=. Live settings detected six and alone caught =ignore-last-good= and =ignore-local=. Invalid roles detected four and uniquely covers correction after rejection of retained JSON. Preserve all three.
+- Config tests at lines 191 and 434 check reload status after injected failures could otherwise leave a usable prior object. Presentation alone caught =force-reconcile=. Warm reuse and the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-table-config.el#L281-L330][table receipt tests]] distinguish object identity, decode counts and peer revisions.
+- Settings tests at lines 329–343 and 488–502 observe prompt and scan counters outside recovery handlers. They alone caught =batch-prompt= and =scan-retired= respectively.

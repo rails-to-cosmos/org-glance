@@ -1,0 +1,20 @@
+#+title: Read settings fields through one compatible observation
+#+date: 2026-12-15
+
+* Finding
+The [[file:../reports/2026-12-15-settings-16-performance-review.org][warm lookup review]]
+measured a fixed cost from checking the cached settings layout. Snapshot and
+dependency-key access each called the current settings API and then looked up
+the graph observation again.
+
+* Implementation
+The four settings accessors share one inlined observation read. Warm calls
+read the graph observation once and check the settings type and length.
+Current settings reuse the checked value. Snapshot and key access use the
+generated observation accessors, which byte compilation resolves to direct
+slots. Cold or incompatible observations take the normal refresh path.
+Notifications demote auxiliary errors when the settings source is loaded
+into a session with older utility definitions.
+
+The [[file:../reports/2026-12-15-settings-23-integration-review.org][integration review]]
+records independent verification and the paired performance result.
