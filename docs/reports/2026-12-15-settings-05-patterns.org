@@ -1,0 +1,18 @@
+#+title: Live settings review of shared patterns and caller work
+#+date: 2026-12-15
+
+* Candidate
+- [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][Baseline 16044a2]] to [[file:../../src/data/org-glance-config.el][org-glance-config.el]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=, 774 to 790 lines.
+- [[file:../../test/test-config.el][test-config.el]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=, 1,039 to 1,106 lines.
+- Static review of settings reuse and caller work. Build, run and mutation evidence belongs to the separate verification passes.
+
+* Cross-module review
+No eligible generalization. The settings owner checks live observations and validated receipts with one predicate. Its =--prepare= builds both fingerprints and =--publish= handles successful refresh and recovered settings. The caller requests cache reconciliation after successful refresh only. The [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][layout receipt contract]] keeps the private pair separate from the public snapshot.
+
+- [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config-file.el#L208-L219][File reads]] compare exact bytes. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table-config.el#L182-L218][Layout writes]] validate the candidate and return the saved snapshot with settings. Sharing a single revision predicate would conflate raw byte validation with typed layout compatibility.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L261][Material]] installs a context that reads settings again when Org collects keywords. Capturing the first result would hide subsequent replacements. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-tag-config.el#L200-L211][Tag cycle projection]] also uses the settings owner.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L571-L590][Snapshot and key accessors]] already enter through =:current=. A callback wrapper would add a function and dispatch to save three repeated lines. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L981-L989][Cache comparison]] consumes the parsing key directly.
+
+* Ranked local simplifications
+1. Remove the discarded =:current= call immediately before =:snapshot= in the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L765-L771][interactive tree command]] (candidate line 782). The snapshot accessor initializes settings at candidate line 584. Saves one line and one lookup. Keep the public setter guard at candidate line 712 for [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-config.el#L98-L107][direct callers]].
+2. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L359-L365][table observation helper]] can return =:snapshot= directly after refresh, saving three lines. Cold errors signal. Recovery requires a prior snapshot and absence has a snapshot with nil revision. Preserve the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L381-L396][post-save application check]] because recovery can retain an earlier revision.

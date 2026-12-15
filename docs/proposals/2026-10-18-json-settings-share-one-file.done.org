@@ -52,6 +52,11 @@ last committed Rows during a configuration mismatch. A stale read or changed
 parsing settings queues a worker, subject to failure backoff. Configuration
 and staged publication checks still guard the complete census.
 
+After a live Emacs package upgrade, settings reads rebuild an incompatible
+typed observation and its dependency keys from JSON. A failed reload can
+restore the retained snapshot if it passes the current decoder. See the
+[[file:../bugs/fixed/2026-12-15-live-settings-layout.org][live settings regression]].
+
 The former foreground refusal in =src/data/org-glance-cache.el=, function
 =org-glance-cache--read-db=, is recorded in
 [[https://github.com/rails-to-cosmos/org-glance/commit/f423c7db142c595d974e87c2d5ed96033f7674bc][commit f423c7d]].

@@ -1,0 +1,58 @@
+#+title: Settings release integration probes
+#+date: 2026-12-15
+
+* Inputs and results
+I used a disposable copy of the integrated owner, its supporting source
+modules and tests. The [[file:integration-mutations.txt][attribution file]] lists each variant followed by
+the tests that failed. The control passed all 13 selected tests. Sixteen
+of the seventeen variants failed at least one of those tests. The first
+fifteen variants from the [[file:review-fixtures.org][earlier fixtures]] were rerun with
+=org-glance-config-test-upgrade-source= added and each change applied to the
+disposable package's own source so the child Emacs loaded it too.
+
+- =require-new-macro= restored the dependency on the newer utility macro. Only the source reload regression failed, with =void-function org-glance--with-demoted-errors=.
+- =debug-propagates= substituted =condition-case-unless-debug= at the listener boundary. The 13 tests observed successful recovery. The substitute can enter the debugger and still finish the handler. The [[file:integration-debugger.el][independent probe]] counted one debugger entry and failed. The control counted zero. Together these checks detected all 17 injected faults.
+
+The probe compares all four fingerprints, the ordered tree names and native
+TODO context against the updated origin before exercising the listener.
+
+| Input | SHA-256 |
+|---+---|
+| Origin | 987afa6ee8b9c3659fde724917bef20020d0f48f07889483f5720c1f70916c71 |
+| Candidate | 5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df |
+| Debugger variant | 720832944a4cfd9d7b2246402e3082d0bcca9f82854195078fee261b4a5fc296 |
+| Probe | 6c7e940ee5e5f0d78b8a948f74c60761ba536828254009ac317848857303ecf1 |
+
+* Reproduce the debugger check
+Use the release checkout and a fresh temporary directory. The second test
+command is expected to fail.
+
+#+begin_src sh
+R=$(mktemp -d)
+git show a5158a12a40741c62814d524a59af76793f9f567:src/data/org-glance-config.el > "$R/new-origin.el"
+cp src/data/org-glance-config.el "$R/"
+cp docs/reports/2026-12-15-settings-evidence/integration-debugger.el "$R/debug-count.el"
+python3 - "$R" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+source = (root / "org-glance-config.el").read_text()
+marker = "(condition-case err\n            (progn\n              (run-hook-with-args"
+assert source.count(marker) == 1
+changed = marker.replace("condition-case err", "condition-case-unless-debug err")
+(root / "mutant-debug.el").write_text(source.replace(marker, changed))
+PY
+for file in org-glance-config mutant-debug; do
+    OG_TEST_LIBRARY="$R/$file.el" eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l "$R/debug-count.el"
+done
+#+end_src
+
+* Recorded output
+#+begin_example
+   passed  1/1  integration-shared-contracts (0.094905 sec)
+Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 20:18:01+0100, 0.095161 sec)
+Test integration-shared-contracts condition:
+    (ert-test-failed ((should (zerop debugs)) :form (= 0 1) :value nil))
+Ran 1 tests, 0 results as expected, 1 unexpected (2026-12-15 20:18:03+0100, 0.197825 sec)
+   FAILED  integration-shared-contracts
+#+end_example

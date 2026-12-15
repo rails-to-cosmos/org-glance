@@ -1,0 +1,25 @@
+#+title: Mixed-version source reload regression
+#+date: 2026-12-15
+
+* REQUEST CHANGES
+The first merge with [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]] has SHA-256
+=01f556e1999dc1820c22e9d354d28f6bae35f97a32bd79583c904fa0ff98a1ec=
+for [[file:../../src/data/org-glance-config.el][the settings owner]].
+The new notification boundary uses a macro absent from
+[[https://github.com/rails-to-cosmos/org-glance/blob/820372a12b8064728a50a63284c02d79a78113d6/src/data/org-glance-utils.el][the earlier utility module]].
+
+I extracted the earlier package with =git archive=, opened a graph with a
+custom gate and loaded the merged settings source into the same process.
+The next settings read raised =(void-function org-glance--with-demoted-errors)=.
+Loading the new utility module first made that control pass.
+
+The isolated child Emacs in =org-glance-config-test-upgrade-source= retains
+the eight-field record and simulates the missing utility macro. A failing
+listener must be demoted under =debug-on-error=, run once and leave valid
+settings usable with no reload error. The test failed on the merged owner
+with the same missing function. [[file:../../test/test-config.el][Frozen test file]] SHA-256
+=046574d732d4491b354e670c38cc58875da714853ef4ae51a31dadefc84e80b5=.
+
+#+begin_src sh
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el --eval '(ert-run-tests-batch-and-exit "org-glance-config-test-upgrade-source")'
+#+end_src

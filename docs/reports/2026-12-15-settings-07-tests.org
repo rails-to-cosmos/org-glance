@@ -1,0 +1,37 @@
+#+title: Settings upgrade review of variant cost and regression coverage
+#+date: 2026-12-15
+
+* Scope
+Static review against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+Candidate lines refer to [[file:../../src/data/org-glance-config.el][org-glance-config.el]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=
+and [[file:../../test/test-config.el][test-config.el]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
+This pass precedes the tree field change, interactive lookup removal and test strengthening.
+The lead review owns execution, mutation attribution and live reload evidence.
+
+* Cost of another setting
+1. The [[file:../proposals/2026-12-15-settings-tree-fields.done.org][tree field proposal]] removes two registrations per accepted name in one module.
+   Candidate lines 281–282, 713–714 and 777–779 agree on all six names.
+   Keep the per-field normalization and the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L407-L410][ordered policy fingerprint]] explicit.
+2. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L235-L254][Role defaults]] already encode each name, tag and optional cycle in one entry.
+   Candidate lines 13–23 derive the record length from the constructor. An appended field requires no compatibility registration.
+   The observed upgrade has one prior layout and one canonical JSON decoder. No second migration path justifies a registry.
+
+* Distinct regression coverage
+Retain all three tests and the shared eight-field fixture at candidate lines 89–92.
+The fixed length preserves the actual prior layout if another field is appended.
+
+- Lines 94–104 exercise matching saved bytes with incompatible typed settings.
+  The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-table-config.el#L281-L330][table tests]] count reuse for compatible settings and reject a receipt after newer bytes arrive.
+  Only the new case requires redecoding a matching receipt. Both revision and error status matter because refresh can recover.
+- Lines 106–121 exercise an old observation whose retained JSON now fails role validation, followed by corrected disk content.
+  The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-config.el#L72-L92][existing error cases]] have usable typed settings or an unread graph.
+- Lines 123–154 share setup and assertions across three operations on separate graphs.
+  [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L255-L270][Material]] observes native Org keywords, direct refresh returns typed settings before a subsequent read can repair them, and malformed disk input forces recovery from retained bytes.
+  The common checks exercise local storage and both replacement keys. Reusing the graph across entries would let the first repair mask later failures.
+
+* Test efficacy
+The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-config.el#L359-L365][unchanged observation test]] can see the same object after an injected decode failure.
+A related weakness affects the first publish in the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-config.el#L109-L130][presentation reload test]].
+The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/test/test-helpers.el#L67-L71][publication helper]] invokes refresh, whose candidate lines 695–708 can retain the old object, key and cache after an error.
+Check that =org-glance-graph:-config-error= is clear immediately after each expected success.
+Reported both cases to the test owner. No candidate for deletion or further fixture compaction.

@@ -1,0 +1,24 @@
+#+title: Final settings review — ownership, state and invariants
+#+date: 2026-12-15
+
+* PASS
+No remaining actionable generalization, simplification or defect in this review's scope.
+Independent dry review of the diff and production callers against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+This static pass ran no builds, tests, mutations or timings.
+
+* Frozen inputs
+Candidate lines below refer to these SHA-256 identities.
+- [[file:../../src/data/org-glance-config.el][org-glance-config.el]] =69eb127a056cd861688334304e90faceaa3245aebe32ddf1293b53ab2e7f9a73=
+- [[file:../../test/test-config.el][test-config.el]] =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60=
+- [[file:../../test/test-settings.el][test-settings.el]] =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81=
+
+* Findings closed
+- The [[file:../proposals/2026-12-15-settings-tree-fields.done.org][tree fields proposal]] is implemented. Lines 20–23, 286, 717 and 780 preserve six ordered strings across decoding, direct writes and required-match completion. Lines 419–422 retain the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L407-L410][policy/1 sequence]] independently.
+- Lines 782–787 now enter through =:snapshot=, which initializes settings at line 588. The public setter still initializes direct calls at line 716. The [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L359-L365][layout precondition]] remains a defensive check at the first activation boundary.
+- The [[file:../invariants.org][configuration invariant]] records the append-only slot convention and requires an explicit marker for incompatible equal-length changes. Lines 13–28 derive the current size from the constructor. This handles the added role slot.
+
+* Ownership and failure paths
+- [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config-file.el#L208-L219][JSON reads]] verify byte identity. Lines 576–613 and 678–695 independently validate record compatibility for both live and receipt reuse. Snapshot and key accessors go through =:current=. Preparation derives both keys from the same settings.
+- Lines 652–671 install a replacement before [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L255-L270][Material callbacks]] reenter settings reads. The Org context at lines 554–567 obtains current cycles on demand. Exact no-ops preserve observation identity.
+- Lines 699–712 restore the prior slot and require a compatible observation or a successfully decoded retained snapshot. A failed reload remains visible to the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L381-L396][layout writer]]. Recovery can publish usable settings while disk JSON is invalid. The separate reconciliation choice preserves this distinction. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L395-L411][Committed cache reads]] check stale dependencies independently.
+- The frozen tests check reload errors after warm reads and presentation changes, and count migration scans and prompts outside error handlers. This makes unexpected work observable even when reload catches a test stub's exception.

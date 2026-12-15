@@ -1,0 +1,47 @@
+[
+  {
+    "workload": "current",
+    "unit": "us/op",
+    "baselineP50": 1.22046023,
+    "candidateP50": 1.11955912,
+    "deltaPercent": -8.267463987745028,
+    "baselineP95": 1.87121642,
+    "candidateP95": 2.29167466
+  },
+  {
+    "workload": "cache-key",
+    "unit": "us/op",
+    "baselineP50": 1.5130162,
+    "candidateP50": 1.56060268,
+    "deltaPercent": 3.1451401511761734,
+    "baselineP95": 2.52693456,
+    "candidateP95": 2.64815092
+  },
+  {
+    "workload": "presentation-key",
+    "unit": "us/op",
+    "baselineP50": 0.91389969,
+    "candidateP50": 1.24598938,
+    "deltaPercent": 36.33765211146969,
+    "baselineP95": 2.4124404399999997,
+    "candidateP95": 2.27929842
+  },
+  {
+    "workload": "snapshot",
+    "unit": "us/op",
+    "baselineP50": 1.44843804,
+    "candidateP50": 1.25023567,
+    "deltaPercent": -13.683869418397776,
+    "baselineP95": 2.1563602000000004,
+    "candidateP95": 2.1454435000000003
+  },
+  {
+    "workload": "unchanged-refresh",
+    "unit": "us/op",
+    "baselineP50": 451.609255,
+    "candidateP50": 281.9004,
+    "deltaPercent": -37.57869289016232,
+    "baselineP95": 753.7693099999999,
+    "candidateP95": 714.9530300000001
+  }
+]

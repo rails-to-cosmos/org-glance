@@ -1,0 +1,150 @@
+#+title: Settings upgrade review fixtures
+#+date: 2026-12-15
+
+* Inputs
+Use a disposable directory and the reviewed checkout. Save the source blocks
+below as =live.el=, =fields.el= and =mutants.py= in the disposable directory.
+Run the commands from the checkout after =eask recompile=.
+
+#+begin_src sh
+git show 820372a12b8064728a50a63284c02d79a78113d6:src/data/org-glance-config.el > "$R/old-config.el"
+cp src/data/org-glance-config.el src/data/org-glance-config.elc "$R/"
+OG_TEST_LIBRARY="$R/org-glance-config.elc" eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l "$R/live.el"
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l "$R/fields.el"
+python3 "$R/mutants.py"
+#+end_src
+
+* Live library upgrade
+The second run wrote ="{broken"= to =(org-glance-config-file:path dir)=
+immediately before loading the candidate. Replace the worker completion
+and current cache checks with =(should-not (gethash graph org-glance-cache--refresh-processes))=
+and require a retained graph error at the end of that run.
+
+#+begin_src emacs-lisp
+;;; Review actual live settings upgrade -*- lexical-binding: t; -*-
+(require 'test-helpers)
+(ert-deftest settings-live-old-source ()
+  (load (expand-file-name "old-config.el" (file-name-directory load-file-name)) nil nil t)
+  (org-glance-test:with-graph graph
+    (org-glance-test:publish-config graph
+      "{\"format\":1,\"workflowGraphTags\":{\"gate\":\"review\"},\"todoCycles\":[{\"active\":[\"PLAN\"],\"inactive\":[\"FINISHED\"]}],\"tags\":{\"review\":{\"storage\":\"local\"}}}")
+    (org-glance-graph:add graph (org-glance-test:headline "review" "* PLAN Review :review:"))
+    (let ((buffer (org-glance-material:open graph "review"))
+          (prior (org-glance-config:current graph)))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (= (length prior) 9))
+            (should (member "PLAN" org-not-done-keywords))
+            (should-not (member "WAITING" org-not-done-keywords))
+            (goto-char (point-max))
+            (insert "\nDraft\n")
+            (let ((context org-glance-config--org-context)
+                  (source (buffer-string)) (position (point)))
+              (load (getenv "OG_TEST_LIBRARY") nil nil t)
+              (should (cl-some (lambda (cycle) (member "WAITING" cycle)) (funcall context)))
+              (org-glance-test:await-cache-worker graph)
+              (should (org-glance-cache--configuration-current-p graph))
+              (should (member "PLAN" org-not-done-keywords))
+              (should (member "WAITING" org-not-done-keywords))
+              (should (org-glance-config:local-tags-p (org-glance-config:current graph) '("review")))
+              (should (= position (point)))
+              (should (equal source (buffer-string)))
+              (should (buffer-modified-p))
+              (let ((record (org-glance-config:current graph))
+                    (key (org-glance-config:cache-key graph))
+                    (snapshot (org-glance-config:snapshot graph))
+                    (presentation (org-glance-config:presentation-key graph)))
+                (cl-letf (((symbol-function 'org-glance-config-file:read)
+                           (lambda (&rest _) (ert-fail "warm read observed disk")))
+                          ((symbol-function 'org-glance-config:decode)
+                           (lambda (&rest _) (ert-fail "warm read decoded settings")))
+                          ((symbol-function 'org-glance-config:fingerprints)
+                           (lambda (&rest _) (ert-fail "warm read recomputed keys"))))
+                  (dotimes (_ 1000)
+                    (should (eq record (org-glance-config:current graph)))
+                    (should (eq snapshot (org-glance-config:snapshot graph)))
+                    (should (eq key (org-glance-config:cache-key graph)))
+                    (should (eq presentation (org-glance-config:presentation-key graph))))
+                  (should-not (org-glance-graph:-config-error graph))))))
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer)))))
+(ert-run-tests-batch-and-exit "settings-live-old-source")
+
+#+end_src
+
+* Interactive tree settings
+#+begin_src emacs-lisp
+;;; Review editable tree fields -*- lexical-binding: t; -*-
+(require 'test-helpers)
+(ert-deftest settings-tree-fields ()
+  (org-glance-test:with-graph graph
+    (let ((values '(("inboxTag" . "triage")
+                    ("headlineHistoryDepth" . 4)
+                    ("repositoryAutosync" . t)
+                    ("repositoryRemote" . "work")
+                    ("googleOAuthClientId" . "test")
+                    ("defaultAgent" . "example"))))
+      (dolist (entry values)
+        (let (offered)
+          (cl-letf (((symbol-function 'org-glance-ensure-init) (lambda () graph))
+                    ((symbol-function 'completing-read)
+                     (lambda (_ choices &rest _) (setq offered choices) (car entry)))
+                    ((symbol-function 'read-string) (lambda (&rest _) (json-serialize (cdr entry)))))
+            (call-interactively #'org-glance-config-set-tree-setting))
+          (should (equal offered (mapcar #'car values)))
+          (should (equal (cdr entry)
+                         (gethash (car entry) (org-glance-settings:tree
+                                               (org-glance-config:current graph)))))))
+      (let* ((snapshot (org-glance-config-file:read dir))
+             (decoded (org-glance-config:decode snapshot)))
+        (dolist (entry values)
+          (should (equal (cdr entry) (gethash (car entry) (org-glance-settings:tree decoded)))))
+        (should-error (org-glance-config:set-tree-setting
+                       graph "future" "new" :expected (org-glance-config-file:revision snapshot))
+                      :type 'org-glance-config-error)
+        (puthash "future" "new" (gethash "tree" (org-glance-config-file:object snapshot)))
+        (should-error (org-glance-config:decode snapshot) :type 'org-glance-config-error)))))
+(ert-run-tests-batch-and-exit "settings-tree-fields")
+
+#+end_src
+
+* Isolated mutation run
+The [[file:final-mutations.txt][result]] records each mutant and its failing tests.
+
+#+begin_src python
+from pathlib import Path
+import subprocess as sp, re
+R=Path(__file__).resolve().parent
+src=(R/'org-glance-config.el').read_text()
+cases={
+'force-reconcile': ('(when (and reconcile previous', '(when (and reconcile previous (org-glance-settings:template settings))\n        (org-glance-cache:reconcile-inventory graph t))\n      (when (and reconcile previous'),
+'batch-prompt': ('(if (and (not noninteractive)', '(if (and t'),
+'scan-retired': ('(snapshot (org-glance-config--offer-migration', '(_ (when (and previous (org-glance-config-file:revision snapshot)) (org-glance-config--retired-inputs-p root)))\n               (snapshot (org-glance-config--offer-migration'),
+'accept-short': ('(= (length settings) org-glance-config--settings-size)', '(<= (length settings) org-glance-config--settings-size)'),
+'ignore-stale-receipt': ('(if (org-glance-config--compatible-settings-p validated)','(if validated'),
+'trust-identical-bytes': ('(next (if (and compatible','(next (if (and previous'),
+'ignore-last-good': ('(when previous-snapshot','(when nil'),
+'return-bad-layout': ('(unless fallback (signal (car err) (cdr err)))','(unless fallback (setq fallback previous))'),
+'drop-error': ('(setf (org-glance-graph:-config-error graph) message)','(setf (org-glance-graph:-config-error graph) nil)'),
+'stale-warning': ('(setf (org-glance-graph:-config-error graph) nil)','(ignore graph)'),
+'force-redecode': ('(next (if (and compatible','(next (if (and nil'),
+'ignore-saved-validation': ('(if (org-glance-config--compatible-settings-p validated)','(if nil'),
+'wrong-receipt-revision': ('(equal revision (org-glance-config-file:revision (car saved)))','t'),
+'discard-roles': ('(org-glance-config--role-cycles object tags)', 'nil'),
+'ignore-local': ('(when (equal policy "local") (push name storage))','(ignore policy)'),
+}
+selected=['config-test-'+test for test in ['upgrade-live-settings','upgrade-invalid-roles','upgrade-layout-receipt','unchanged-observation-reuses-typed-settings','runtime-authority-and-errors','cold-invalid-does-not-fallback']]+['table-config-test-'+test for test in ['prepared-refresh-reuses-validation','delayed-receipt-observes-newer-bytes','preparation-failure-retains-saved-receipt']]
+selected.extend(['config-test-presentation-reload-does-not-reparse','settings-test-unmigrated-batch-never-prompts','settings-test-json-authority-skips-migration-work'])
+selector="(advice-add 'ert-run-test :around #'org-glance-test--run-isolated)\n(ert-run-tests-batch-and-exit '(member "+' '.join('org-glance-'+name for name in selected)+"))"
+(R/'selector.el').write_text(selector+'\n')
+for name,(before,after) in {'control':('', ''),**cases}.items():
+    if before and src.count(before)!=1: raise ValueError((name,src.count(before)))
+    (R/'mutant.el').write_text(src.replace(before,after))
+    cmd=['eask','exec','emacs','-Q','--batch','-L','.','-L','src/data','-L','src/view','-L','test','-l','test/test-helpers.el','-l',str(R/'mutant.el'),'-l','test/test-config.el','-l','test/test-table-config.el','-l','test/test-settings.el','-l',str(R/'selector.el')]
+    run=sp.run(cmd,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=45)
+    out=run.stdout.decode(errors='replace')
+    (R/(name+'.log')).write_text(out)
+    if 'Ran 12 tests,' not in out or (name=='control' and run.returncode): raise ValueError((name,out[-1100:]))
+    print(name,*re.findall(r'^   FAILED  (org-glance-[-a-z]+)$',out,re.MULTILINE),flush=True)
+
+#+end_src

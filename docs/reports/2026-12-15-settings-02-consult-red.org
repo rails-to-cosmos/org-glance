@@ -1,0 +1,14 @@
+#+title: Settings upgrade independent red review
+#+date: 2026-12-15
+
+The [[file:2026-12-15-settings-01-red.org][initial material open failure]] also exposes a validation boundary.
+
+* Independent regression handoff
+- Frozen [[file:../../test/test-config.el][test-config.el]] SHA-256 =73006c988cb7a253f3301e35e9f80e05df38aff58fd5ef8f45fa9530856cffc2=.
+- Two failures on [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]. The material open reads missing slot 9. The invalid roles test receives obsolete settings instead of a configuration error.
+- Before [[https://github.com/rails-to-cosmos/org-glance/commit/daf69a5][workflow role validation]], the decoder accepted unknown top-level settings. An old snapshot mapping the gate to =archive= cannot supply current settings. Correcting the disk file must allow refresh on the same graph.
+- The live settings case checks the direct return from equal-revision refresh before any later read can repair it.
+
+#+begin_src sh
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el --eval '(ert-run-tests-batch-and-exit "org-glance-config-test-upgrade-")'
+#+end_src

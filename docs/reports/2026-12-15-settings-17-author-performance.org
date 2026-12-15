@@ -1,0 +1,56 @@
+#+title: Optimized settings accessor author handoff
+#+date: 2026-12-15
+
+* Candidate
+Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+The [[file:2026-12-15-settings-16-performance-review.org][independent performance finding]]
+reopened the gate on the [[file:2026-12-15-settings-12-final-author.org][prior candidate]].
+
+| File | Final SHA-256 | Lines before → after |
+|---+---+---|
+| =src/data/org-glance-config.el= | =4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15= | 774 → 800 |
+| =test/test-config.el= | =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60= | 1039 → 1108 |
+| =test/test-settings.el= | =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81= | 501 → 505 |
+
+Compiled =org-glance-config.elc= SHA-256
+=69209fec9e4e2b8605b6858c195f6ceb0c1cd4cb0dcdcaccd0b05ca7420a2d52=.
+
+The [[file:../proposals/2026-12-15-settings-observation-projection.done.org][shared observation read]]
+checks the settings type and length once and returns the requested field.
+Disassembly of the four accessors shows one graph slot read on each warm path
+and compiled record accesses derived from the struct definitions. Current
+settings return the value already checked by the guard. The first implementation
+emitted a dynamic slot offset lookup. The built-in inline definition with
+generated accessors compiles to direct slot access.
+
+* Verification
+Linux, GNU Emacs 31.1.90, Eask batch.
+
+- =eask recompile= compiled 33 files with no warnings.
+- The focused selector passed seven tests including all three upgrade regressions and the warm-read work contract.
+- =eask run command test= passed 817/821 with both shared JSON fixture vectors, zero unexpected results and four native macOS clipboard skips.
+- The tree-field command smoke case passed all six editable names in order and rejected an unknown name.
+- Changed-file =eask lint checkdoc= and =eask lint regexps= reported only the previously recorded diagnostics. =git diff --check= passed.
+- [[file:2026-12-15-settings-09-performance.org][Pinned timing]] compared 31 baseline/candidate pairs using the compiled source above. Warm access improved across all four accessors. Unchanged refresh stayed within the baseline comparison variation.
+
+The focused selector was loaded from a file after Eask rejected the long
+command argument.
+
+#+begin_src emacs-lisp
+(ert-run-tests-batch-and-exit
+ '(or "org-glance-config-test-upgrade-"
+      "org-glance-config-test-unchanged-observation"
+      "org-glance-config-file-test-warm-read-work"
+      "org-glance-config-test-overview-reload-receipt"
+      "org-glance-config-test-presentation-reload"))
+#+end_src
+
+#+begin_src sh
+eask recompile
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el -l test/test-config-file.el -l /tmp/org-glance-settings-perf-select.el
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l /tmp/settings-a63-review/fields.el
+OG_CONFIG_VECTORS="$PWD/../glance/test/fixtures/config-file-v1.json" OG_CONFIG_SETTINGS_VECTORS="$PWD/../glance/test/fixtures/config-settings-v1.json" eask run command test
+eask lint checkdoc src/data/org-glance-config.el test/test-config.el test/test-settings.el
+eask lint regexps src/data/org-glance-config.el test/test-config.el test/test-settings.el
+git diff --check
+#+end_src

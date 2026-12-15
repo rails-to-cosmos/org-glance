@@ -1,0 +1,49 @@
+#+title: Settings compatibility — measured final candidate
+#+date: 2026-12-15
+
+* Inputs and method
+Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] and the uncommitted [[file:../../src/data/org-glance-config.el][settings owner]] use the same graph fixture, dependency versions and GNU Emacs 31.1.90 build on Linux x86-64.
+The host is an Intel Core i9-10980XE. Only the benchmark process and its children are pinned to CPU 17. No CPU governor or system configuration changed.
+
+| Input | SHA-256 |
+| Baseline source | 3776ba5f8ca7a985b877a37c270ee2657fe3fe2b3c536dcfe56bf1badc8a1c13 |
+| Baseline bytecode | d595e111bb1bfb36022258ee5728d2acce5b23c390e4a7dbaad5574cb3bb88e3 |
+| Candidate source | 4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15 |
+| Candidate bytecode | 69209fec9e4e2b8605b6858c195f6ceb0c1cd4cb0dcdcaccd0b05ca7420a2d52 |
+
+The [[file:2026-12-15-settings-evidence/config-read-pinned.el][paired harness]] loads each exact compiled library outside its timers into one warmed process and graph. It verifies the settings object and both dependency fingerprints after every load. It alternates AB/BA across 31 pairs, rotates workload order, uses a byte-compiled loop and collects garbage before each batch. Each warm accessor gets 200,000 warmups and 500,000 measured calls; unchanged refresh gets 100 warmups and 100 measured calls.
+
+No builds or tests overlapped the measurements. The graph's initialization worker completed before timing. Each batch records wall time, process CPU time, collections and GC time. Quantiles summarize batch means per operation, rather than individual interactive-action latency.
+
+* Results
+The [[file:../invariants.org::*Settings observation reuse — 2026-12-15][accepted latency table]] records wall p50/p95 and paired CPU changes. [[file:2026-12-15-settings-evidence/pinned-optimized.jsonl][Raw observations]] and the [[file:2026-12-15-settings-evidence/pinned-optimized-comparison.json][summary]] cover all 310 batches.
+
+| Workload | Paired median CPU change | Candidate slower pairs / 31 |
+| Current settings | -13.81% | 1 |
+| Parsing key | -22.61% | 0 |
+| Presentation key | -21.83% | 0 |
+| Snapshot | -23.20% | 1 |
+| Unchanged refresh | +0.09% | 16 |
+
+The [[file:2026-12-15-settings-evidence/pinned-control.jsonl][15-pair baseline-versus-baseline control]] uses the same workload and affinity. Its [[file:2026-12-15-settings-evidence/pinned-control-comparison.json][paired CPU changes]] span -0.94% to +1.08%. Unchanged refresh is within that control dispersion, and all final wall and CPU p95 values are lower. Every measured batch recorded zero collections and zero GC time.
+
+The independent [[file:2026-12-15-settings-10-final-review.org][Astra review]] owns the performance verdict. Its work instrumentation separately checks zero file reads, typed decodes and fingerprint preparations on repeated warm accessors. The configuration-file work contract checks 100 exact reads without directory enumeration.
+
+* Earlier gate and scope
+The [[file:2026-12-15-settings-16-performance-review.org][earlier candidate]] remained below acceptance because an extra record check added measurable work. Four separate-process batches and the unpinned [[file:2026-12-15-settings-evidence/paired-comparison.json][paired run]] also showed substantial host drift. They remain recorded as diagnostic evidence. The [[file:../proposals/2026-12-15-settings-observation-projection.done.org][shared observation projection]] removed repeated graph and settings reads while preserving type and layout checks.
+
+These measurements cover settings access and unchanged JSON refresh. End-to-end Material and picker latency are unmeasured; their algorithms did not change. Their correctness and work contracts run in the full suite. Source-file reload correctness is independently exercised; the latency comparison uses compiled production code.
+
+* Reproduction
+Build the baseline in an isolated checkout with the same Eask/Emacs environment and retain its settings-owner bytecode. Compile the candidate and supply both exact files to the harness. Set both library variables to the baseline file and select 15 pairs for the control.
+
+#+begin_src sh
+OG_SETTINGS_BENCH_BASELINE=/tmp/org-glance-settings-baseline-config.elc \
+OG_SETTINGS_BENCH_CANDIDATE=/tmp/org-glance-settings-optimized-config.elc \
+OG_SETTINGS_BENCH_PAIRS=31 taskset -c 17 eask exec emacs -Q --batch \
+  -L . -L src/data -L src/view -L test \
+  -l docs/reports/2026-12-15-settings-evidence/config-read-pinned.el \
+  > docs/reports/2026-12-15-settings-evidence/pinned-optimized.jsonl
+python3 docs/reports/2026-12-15-settings-evidence/compare-pinned.py \
+  pinned-optimized.jsonl 31
+#+end_src

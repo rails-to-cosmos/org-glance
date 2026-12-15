@@ -1,0 +1,46 @@
+#+title: Final settings compatibility candidate author verification
+#+date: 2026-12-15
+
+* Candidate
+Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+The [[file:2026-12-15-settings-04-author.org][initial author handoff]] records
+the repair before the final tree-setting and regression-test changes.
+
+| File | Final SHA-256 | Lines before → after |
+|---+---+---|
+| =src/data/org-glance-config.el= | =69eb127a056cd861688334304e90faceaa3245aebe32ddf1293b53ab2e7f9a73= | 774 → 790 |
+| =test/test-config.el= | =8f495f00fe72e802576cf3c8366a7f012f00706868e9de38b97a3e454da2da60= | 1039 → 1108 |
+| =test/test-settings.el= | =3e69a63e66f5b17509350bf45f068120dc68927c7c0bd63fa48d08c392794f81= | 501 → 505 |
+
+The [[file:../proposals/2026-12-15-settings-tree-fields.done.org][tree settings change]]
+shares the ordered accepted names across decoding, direct writes and completion.
+The interactive command initializes its observation through the snapshot accessor.
+The settings layout rule records append-only slots and an explicit compatibility
+marker for invalidating changes at the same record length.
+
+* Final checks
+Linux, GNU Emacs 31.1.90, Eask batch.
+
+- =eask recompile= compiled 33 files with no warnings.
+- =eask run command test= passed 817/821 with both shared JSON fixture vectors supplied.
+  Zero unexpected results. Four tests require native macOS clipboard support.
+- Six focused ERT cases passed, including all three frozen upgrade cases, same-revision settings reuse, reload coherence and the warm-read work contract.
+  The corrected selector below replaced an initial invocation that selected zero tests.
+- Astra's =settings-tree-fields= smoke case passed. It exercises all six offered names in order, sets and decodes each value, and verifies rejection of an unknown name.
+- Changed-file =eask lint checkdoc= and =eask lint regexps= introduced no diagnostics.
+  Pre-existing documentation and regexp diagnostics remain.
+- =git diff --check= passed.
+
+#+begin_src sh
+eask recompile
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el -l test/test-config-file.el --eval '(ert-run-tests-batch-and-exit (quote (or "org-glance-config-test-upgrade-" "org-glance-config-test-unchanged-observation" "org-glance-config-file-test-warm-read-work" "org-glance-config-test-overview-reload-receipt")))'
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l /tmp/settings-a63-review/fields.el
+OG_CONFIG_VECTORS="$PWD/../glance/test/fixtures/config-file-v1.json" OG_CONFIG_SETTINGS_VECTORS="$PWD/../glance/test/fixtures/config-settings-v1.json" eask run command test
+eask lint checkdoc src/data/org-glance-config.el test/test-config.el test/test-settings.el
+eask lint regexps src/data/org-glance-config.el test/test-config.el test/test-settings.el
+git diff --check
+#+end_src
+
+The tree-field smoke script SHA-256 was
+=63386fcf502ceaab287eefb471d3dd73da381d2423b2b99a0a289c155aa1bbe9=.
+Timing and the independent final design gate follow this author verification.

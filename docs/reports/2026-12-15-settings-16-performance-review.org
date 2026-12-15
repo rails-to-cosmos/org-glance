@@ -1,0 +1,28 @@
+#+title: Settings warm lookup review before optimization
+#+date: 2026-12-15
+
+* REQUEST CHANGES
+The [[file:2026-12-15-settings-12-final-author.org][69eb127a candidate]] passed the three regressions, ten neighbor
+checks, tree command smoke test and two live upgrades in independent testing.
+The [[file:2026-12-15-settings-evidence/final-mutations.txt][15 mutations]] all failed at least one test. Keep these tests frozen.
+
+The [[file:2026-12-15-settings-evidence/comparison.json][four separate batches]] showed a 36% higher median presentation lookup
+and a 14% lower median snapshot lookup. Both accessors call the same owner.
+The [[file:2026-12-15-settings-evidence/paired-comparison.json][31 alternating pairs]] with a compiled loop were still noisy.
+I recomputed the following CPU times in microseconds per call from the
+[[file:2026-12-15-settings-evidence/paired.jsonl][raw samples]]. Each row compares baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] and candidate
+=69eb127a056cd861688334304e90faceaa3245aebe32ddf1293b53ab2e7f9a73=.
+
+| Workload | Minimum before | Minimum after | Median paired delta |
+|---+---+---+---|
+| Current | 0.244 | 0.274 | +0.042 |
+| Parsing key | 0.377 | 0.411 | +0.040 |
+| Presentation key | 0.374 | 0.404 | +0.143 |
+| Snapshot | 0.383 | 0.404 | +0.010 |
+| Unchanged refresh | 204.66 | 203.68 | +9.69 |
+
+The four warm minima show similar added work. The three field accessors ask
+for current settings and then read the observation again. Try one owner for
+compatible observations, preserving receipt validation and the cold graph
+contract. Compare again on a fixed CPU with the same baseline as a control.
+This performance gate remains open until the comparison is resolved.

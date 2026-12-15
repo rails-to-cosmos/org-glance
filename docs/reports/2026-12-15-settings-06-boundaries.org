@@ -1,0 +1,45 @@
+#+title: Live settings upgrade — ownership and invariants
+#+date: 2026-12-15
+
+* Evidence
+Static review against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+Candidate line numbers refer to [[file:../../src/data/org-glance-config.el][org-glance-config.el]]
+SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=.
+The inspected [[file:../../test/test-config.el][test-config.el]] had SHA-256
+=f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
+This pass performed no builds, test runs, mutations or timings.
+
+* Ownership and recovery
+No additional defect or eligible abstraction in the layout recovery path.
+
+- [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config-file.el#L208-L219][The JSON reader]] owns exact byte identity and the absent-file envelope.
+  Candidate lines 17–23, 600–609 and 680–692 guard typed reuse independently.
+  An old validation receipt can still supply an exact JSON snapshot. The current decoder supplies missing role cycles.
+  The length check covers this appended field. An equal-length slot reorder would need another compatibility discriminator.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-graph.el#L48-L55][Graphs start unread]]. Candidate lines 572–609 and 674–708 keep the observed snapshot and both derived keys together.
+  Retaining the original graph slot allows restoration on error. A valid retained observation can be reused directly.
+  A legacy observation requires successful decoding of its retained snapshot. A rejected snapshot leaves the original error visible.
+- Candidate lines 648–667 install the replacement before callbacks reenter =:current=.
+  [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-material.el#L255-L270][Material reload]] reinstalls the live context.
+  Candidate lines 550–563 read settings again when Org requests keywords. Closing over an earlier result would retain stale cycles.
+- Preserve the explicit reconciliation choice. A recovered snapshot can change parsing keys while disk JSON remains invalid.
+  [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L395-L411][Committed cache reads]] independently detect stale keys.
+  [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-cache.el#L327-L345][Reader leasing]] excludes active connections during nested checks.
+- Preserve the reload error independently of settings availability. [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-table.el#L381-L396][The layout writer]] retains the saved revision before checking for failed live application.
+  The [[file:../invariants.org][configuration invariant]] already records the recovery rule.
+
+* Simplification and adjacent scope
+The interactive tree command can remove its discarded =:current= at candidate line 782.
+Line 584 already initializes the observation through =:snapshot=. The public setter at line 712 supports direct callers.
+
+The tree schema is adjacent to the upgrade. Candidate lines 281–282, 713–714 and 777–779 repeat six accepted names.
+A private =org-glance-config--tree-fields= constant could supply the decoder, setter and prompt in their existing order,
+following =:workflow-fields= at lines 733–736 and its callers at lines 308 and 749.
+This would replace three registrations per new field with one, at roughly neutral current LOC.
+Keep the versioned policy fingerprint order at lines 415–418 independent. Changing the tree schema is outside the layout recovery mechanism.
+
+* Ranking
+1. [[file:../proposals/2026-12-15-settings-tree-fields.done.org][Accepted tree setting names]] is the sole eligible generalization across the reviewed settings boundary.
+   Three local consumers, low risk with fixed prompt order and independent policy hash, about one added line.
+   The decoder already calls =--known= and the setter and prompt accept the list directly. A wrapper would add an unused dispatch layer.
+2. Remove the redundant interactive initialization separately. One line saved with no public API change.

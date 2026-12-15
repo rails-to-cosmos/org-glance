@@ -1,0 +1,68 @@
+#+title: Optimized settings projection checks
+#+date: 2026-12-15
+
+* Replay
+Use the [[file:review-fixtures.org][review fixtures]] with the optimized owner in a fresh directory
+=R=. The live and damaged-JSON runs each load the earlier decoder before
+creating the graph. The additional test invokes the helper as a runtime
+function and uses each public accessor as the first cold and stale read.
+
+#+begin_src sh
+for ext in el elc; do
+    export OG_TEST_LIBRARY="$R/org-glance-config.$ext"
+    eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l "$OG_TEST_LIBRARY" -l test/test-config.el -l "$R/access.el"
+    eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l "$R/live.el"
+    eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l "$R/invalid.el"
+done
+#+end_src
+
+* access.el
+#+begin_src emacs-lisp
+;;; Review optimized direct accessors -*- lexical-binding: t; -*-
+(require 'test-helpers)
+(defun settings-review-value (function graph)
+  (let ((value (funcall function graph)))
+    (pcase function
+      ('org-glance-config:current (org-glance-settings:role-cycles value))
+      ('org-glance-config:snapshot
+       (should (org-glance-config-file-p value))
+       (org-glance-config-file:revision value))
+      (_ value))))
+(ert-deftest settings-accessor-compatibility ()
+  (should-not (org-glance-config:current nil))
+  (should-not (org-glance-config:current 'unknown))
+  (dolist (function '(org-glance-config:snapshot org-glance-config:cache-key
+                     org-glance-config:presentation-key org-glance-config:current))
+    (org-glance-test:with-graph graph
+      (let* ((expected (settings-review-value function graph))
+             (old (org-glance-graph:-config graph)))
+        (let ((accessor (symbol-function 'org-glance-config--observation-value)))
+          (should (eq (funcall accessor graph old #'org-glance-config--observation-settings)
+                      (org-glance-config:current graph)))
+          (should (eq (funcall accessor graph old #'org-glance-config--observation-key)
+                      (org-glance-config:cache-key graph))))
+        (setf (org-glance-config--observation-settings old)
+              (org-glance-config-test--legacy-settings (org-glance-config:current graph))
+              (org-glance-config--observation-key old) "obsolete"
+              (org-glance-config--observation-presentation old) "obsolete")
+        (should (equal (settings-review-value function graph) expected))
+        (should-not (eq old (org-glance-graph:-config graph)))
+        (should-not (org-glance-graph:-config-error graph))
+        (setf (org-glance-graph:-config graph) :unread)
+        (should (equal (settings-review-value function graph) expected))))))
+(ert-run-tests-batch-and-exit "settings-accessor-compatibility")
+
+#+end_src
+
+* Results
+#+begin_example
+exact.log:Ran 3 tests, 3 results as expected, 0 unexpected (2026-12-15 19:52:53+0100, 0.790641 sec)
+neighbors.log:Ran 10 tests, 10 results as expected, 0 unexpected (2026-12-15 19:52:56+0100, 1.661252 sec)
+fields.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:52:59+0100, 1.317786 sec)
+access-el.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:53:01+0100, 0.172038 sec)
+access-elc.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:53:08+0100, 0.163534 sec)
+live-el.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:53:04+0100, 1.932467 sec)
+live-elc.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:53:12+0100, 2.033569 sec)
+invalid-el.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:53:06+0100, 0.810659 sec)
+invalid-elc.log:Ran 1 tests, 1 results as expected, 0 unexpected (2026-12-15 19:53:14+0100, 0.588977 sec)
+#+end_example

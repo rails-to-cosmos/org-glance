@@ -1,0 +1,20 @@
+#+title: Settings release integration — ownership and invariants
+#+date: 2026-12-15
+
+* PASS
+No remaining actionable boundary, invariant or simplification finding for the integrated settings repair.
+This dry pass reviewed the full working tree diff against [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]] and its direct callers.
+It ran no builds, tests, mutations or timings. The earlier [[file:2026-12-15-settings-19-boundaries-final.org][projection review]] and its measurements describe the pre-integration candidate.
+
+* Reviewed files
+Line references use these SHA-256 identities. The package header and [[file:../../CHANGELOG.org][changelog]] agree on =1.65.3.0.20261215.0=.
+- [[file:../../org-glance.el][org-glance.el]] =434d41f667d3f633f527e6466cbf6f45d5cf7b6e64c06d89763950e02ba461bd=
+- [[file:../../src/data/org-glance-config.el][org-glance-config.el]] =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=
+- [[file:../../test/test-config.el][test-config.el]] =046574d732d4491b354e670c38cc58875da714853ef4ae51a31dadefc84e80b5=
+- [[file:../../test/test-settings.el][test-settings.el]] =9ad28109608032e14130bbecd61d61a4c8ffffaed9b98fe41299739d016f204d=
+
+* Integration findings
+- The [[file:2026-12-15-settings-21-source-red.org][mixed-version failure]] justifies the local notification handler at lines 688–693. Its error clause matches the [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-utils.el#L45-L50][upstream macro expansion]]. Publication precedes both hooks, a listener error stays local even under debugging, and the handler requires no new utility definition. The source regression checks one invocation and a usable graph after the injected error.
+- The [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][upstream ordered key contract]] resolves the previous question about separate policy ordering. Lines 13–16, 286, 426, 740 and 803 use one six-string list in the existing =policy/1= order. The integrated diff leaves all four uses unchanged. Lines 739 and 806 retain direct setter initialization and a single interactive snapshot read.
+- Lines 22–28 and 586–633 preserve the record tag and size checks for all four readers and validated receipts. Unread or obsolete records refresh before selection. The [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-config-file.el#L210-L221][file reader]] owns exact byte identity. Lines 701–735 retain compatible no-ops, rebuild both keys together and allow recovery only from usable settings or a newly validated retained snapshot. A failed reload remains visible to the [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-table.el#L381-L396][layout writer]].
+- Lines 365, 509–514 and 564–577 preserve upstream native context and header rendering. [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-material.el#L255-L270][Material reload]] refreshes keyword context in place. [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/view/org-glance-settings.el#L291-L307][Settings saves]] retain the saved revision before application and advance the draft base only after success. No new draft replacement or discard path appeared.

@@ -86,6 +86,100 @@
       (org-glance-test:publish-config graph "{\"format\":1}")
       (should-not (org-glance-graph:-config-error graph)))))
 
+(defun org-glance-config-test--legacy-settings (settings)
+  "Return SETTINGS as the eight-field record preceding workflow roles."
+  (apply #'record 'org-glance-settings
+         (cl-loop for i from 1 to 8 collect (aref settings i))))
+
+(defun org-glance-config-test--upgrade-source (file)
+  "Reload settings FILE in a process with the previous utility definitions."
+  (require 'test-helpers)
+  (org-glance-test:with-graph graph
+    (setf (org-glance-config--observation-settings (org-glance-graph:-config graph))
+          (org-glance-config-test--legacy-settings (org-glance-config:current graph)))
+    (fmakunbound 'org-glance--with-demoted-errors)
+    (load file nil t t)
+    (let* ((debug-on-error t)
+           (calls 0)
+           (org-glance-config-after-reload-functions
+            (list (lambda (_) (cl-incf calls) (error "Injected listener error")))))
+      (should (member "WAITING" (car (org-glance-config:keywords
+                                      (org-glance-config:current graph) nil '("gate")))))
+      (should (= calls 1))
+      (should-not (org-glance-graph:-config-error graph)))))
+
+(ert-deftest org-glance-config-test-upgrade-source ()
+  "Restore live settings when reloading only the configuration source."
+  (let* ((load-path (cons (expand-file-name "test" org-glance-test--root) load-path))
+         (file (expand-file-name "src/data/org-glance-config.el" org-glance-test--root))
+         (command (org-glance--batch-worker-command
+                   'org-glance-config-test--upgrade-source (list file))))
+    (with-temp-buffer
+      (let ((status (apply #'call-process (car command) nil t nil (cdr command))))
+        (ert-info ((buffer-string)) (should (zerop status)))))))
+
+(ert-deftest org-glance-config-test-upgrade-layout-receipt ()
+  "Publish the saved layout even when its validated settings predate roles."
+  (org-glance-test:with-graph graph
+    (let ((receipt (org-glance-table-config--write
+                    dir (org-glance-config:snapshot graph)
+                    '(("tableViews" "book" (:columns ("title")))))))
+      (setcdr receipt (org-glance-config-test--legacy-settings (cdr receipt)))
+      (org-glance-config:refresh graph receipt)
+      (should (equal (org-glance-config-file:revision (car receipt))
+                     (org-glance-config-file:revision (org-glance-config:snapshot graph))))
+      (should-not (org-glance-graph:-config-error graph)))))
+
+(ert-deftest org-glance-config-test-upgrade-invalid-roles ()
+  "Reject previously ignored invalid roles and accept corrected disk settings."
+  (org-glance-test:with-graph graph
+    (let* ((settings (org-glance-config:current graph))
+           (observation (org-glance-graph:-config graph)))
+      (org-glance-test:write (org-glance-config-file:path dir)
+                             "{\"format\":1,\"workflowGraphTags\":{\"gate\":\"archive\"}}")
+      (setf (org-glance-config--observation-snapshot observation)
+            (org-glance-config-file:read dir)
+            (org-glance-config--observation-settings observation)
+            (org-glance-config-test--legacy-settings settings))
+      (should-error (org-glance-config:current graph) :type 'org-glance-config-error)
+      (let ((corrected (org-glance-test:publish-config graph
+                        "{\"format\":1,\"workflowGraphTags\":{\"gate\":\"review\"}}")))
+        (should (member "WAITING" (car (org-glance-config:keywords corrected nil '("review")))))
+        (should-not (org-glance-graph:-config-error graph))))))
+
+(ert-deftest org-glance-config-test-upgrade-live-settings ()
+  "Restore live settings and their fingerprints when the record layout changes."
+  (dolist (entry '(materialize refresh invalid-reload))
+    (org-glance-test:with-graph graph
+      (org-glance-test:publish-config graph
+       "{\"format\":1,\"workflowGraphTags\":{\"gate\":\"review\"},\"tags\":{\"review\":{\"storage\":\"local\"}}}")
+      (org-glance-graph:add graph (org-glance-test:headline "review" "* WAITING Review :review:"))
+      (let* ((observation (org-glance-graph:-config graph))
+             (settings (org-glance-config:current graph))
+             (cache-key (org-glance-config:cache-key graph))
+             (presentation (org-glance-config:presentation-key graph)))
+        (setf (org-glance-config--observation-settings observation)
+              (org-glance-config-test--legacy-settings settings)
+              (org-glance-config--observation-key observation) "previous-layout"
+              (org-glance-config--observation-presentation observation) "previous-layout")
+        (pcase entry
+          ('materialize
+           (let ((buffer (org-glance-material:open graph "review")))
+             (unwind-protect
+                 (with-current-buffer buffer (should (member "WAITING" org-not-done-keywords)))
+               (kill-buffer buffer))))
+          ('refresh
+           (should (member "WAITING" (car (org-glance-config:keywords
+                                           (org-glance-config:refresh graph) nil '("review"))))))
+          ('invalid-reload
+           (org-glance-test:publish-config graph "{broken")
+           (should (org-glance-graph:-config-error graph))))
+        (let ((restored (org-glance-config:current graph)))
+          (should (member "WAITING" (car (org-glance-config:keywords restored nil '("review")))))
+          (should (org-glance-config:local-tags-p restored '("review")))
+          (should (equal cache-key (org-glance-config:cache-key graph)))
+          (should (equal presentation (org-glance-config:presentation-key graph))))))))
+
 (ert-deftest org-glance-config-test-cold-invalid-does-not-fallback ()
   (with-temp-directory dir
     (org-glance-test:write (f-join dir ".org-glance" "config.json") "{broken")
@@ -121,6 +215,7 @@
                  (lambda (&rest _) (ert-fail "Presentation reload rebuilt the cache"))))
         (org-glance-test:publish-config graph
          "{\"format\":1,\"template\":\"* TODO New\",\"tree\":{\"headlineHistoryDepth\":0}}"))
+      (should-not (org-glance-graph:-config-error graph))
       (should (equal key (org-glance-config:cache-key graph)))
       (should (org-glance-cache--configuration-current-p graph))
       (let ((db (sqlite-open (org-glance-cache:path graph))))
@@ -362,7 +457,8 @@
     (let ((before (org-glance-config:current graph)))
       (cl-letf (((symbol-function 'org-glance-config:decode)
                  (lambda (&rest _) (ert-fail "Unchanged JSON decoded again"))))
-        (should (eq before (org-glance-config:refresh graph)))))))
+        (should (eq before (org-glance-config:refresh graph)))
+        (should-not (org-glance-graph:-config-error graph))))))
 
 (ert-deftest org-glance-config-test-notifications-remain-local-and-capture-uses-json ()
   (org-glance-test:with-graph graph

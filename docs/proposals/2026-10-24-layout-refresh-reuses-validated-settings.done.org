@@ -7,10 +7,11 @@ cumulative cost decision remain separate.
 
 * Contract
 A layout save retains its exact saved snapshot and validated settings. Refresh
-reads the current bytes and verifies their complete digest before reuse. A later
-writer's revision follows ordinary decoding. Semantic fingerprints are computed
-once inside refresh's existing error boundary; exact no-ops reuse the published
-observation. A failed refresh preserves the saved revision for explicit retry.
+verifies their record layout and the complete digest of the current bytes
+before reusing validation. Incompatible layouts and later revisions follow
+ordinary decoding. Refresh computes semantic fingerprints once and reuses a
+compatible published observation on exact no-ops. A failed refresh preserves
+the saved revision for explicit retry.
 
 The public layout writer keeps its snapshot return value and keyword arguments.
 Its private positional helper carries the validated receipt without repeated

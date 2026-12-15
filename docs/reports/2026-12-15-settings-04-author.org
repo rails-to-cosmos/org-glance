@@ -1,0 +1,35 @@
+#+title: Live settings upgrade repair author handoff
+#+date: 2026-12-15
+
+* Candidate
+Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+The [[file:2026-12-15-settings-03-receipt-red.org][frozen regression handoff]]
+records three failures on this baseline.
+
+| File | SHA-256 | Lines before → after |
+|---+---+---|
+| =src/data/org-glance-config.el= | =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001= | 774 → 790 |
+| =test/test-config.el= | =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677= | 1039 → 1106 |
+
+Current reads, equal-revision reloads and saved layout receipts check the
+typed record length before reuse. A replacement observation carries its
+snapshot and both dependency keys. Refresh reads disk first, restores a
+valid retained snapshot on failure and signals when neither snapshot passes
+current validation. Fallback publication refreshes Material context and
+preserves the reload warning.
+
+* Author verification
+Linux, GNU Emacs 31.1.90, Eask batch.
+
+- Exact regression selector =org-glance-config-test-upgrade-= passed 3/3 with the frozen test SHA.
+- =eask recompile= compiled all 33 files with no warnings.
+- =eask run command test= passed 815/821 with zero unexpected results. Four tests require native macOS clipboard support. Two shared vector tests passed separately with the sibling Glance fixtures.
+- Focused config/config-file selector =org-glance-config-.*test-= passed 78/80 including =org-glance-config-file-test-warm-read-work=. Only the two separately supplied vector tests were skipped.
+- =eask lint checkdoc= and =eask lint regexps= on both changed Lisp files introduced no diagnostics against the baseline. The new =--prepare= docstring also resolves an existing checkdoc warning.
+- =git diff --check= passed.
+
+#+begin_src sh
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el --eval '(ert-run-tests-batch-and-exit "org-glance-config-test-upgrade-")'
+eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el -l test/test-config-file.el --eval '(ert-run-tests-batch-and-exit "org-glance-config-.*test-")'
+OG_CONFIG_VECTORS="$PWD/../glance/test/fixtures/config-file-v1.json" OG_CONFIG_SETTINGS_VECTORS="$PWD/../glance/test/fixtures/config-settings-v1.json" eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l test/test-helpers.el -l test/test-config.el -l test/test-config-file.el --eval '(ert-run-tests-batch-and-exit "org-glance-config-.*test-.*vectors")'
+#+end_src
