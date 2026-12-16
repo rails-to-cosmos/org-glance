@@ -227,7 +227,7 @@ Three questions help distinguish a configuration issue from a storage or recover
 
 For a headline that appears in a picker but cannot be opened, start with the first two questions. Reinterpreting a title cannot resolve conflicting versions or restore a missing row.
 
-During implementation, a recovery test exposed a case where an older WAL record could restore outdated metadata and relations after SQLite cache loss. Recovery now uses the current immutable event when the WAL describes different content. Writer overrides require evidence tying them to the correct source.
+During implementation, a recovery test exposed a case where an older WAL record could restore outdated metadata and relations after SQLite cache loss. Recovery now uses the current immutable event when the WAL describes different content. A writer override must match the logical headline ID and the source digest. If the cached override belongs to another headline or lacks an ID, the reader uses the valid family row. A legacy headline may have no family row. In that case the cache skips the misplaced record, and compatibility reads can still use the committed WAL. Reconciliation discards the misplaced override.
 
 ## 9. Consistency with Glance
 

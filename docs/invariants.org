@@ -836,6 +836,7 @@ today, up from 50.
     A stale read or changed parsing settings requests the same deduplicated worker as startup, with the usual failure backoff.
     Successful workers observe current settings and invalidate affected views after publication.
     An explicit rebuild owns settings reconciliation for its graph until publication or failure.
+    Inventory ticks defer to a registered reindex worker through process exit until its sentinel retires it and requests refresh with the original classification mode.
     Staged reads retain their configuration checks.
     Operations that require an active worker to finish use =org-glance-cache-refresh-wait-timeout= and leave the worker running on timeout.
     Pinned by
@@ -1161,7 +1162,7 @@ three saves per fixture. Baseline:
     The parser dependency format invalidates stale heading interpretations for staged background publication. Settings and parser reconciliation correct heading fields for content-hash-matched WAL rows and preserve legacy tombstones.
     A cold projection reobserves content-hash-matched WAL headings before certifying current settings.
     Recovery projects current immutable metadata and its edges when the WAL carries a different content hash.
-    Opt-in reads use the current event's exact ordinary shadow when its projection and digest are valid.
+    Opt-in reads and reconciliation require the cached payload ID to be a string matching the logical headline before accepting an override. A displaced shadow leaves the valid family row readable. An invalid sole logical row follows empty-index verification.
     Opt-in maintenance retains writer heading overrides only with a prior exact-source receipt and unchanged parsed heading facts.
     Checkpoint recovery verifies exact projected payload bytes under the recorded heading receipt mode.
 
