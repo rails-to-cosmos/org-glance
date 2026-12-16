@@ -2,7 +2,7 @@
 
 The central design idea is to **separate what a headline contains from what that content means under the current configuration**.
 
-A workflow edit can change the state, priority and title of thousands of headlines without changing their source files. The O4 reader can reinterpret eligible headings as soon as org-glance observes new settings. This guide follows one headline from storage to the picker and explains when reconciliation still matters.
+A workflow edit can change the state, priority and title of thousands of headlines without changing their source files. The O4 reader can reinterpret eligible headings as soon as org-glance observes new settings. This guide follows one headline from storage through a read and explains when reconciliation still matters.
 
 ## 1. Architecture
 
@@ -23,7 +23,7 @@ A workflow edit can change the state, priority and title of thousands of headlin
 
 Both clients own their private caches. The diagram shows their independent
 opt-in paths. The Emacs reader uses the settings visible to its read. Glance
-0.7.35.0 reads `GLANCE_CLASSIFY_ON_READ=1` when the service starts. A settings
+0.7.35.1 reads `GLANCE_CLASSIFY_ON_READ=1` when the service starts. A settings
 save or watcher notification can prepare a replacement Store. Each request
 reads a single published Store.
 
@@ -33,7 +33,7 @@ a matching cached document. Glance checks the source path, digest, old fields
 and spans before updating the interpretation. A failed proof or a mixed
 batch takes the ordinary source-loading path. Publication checks the Store
 revision so a concurrent edit cannot be overwritten. See the [Glance
-implementation](https://gitlab.com/rails-to-cosmos/glance/-/blob/b91dba41178efbf1ad8bf2f305e839135b5a1115/docs/architecture/processes.md#live-workflow-changes).
+implementation](https://gitlab.com/rails-to-cosmos/glance/-/blob/e71adb252954619cdbf6f8c4e6aa341cdf34baa0/docs/architecture/processes.md#live-workflow-changes).
 
 ## 2. Why classification matters
 
@@ -114,10 +114,14 @@ If a reload fails, org-glance retains the previous usable settings and reports t
 
 See `org-glance-config:refresh` and `org-glance-config--publish-peers` in [org-glance-config.el](../../src/data/org-glance-config.el).
 
-## 5. What happens when you open a headline
+## 5. What happens when you read a headline by ID
+
+The peer fixture reads headline metadata through
+`org-glance-graph:live-meta`. This point read delegates to the cache and
+returns the metadata for a live headline. See the [point read](../../src/data/org-glance-graph.el) and [fixture](../../test/classification-peer.el).
 
 ```text
-org-glance-open
+org-glance-graph:live-meta
         │
         ▼
 Acquire a committed SQLite snapshot
@@ -125,8 +129,9 @@ Acquire a committed SQLite snapshot
         ▼
 Read metadata and the heading receipt
         │
-        ├── Insufficient evidence ──► Keep committed metadata
-        │                             and check reconciliation
+        ├── Missing or invalid receipt,
+        │   or possible radio targets ──► Use committed metadata
+        │                                 and check reconciliation
         ▼
 Resolve the current workflow
         │
@@ -146,7 +151,7 @@ Has recognition of the heading changed?
         Return updated metadata
 ```
 
-The classifier uses Org's native parser when it needs a new interpretation. It can recalculate TODO state, fallback title, explicit priority and COMMENT status. An explicit title property remains authoritative. Tags and archive membership can change too. For example, on Emacs 29.2
+The classifier uses Org's native parser when it needs a new interpretation. It can recalculate TODO state, fallback title, explicit priority and COMMENT status. An explicit title property remains authoritative. A receipt flagged for possible radio targets bypasses the classifier and marks the read as dependent on the committed generation. Tags and archive membership can change too. For example, on Emacs 29.2
 `* PLAN :work:` can lose its tag when PLAN becomes the only recognized
 keyword and Org reads `:work:` as the title. The installed Org parser
 determines the interpretation. A stored tag or archive override that differs
@@ -175,7 +180,7 @@ See `org-glance-cache--classify-entry` and `org-glance-cache--classified-frame` 
 | Reader         | Decoded metadata, receipts and ordered selections | One committed database generation                                  |
 | Classification | An alternate heading interpretation               | While the reader entry remains valid and the alternate is retained |
 
-When SQLite's `data_version` changes, the reader invalidates the associated in-memory information. When only configuration changes, the reader can reuse decoded source facts.
+When SQLite's `data_version` changes, the reader invalidates the associated in-memory information. When only configuration changes, the reader can reuse decoded source facts. Each reader retains up to 32,768 decoded receipt entries and eight selection frames. On a frame miss at capacity it clears the frame table. Workflow regexps are cached per reader and settings snapshot. A miss at 128 scopes clears that table, and a settings replacement starts a new one. Each retained receipt holds at most one alternate interpretation.
 
 For example, with the same committed source and reader, the following sequence needs only one new interpretation of the book headline.
 
@@ -205,6 +210,8 @@ The [archived verification](https://github.com/rails-to-cosmos/org-glance/blob/4
 | JSON decodes per warm tag selection                    |                 10,000 |                  0 |
 
 The two first changes affecting every heading took 423.2 and 479.1 ms. These measurements isolate foreground reads while background refresh is held back. They exclude the cost of the background worker.
+
+The 1.66.1.0 repair comparison used Emacs 29.2, 1,000 managed families and seven samples per operation, with baseline and candidate order reversed for the second run. With readers closed before each sample, the repair added 2.2–4.2 ms to the median dense tag query, 4.0–4.2 ms to the two-tag intersection and 6.9–7.6 ms to the absent-tag query. These costs reflect checking both the effective payload and the authored suffix for candidates. Warm intersections stayed below 0.5 ms. Exact reads added 2–5 µs for identity validation. Fingerprints and work counters matched for the measured inputs. The cold tag costs were accepted for opt-in use. See the [pinned paired results](https://gitlab.com/rails-to-cosmos/glance/-/blob/e71adb252954619cdbf6f8c4e6aa341cdf34baa0/docs/tasks/todo/one-change-log/conversation/o4-review-evidence/comparison.md) and [adoption decision](https://gitlab.com/rails-to-cosmos/glance/-/blob/e71adb252954619cdbf6f8c4e6aa341cdf34baa0/docs/tasks/todo/one-change-log/conversation/06-user-cold-tag-costs.md).
 
 ### Reuse during writes
 
@@ -251,7 +258,9 @@ An exact address names a logical ID and an event. In either mode, a current
 or recovery payload with a missing or different logical ID cannot supply
 metadata for that address. Conflict and rejected rows keep their exact
 version addresses. This check protects identity even if the cached JSON
-is syntactically valid.
+is syntactically valid. The [reader](../../test/test-cache-readers.el) and
+[cache](../../test/test-cache.el) regressions cover tag and identity
+boundaries.
 
 ## 9. Consistency with Glance
 
@@ -262,11 +271,13 @@ edit, after the running service observes it and after restarting Glance and
 reconciling org-glance. Source digests must stay unchanged. Glance includes
 COMMENT in the displayed title. org-glance returns a separate flag.
 
-The fixture includes tag workflows, local declarations and letter priorities.
-It checks state agreement and leaves per-tag done membership to the Emacs
-tests. The [earlier verification](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org#verification)
-reported 40 interoperability scenarios. This fixture alone covers the
-shared settings and restart case.
+The fixture enables the Emacs classifier and inherits the Glance switch from
+the invoking environment. The release ran it with Glance opt-in off and on.
+It includes tag workflows, local declarations and letter priorities and
+checks agreement on the five state queries. Per-tag done membership has
+separate Emacs coverage, and the twelve-headline fixture measures neither
+client's performance. See the [Emacs assertions](../../test/classification-peer.el)
+and [pinned release checks](https://gitlab.com/rails-to-cosmos/glance/-/blob/e71adb252954619cdbf6f8c4e6aa341cdf34baa0/docs/tasks/todo/one-change-log/conversation/07-release.md).
 
 ## 10. How to enable the classifier
 

@@ -27,6 +27,7 @@ For completion, compare Overview, Materialize and Open through entry to `complet
 ## Documentation
 
 - Use Org files and Org links, including `[[file:foo.org::*Design][Design]]` for sections.
+- Update the affected walkthrough before reviewing each design change and share its link after the step passes.
 - Publish Markdown walkthroughs as `docs/system-design/YYYY-MM-DD-slug.md` using the original publication date. Link from “System design” in `docs/index.org`.
 - Keep `docs/tasks/` local. Published links must target tracked evidence or pinned revisions.
 - Name proposals `docs/proposals/YYYY-MM-DD-slug.proposed.org`. Rename to `.done.org` on implementation.
