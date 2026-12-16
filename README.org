@@ -84,6 +84,22 @@ org-glance indexes the link as a typed edge and can show it as a table column.
 - =org-glance-filter-spec= sets the filter applied to every view.
 - =org-glance-repeat-history-depth= controls retained occurrence snapshots.
 
+** Try immediate workflow updates
+
+By default, readers keep the last committed classification while a settings
+change is being indexed. To see eligible headings change as soon as Emacs
+reads the new settings, put this in your configuration.
+
+#+begin_src emacs-lisp
+(setq org-glance-cache-classify-on-read t)
+#+end_src
+
+Run =M-x org-glance-rebuild-cache= once per existing tree to populate its
+private cache. =M-x org-glance-cache-status= reports the current state. Older rows and
+headings with possible radio links still rely on background reconciliation.
+The first change affecting many headings can pause Emacs. See
+[[file:docs/tasks/o4-classification/results.org][measurements and storage costs]].
+
 * Plugins
 
 Plugins are separate packages.  Install the package, list its suffix in

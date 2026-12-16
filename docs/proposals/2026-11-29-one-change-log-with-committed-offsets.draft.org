@@ -87,6 +87,9 @@ The stages below revise the original design above. The first delivery covers man
 
 O2 and G2 can proceed independently after shared O1/G1 acceptance. O3 and G3 are prerequisites for the two-way pilot. O4 is a separate parser and query change. Retirement depends on cross-client pilot results, performance budgets and an accepted compatibility cutoff. Both plans were accepted for implementation.
 
+** O4 result on 2026-12-16
+[[file:../tasks/o4-classification/task.org][Classification and cross-client verification]] delivered the opt-in reader and shared settings invalidation. The Glance service already observes the shared file. org-glance refreshes open trees using that file and publishes each dependent generation independently. The default keeps its existing receipt-free publication path. Admission, radio links, older rows and damaged projections still require generation verification. Retain the fingerprint. [[file:../tasks/o4-classification/results.org][First-change latency, memory and storage]] remain adoption gates. The change-log rollout stays separate.
+
 * Existing-store migration gate before O5/G4
 
 Use the [[file:../../../glance/docs/tasks/todo/one-change-log/task.org::*Existing-store migration and acceptance][joint migration procedure]]. org-glance supplies fixtures written by supported legacy versions and imports WAL/MANIFEST state, pending EXTERNAL deletions and retained recovery evidence through their owning readers. Verify tombstone versus unknown ID, conflicting Leaves, old checkpoint recovery and query-visible rows against a common frontier. Rehearse interruption, cold bootstrap and rollback with edits made after migration. Publish the migration verdict before the joint pilot.

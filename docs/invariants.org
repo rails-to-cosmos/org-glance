@@ -1283,3 +1283,13 @@ three saves per fixture. Baseline:
 | Presentation key | 0.408 | 0.315 | 0.448 | 0.326 | -22.58 |
 | Snapshot | 0.407 | 0.315 | 0.425 | 0.329 | -22.52 |
 | Unchanged refresh | 229.490 | 227.299 | 238.251 | 238.381 | -1.34 |
+
+* Settings classification — 2026-12-16
+- Reloading =org-glance-cache= retires pooled readers and closes active connections after their leases end.
+- =classified-frame-isolates-nested-point-parser= preserves held, nested and later rows across parser reentry.
+- =classified-picker-reuses-committed-receipts= requires one scratch buffer on first reclassification, zero metadata conversions and zero repeat parses.
+- [[file:tasks/o4-classification/results.org][10000-family measurements]] show 60.507 ms median for alternating workflow picker reads, 423.2–479.1 ms on first recognition and 13.974 ms for warm tag selection.
+- [[file:tasks/o4-classification/inventory.org][Cross-client checks]] cover shared settings, file-local declarations, priority, COMMENT and state filters before and after restart.
+- =graph-write-analysis-work-contract= resolves one native workflow for eight same-scope writes. Ordered tag changes, settings replacement and file-local declarations retain their own semantics.
+- =source-context-returns-caller-owned-cycles= protects later parses from caller mutations of workflow lists and tokens.
+- [[file:tasks/o4-classification/results.org::*Final writer and reader verification][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.

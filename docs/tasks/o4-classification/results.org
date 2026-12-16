@@ -1,0 +1,120 @@
+#+TITLE: Classification results on Linux
+#+DATE: 2026-12-16
+
+* Method
+[[file:bench/run.org][Reproduction steps]] specify the fixtures, CPUs and comparison commands. Driver reports identify the parent revision for uncommitted changes. Manifests identify the tested files over that parent. Timings use milliseconds. The paired intervals use process pairs. Each result carrying a fingerprint must match its control. A positive interval triggers a repeat and review.
+
+* Settings transitions on 10000 families
+The earlier enabled reader is the classified implementation before decoded row reuse. Off and On use the projection cleanup revision and the same populated SQLite cache. Off reads the earlier generation during settings changes. On applies the new workflow. SQL and decode counts cover the first sample. Times are medians. Each workload hashes its first result in each process. Process peak memory includes earlier samples. Each arm ran twice in alternating order.
+
+| Operation | Samples | Earlier on ms | Off ms | On ms | On SELECTs | On decodes | Off peak KiB | On peak KiB | On max GC ms |
+|-
+| first-material-picker | 20 | 611.352 | 37.907 | 62.007 | 2 | 0 | 241796 | 240496 | 100.4 |
+| first-point | 40 | 0.624 | 0.150 | 0.225 | 4 | 0 | 241796 | 240172 | 0 |
+| warm-material-picker | 30 | 47.186 | 42.762 | 43.286 | 2 | 0 | 200436 | 240172 | 93.04 |
+| warm-point | 160 | 0.221 | 0.175 | 0.175 | 4 | 0 | 185368 | 198124 | 0 |
+| warm-tag-sql-selector | 16 | 607.573 | 258.572 | 15.047 | 2 | 0 | 241796 | 240172 | 0 |
+| reverse | 14 | 581.611 | 39.508 | 55.945 | 2 | 0 | 203696 | 235772 | 102.59 |
+| unique-gain | 14 | 591.396 | 39.776 | 62.517 | 2 | 0 | 203696 | 235772 | 99.76 |
+| unique-unrelated | 14 | 591.973 | 39.632 | 56.429 | 2 | 0 | 203696 | 235772 | 0 |
+
+The first newly recognized keyword affected all 10000 rows. In the repeated workflow driver, the two first runs took 441.2 and 427.5 ms. In the fresh workflow driver they took 433.4 and 457.7 ms. Later samples reuse the alternate classification. The tag selector's initial comparison with the parser cleanup varied. Five alternating pairs of 17 warm selections against [[https://github.com/rails-to-cosmos/org-glance/commit/922ee793c2f51caf9fe6b9014c88db02968c9dfe][922ee79]] showed no persistent increase. Every pair returned 10000 rows with two SELECTs and zero JSON decodes.
+
+The private =org_headline.record= and =headline_projection.record_payload= columns each contained 700003 extra bytes of heading JSON, measured by comparing blob lengths before and after =json_remove= of =_orgHeading=. This measures payload bytes only. No classification receipt is added to a default publication.
+
+The ordered metadata and picker hashes before reconciliation matched an independent full rebuild under the changed workflow. No classified sample requested foreground repair. All 20009 seed files matched their archived bytes after the runs.
+
+| Rebuilt result | SHA-256 |
+|-
+| Metadata | f0bb5e2bfe3c6a7d5d229db7d6979cec189b69b38e68e5524664d6372c0058cf |
+| Picker | a3b4abde123edfedc783225217c55fa4a456d0da42f9badebc035ee65c76bc41 |
+
+* Default path
+The [[https://github.com/rails-to-cosmos/org-glance/commit/168a0eb6621d12016e87e6894fcdeceb877aa5ce][projection cleanup revision]] matches tree =bdf2bf189b18b1d173627fc5d1607593437017a2=. [[file:raw/simple/manifest.sha256][Frozen changes]] apply over =94570aa=. All 20 work sequences matched [[https://github.com/rails-to-cosmos/org-glance/commit/83b679bdf86aa26616a79242085ed6cb795e97e1][master]], as did the 14 available fingerprints. Graph, readers and interactive used five samples per process across three process pairs, with 100 families for graph. Material reports one aggregate per operation per process without fingerprints, using three opens, 30 lookups and three saves. Small values round to three decimals.
+
+| Workload | Master ms | Candidate ms | Change | Paired interval ms |
+|-
+| insert (batched) | 886.714 | 881.313 | -0.6% | -10.771 to -1.463 |
+| cold compatibility fold | 4.122 | 1.736 | -57.9% | -2.494 to -1.956 |
+| org-glance-graph:live-meta x100 | 11.465 | 11.393 | -0.6% | -1.133 to +0.996 |
+| org-glance-graph:get-headline x100 | 18.258 | 17.720 | -2.9% | -1.858 to +0.986 |
+| property-index cold fill | 319.790 | 322.626 | +0.9% | -3.587 to +6.290 |
+| overview full refresh | 4.970 | 4.351 | -12.5% | -1.096 to -0.518 |
+| overview one-row refresh | 3.036 | 2.999 | -1.2% | -0.206 to -0.019 |
+| reindex | 436.236 | 433.659 | -0.6% | -12.645 to +4.307 |
+| compact superseded record | 3.011 | 3.002 | -0.3% | -0.041 to +0.036 |
+| org-glance-overview (before prompt) | 1.302 | 1.341 | +3.0% | -0.092 to +0.226 |
+| org-glance-materialize (before prompt) | 3.786 | 3.584 | -5.3% | -0.658 to +0.094 |
+| org-glance-open (before prompt) | 3.904 | 3.683 | -5.7% | -0.559 to +0.173 |
+| org-glance-materialize (automatic selection) | 5.847 | 5.828 | -0.3% | -0.364 to -0.013 |
+| editor-absent open plain depth=1 | 1.827 | 1.920 | +5.1% | -0.189 to +0.197 |
+| warm editor lookup plain depth=1 | 0.001 | 0.001 | -1.7% | -0.000 to +0.000 |
+| save plain depth=1 | 8.219 | 8.061 | -1.9% | -0.581 to -0.011 |
+| editor-absent open crypt depth=1 | 3.017 | 2.860 | -5.2% | -0.157 to +0.930 |
+| warm editor lookup crypt depth=1 | 0.001 | 0.001 | -11.0% | -0.000 to -0.000 |
+| save crypt depth=1 | 8.433 | 8.260 | -2.0% | -0.188 to +0.106 |
+| org-glance-graph:live-meta | 0.115 | 0.102 | -11.7% | -0.015 to -0.006 |
+
+* Larger default graph
+The stock 1000-family comparison used three pairs of five samples. The repeat reports a dirty tree because importing the benchmark driver created an untracked Python bytecode file. Production and test inputs were identical. The positive insertion interval prompted a separate five-pair run of the same batch insertion with three samples. Its median changed by −0.2% and the interval spanned zero.
+
+| Workload | Master ms | Candidate ms | Change | Paired interval ms |
+|-
+| insert (batched) | 8825.043 | 9043.949 | +2.5% | +118.397 to +159.071 |
+| cold compatibility fold | 32.147 | 15.214 | -52.7% | -18.831 to -14.873 |
+| org-glance-graph:live-meta x100 | 12.232 | 11.605 | -5.1% | -1.713 to +0.296 |
+| org-glance-graph:get-headline x100 | 18.747 | 17.760 | -5.3% | -1.187 to +0.696 |
+| property-index cold fill | 3691.943 | 3720.496 | +0.8% | -10.899 to +85.763 |
+| overview full refresh | 28.767 | 25.284 | -12.1% | -5.322 to -1.755 |
+| overview one-row refresh | 5.797 | 5.562 | -4.0% | -0.637 to +0.086 |
+| reindex | 4927.821 | 4909.747 | -0.4% | -18.074 to +68.377 |
+| compact superseded record | 13.104 | 13.199 | +0.7% | -0.484 to +0.322 |
+| insert (batched) repeat | 8893.683 | 8874.217 | -0.2% | -170.250 to +112.751 |
+
+* Earlier checks
+- After [[https://github.com/rails-to-cosmos/org-glance/commit/e6462bbfdd8eb22f3c11a9c46281cef55fdb5cf8][initial classification]], 100-row cold SQLite and WAL latency fell from 4.042 to 3.496 ms. With only WAL cold, latency fell from 3.837 to 1.839 ms and decodes fell from 200 to 100. Seven process pairs of nine samples.
+- [[https://github.com/rails-to-cosmos/org-glance/commit/71437ef108ce6287aa42d4b01e47a0ab598d5892][Shared settings]] passed the 100-read warm work contract. The unchanged revision skipped peer enumeration.
+- After [[https://github.com/rails-to-cosmos/org-glance/commit/8ec8b303d14e5b0aa94b96ec27dd3a51275e672e][current event recovery]], 100-family recovery after local cache loss took 618.625 ms against 623.085 ms on its parent. Both used 100 blob reads.
+- [[file:raw/][Raw comparisons]] include the earlier enabled runs in =before-overlay= and =before-unique-valid=, the projection cleanup measurements in =simple= and =simple-unique= and the alternating tag replay in =simple-tag=. Earlier isolated checks include =step2i/cold.json= and =s16/recovery.json=. The first all-row cost, memory, GC pauses and receipt size keep the default decision open.
+
+* Final writer and reader verification
+The first three-pair graph run missed a small default insertion regression. Nine pairs of seven samples on 100 families isolated it. [[file:raw/simple/insert-regression.json][Before repair]], median latency increased from 870.860 to 884.171 ms with a paired interval of +2.745 to +18.582 ms. [[https://github.com/rails-to-cosmos/org-glance/commit/cecabfbb80e3d60ab85f01ad201ca34f0274f737][Reusing native workflow resolution]] cut 24 resolutions to one for eight same-scope writes. The [[file:raw/perf2/insert-only.json][identical nine-pair rerun]] measured 876.556 to 858.072 ms with a paired interval of −35.823 to −3.174 ms. Both arms retained matching fingerprints and work counters.
+
+[[file:raw/perf2/manifest.sha256][The parser repair]] applies over =168a0eb=. The repaired stock harnesses measured three pairs with the preceding sample profiles. All 20 work sequences and 14 available fingerprints matched. The 100-family graph run and the isolated nine-pair run appear separately.
+
+| Workload | Master ms | Candidate ms | Change | Paired interval ms |
+|-
+| insert (batched) | 867.192 | 845.621 | -2.5% | -44.061 to -17.438 |
+| cold compatibility fold | 3.856 | 1.956 | -49.3% | -2.160 to -1.766 |
+| org-glance-graph:live-meta x100 | 11.343 | 11.397 | +0.5% | -0.344 to +0.508 |
+| org-glance-graph:get-headline x100 | 16.666 | 17.218 | +3.3% | -0.978 to +1.439 |
+| property-index cold fill | 319.892 | 315.652 | -1.3% | -21.188 to +4.800 |
+| overview full refresh | 4.843 | 4.631 | -4.4% | -0.446 to -0.034 |
+| overview one-row refresh | 3.050 | 3.048 | -0.1% | -0.173 to +0.049 |
+| reindex | 438.186 | 404.902 | -7.6% | -38.643 to -29.332 |
+| compact superseded record | 2.973 | 3.000 | +0.9% | -0.165 to +0.235 |
+| insert (isolated) | 876.556 | 858.072 | -2.1% | -35.823 to -3.174 |
+| org-glance-overview (before prompt) | 1.240 | 1.307 | +5.4% | -0.077 to +0.124 |
+| org-glance-materialize (before prompt) | 3.610 | 3.710 | +2.8% | -0.196 to +0.322 |
+| org-glance-open (before prompt) | 3.669 | 3.735 | +1.8% | -0.473 to +0.237 |
+| org-glance-materialize (automatic selection) | 5.687 | 5.998 | +5.5% | -0.517 to +0.829 |
+| editor-absent open plain depth=1 | 1.719 | 1.681 | -2.2% | -0.236 to +0.015 |
+| warm editor lookup plain depth=1 | 0.001 | 0.001 | +4.8% | -0.000 to +0.000 |
+| save plain depth=1 | 7.983 | 7.773 | -2.6% | -0.574 to +0.205 |
+| editor-absent open crypt depth=1 | 2.778 | 2.865 | +3.1% | -0.178 to +0.288 |
+| warm editor lookup crypt depth=1 | 0.001 | 0.001 | +1.8% | -0.000 to +0.000 |
+| save crypt depth=1 | 8.098 | 8.127 | +0.4% | -0.190 to +0.048 |
+| org-glance-graph:live-meta | 0.112 | 0.120 | +7.1% | -0.004 to +0.013 |
+
+The two fresh first changes took 423.2 and 479.1 ms in the alternating workflow benchmark. Repeated settings switches reuse the alternate result. The ordered metadata and picker hashes again matched a clean rebuild. [[file:raw/perf2/][Repeated workflows]] and [[file:raw/perf2-unique/][fresh workflows]] use the same columns and controls as above.
+
+| Operation | Samples | Earlier on ms | Off ms | On ms | On SELECTs | On decodes | Off peak KiB | On peak KiB | On max GC ms |
+|-
+| first-material-picker | 20 | 611.352 | 37.004 | 60.507 | 2 | 0 | 241776 | 240680 | 99.51 |
+| first-point | 40 | 0.624 | 0.158 | 0.224 | 4 | 0 | 241776 | 240344 | 0 |
+| warm-material-picker | 30 | 47.186 | 40.173 | 42.233 | 2 | 0 | 200436 | 240344 | 92.9 |
+| warm-point | 160 | 0.221 | 0.171 | 0.161 | 4 | 0 | 185360 | 198300 | 0 |
+| warm-tag-sql-selector | 16 | 607.573 | 256.204 | 13.974 | 2 | 0 | 241776 | 240344 | 0 |
+| reverse | 14 | 581.611 | 38.823 | 55.606 | 2 | 0 | 203768 | 236056 | 99.54 |
+| unique-gain | 14 | 591.396 | 38.021 | 60.309 | 2 | 0 | 203768 | 236056 | 97.8 |
+| unique-unrelated | 14 | 591.973 | 38.396 | 55.825 | 2 | 0 | 203768 | 236056 | 0 |
