@@ -232,27 +232,42 @@
           (sqlite-close db))))))
 
 (ert-deftest org-glance-config-test-classification-rebuilds-an-atomic-generation ()
-  (org-glance-test:with-graph graph
-    (org-glance-test:publish-config graph "{\"format\":1}")
-    (let* ((id "json-reclassify")
-           (family (org-glance-graph:headline-data-path graph id)))
-      (org-glance-version:write-snapshot family id nil "test"
-       (org-glance-test:org-with-id "* PLAN Title" id) 10)
-      (org-glance-cache:reconcile-inventory graph t)
-      (should (equal "PLAN Title" (org-glance-headline-metadata:title (org-glance-cache:headline graph id))))
-      (org-glance-test:write (org-glance-config-file:path dir)
-       "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
-      (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
-                 (lambda (&rest _) (ert-fail "Timer ran a foreground inventory census"))))
-        (org-glance-cache--inventory-tick)
-        (should (equal "PLAN Title" (org-glance-headline-metadata:title
-                                     (org-glance-cache:headline graph id)))))
-      (should-not (org-glance-graph:-config-error graph))
-      (org-glance-test:await-cache-worker graph)
-      (should (org-glance-cache--configuration-current-p graph))
-      (let ((row (org-glance-cache:headline graph id)))
-        (should (equal "Title" (org-glance-headline-metadata:title row)))
-        (should (equal "PLAN" (org-glance-headline-metadata:state row)))))))
+  "Publish covered and generation-dependent rows together after a settings change."
+  (dolist (classify '(nil t))
+    (let ((org-glance-cache-classify-on-read classify))
+      (org-glance-test:with-graph graph
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (dolist (entry '(("json-reclassify" . "body") ("json-radio" . "<<<PLAN>>>")))
+          (let ((id (car entry)))
+            (org-glance-version:write-snapshot
+             (org-glance-graph:headline-data-path graph id) id nil "test"
+             (org-glance-test:org-with-id "* PLAN Title" id (cdr entry)) 10)))
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((held (org-glance-cache:headline graph "json-reclassify"))
+              requests)
+          (should (equal "PLAN Title" (org-glance-headline-metadata:title held)))
+          (org-glance-test:write (org-glance-config-file:path dir)
+           "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+          (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
+                     (lambda (&rest _) (ert-fail "Timer ran a foreground inventory census")))
+                    ((symbol-function 'org-glance-cache:refresh-async)
+                     (lambda (tree &optional _) (push tree requests))))
+            (org-glance-cache--inventory-tick)
+            (should (memq graph requests))
+            (should (equal (if classify "Title" "PLAN Title")
+                           (org-glance-headline-metadata:title
+                            (org-glance-cache:headline graph "json-reclassify"))))
+            (should (equal "PLAN Title" (org-glance-headline-metadata:title
+                                         (org-glance-cache:headline graph "json-radio"))))
+            (should (equal "PLAN Title" (org-glance-headline-metadata:title held))))
+          (should-not (org-glance-graph:-config-error graph))
+          (org-glance-cache:refresh-async graph t)
+          (org-glance-test:await-cache-worker graph)
+          (should (org-glance-cache--configuration-current-p graph))
+          (dolist (id '("json-reclassify" "json-radio"))
+            (let ((row (org-glance-cache:headline graph id)))
+              (should (equal "Title" (org-glance-headline-metadata:title row)))
+              (should (equal "PLAN" (org-glance-headline-metadata:state row))))))))))
 
 (ert-deftest org-glance-config-test-native-context-keeps-cycles-and-source ()
   (org-glance-test:with-graph graph
