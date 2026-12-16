@@ -1,11 +1,17 @@
 #+TITLE: org-glance documentation index
 
-Entry point for the org-glance design wiki.  Documents live in
-[[file:proposals/][=docs/proposals/=]] and cross-link each other.  Convention:
-proposals are named =YYYY-MM-DD-slug.proposed.org= and renamed to =….done.org=
+The [[file:proposals/][proposals directory]] tracks planned and completed changes.
+Proposals are named =YYYY-MM-DD-slug.proposed.org= and renamed to =….done.org=
 when implemented (older ones are =.md=; new ones are =.org=).
 
 Current priority and progress are tracked in [[file:roadmap.org][the roadmap]].
+
+* System design
+
+[[file:system-design/][System design walkthroughs]] explain how implemented features work.
+
+- [[file:system-design/o4-system-design.md][O4 — How org-glance interprets headlines when settings change]] covers
+  heading classification, cache reuse, reconciliation and Glance compatibility.
 
 * Rules of the codebase
 
