@@ -1,0 +1,7 @@
+#+TITLE: A failed legacy read can appear to confirm relocation
+#+DATE: 2026-12-16
+#+STATUS: fixed
+
+A portable delete could advance while the source still had a nonregular or unreadable =data.org=. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-version.el#L575-L582][legacy decoder at src/data/org-glance-version.el:575]] returns nil when the file is absent or unreadable. The first segment reader mistook that result for evidence of absence.
+
+Run =org-glance-change-log-wire-relocation-needs-absent-legacy-source= through =change-log-wire-test=. Publish a root and child, move both into local storage and create a directory at the original family's =data.org=. The source offset advanced from 65 to 98. The [[file:../../system-design/2026-12-16-one-change-log-system-design.md][segment reader]] now checks path presence independently. It preserves the verified child and offset 65 until the obstructing path disappears. Retrying then advances to 98.

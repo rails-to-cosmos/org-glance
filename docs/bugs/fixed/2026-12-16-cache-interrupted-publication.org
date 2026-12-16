@@ -1,0 +1,19 @@
+#+TITLE: Interrupted cache publication leaves SQLite transaction open
+#+DATE: 2026-12-16
+#+STATUS: fixed
+
+A caller that catches =quit= during a private-cache row callback sees the tentative offset and row changes on that connection. A retry on the same connection fails with a nested transaction error. Closing the connection rolls back the pending changes.
+
+* Reproduction
+
+Run =org-glance-test:change-log-cursor-retries-after-quit= with the initial cursor implementation. Commit offset 30, then interrupt the next publication after deleting a projection row and proposing offset 65. Catch the quit and query the same handle. It returns 65 instead of 30. A retry must be able to publish from 30 and retain the original row.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L221-L227][transaction helper at src/data/org-glance-cache.el:221]] catches errors but misses nonlocal exits such as quits. The cursor publisher reuses this helper. Roll back each transaction the helper successfully begins on any abnormal exit. Keep an existing outer transaction intact if the new BEGIN fails.
+
+* Repair
+
+The transaction helper records whether it committed and rolls back on any
+exit from its body before commit. The BEGIN remains outside the cleanup.
+The focused regression catches the interruption, sees offset 30 and the
+original row, then publishes successfully on the same connection.
+[[file:../../system-design/2026-12-16-one-change-log-system-design.md][Cursor publication walkthrough]].

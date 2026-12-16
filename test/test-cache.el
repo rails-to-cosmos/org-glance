@@ -3,6 +3,105 @@
 (require 'ert)
 (require 'org-glance-cache)
 
+(ert-deftest org-glance-test:change-log-cursor-shares-the-projection-transaction ()
+  "Commit the scoped cursor with its rows and reject stale publication."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cursor-row" "* Original"))
+    (let ((portable "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+          (local "local/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl"))
+      (org-glance-cache--with-db
+       graph
+       (lambda (db)
+         (sqlite-execute db "CREATE TABLE change_log_cursor (segment TEXT PRIMARY KEY, byte_offset INTEGER NOT NULL, prefix_sha256 TEXT NOT NULL)")
+         (sqlite-execute db "INSERT INTO change_log_cursor VALUES (?,65,'prototype')"
+                         (vector portable))
+         (should-not (org-glance-cache:log-cursor db portable))
+         (should-error
+          (org-glance-cache:with-log-cursor
+           db portable :next 30
+           :publish
+           (lambda ()
+             (sqlite-execute db "UPDATE headline SET title='Interrupted'")
+             (error "interrupt before commit"))))
+         (should-not (org-glance-cache:log-cursor db portable))
+         (should (equal '(("Original")) (sqlite-select db "SELECT title FROM headline")))
+         (org-glance-cache:with-log-cursor db portable :next 0 :publish #'ignore)
+         (let ((held (org-glance-cache:log-cursor db portable)))
+           (should (equal 0 held))
+           (org-glance-cache:with-log-cursor
+            db portable :expected held :next 30
+            :publish (lambda () (sqlite-execute db "UPDATE headline SET title='Observed'")))
+           (should-error
+            (org-glance-cache:with-log-cursor
+             db portable :expected held :next 65
+             :publish (lambda () (sqlite-execute db "DELETE FROM headline")))))
+         (dolist (next '(-1 0 65537))
+           (should-error
+            (org-glance-cache:with-log-cursor
+             db portable :expected 30 :next next
+             :publish (lambda () (sqlite-execute db "DELETE FROM headline")))))
+         (should-error
+          (org-glance-cache:with-log-cursor
+           db "../8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl"
+           :next 30 :publish (lambda () (sqlite-execute db "DELETE FROM headline"))))
+         (should-not (org-glance-cache:log-cursor db local))
+         (org-glance-cache:with-log-cursor db local :next 65 :publish #'ignore)))
+      (let ((reader (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (progn
+              (should (equal 30 (org-glance-cache:log-cursor reader portable)))
+              (should (equal 65 (org-glance-cache:log-cursor reader local)))
+              (should (equal '(("Observed")) (sqlite-select reader "SELECT title FROM headline"))))
+          (sqlite-close reader))))))
+
+(ert-deftest org-glance-test:change-log-cursor-retries-after-quit ()
+  "Roll back interrupted publication before retrying on the same connection."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cursor-row" "* Original"))
+    (let ((segment "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl"))
+      (org-glance-cache--with-db
+       graph
+       (lambda (db)
+         (org-glance-cache:with-log-cursor db segment :next 30 :publish #'ignore)
+         (should
+          (eq 'interrupted
+              (condition-case nil
+                  (org-glance-cache:with-log-cursor
+                   db segment :expected 30 :next 65
+                   :publish (lambda ()
+                              (sqlite-execute db "DELETE FROM headline")
+                              (signal 'quit nil)))
+                (quit 'interrupted))))
+         (should (equal 30 (org-glance-cache:log-cursor db segment)))
+         (should (equal '(("Original")) (sqlite-select db "SELECT title FROM headline")))
+         (org-glance-cache:with-log-cursor
+          db segment :expected 30 :next 65 :publish #'ignore)
+         (should (equal 65 (org-glance-cache:log-cursor db segment))))))))
+
+(ert-deftest org-glance-test:change-log-cursor-is-excluded-from-legacy-import ()
+  "Discard private segment positions when importing legacy projection rows."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cursor-row" "* Original"))
+    (let* ((segment "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (target (org-glance-cache:path graph))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
+           (db (sqlite-open target)))
+      (unwind-protect
+          (progn
+            (org-glance-cache:with-log-cursor db segment :next 30 :publish #'ignore)
+            (sqlite-execute db "PRAGMA user_version=6")
+            (sqlite-execute db "VACUUM INTO ?" (vector legacy)))
+        (sqlite-close db))
+      (delete-file target)
+      (org-glance-cache--migrate graph)
+      (let ((reader (sqlite-open target)))
+        (unwind-protect
+            (progn
+              (should (equal '(("Original"))
+                             (sqlite-select reader "SELECT title FROM headline")))
+              (should-not (org-glance-cache:log-cursor reader segment)))
+          (sqlite-close reader))))))
+
 (ert-deftest org-glance-test:graph-live-point-read-uses-one-cache-lookup ()
   "The public ID lookup delegates directly to the committed cache index."
   (org-glance-test:with-graph graph
@@ -1550,6 +1649,75 @@
                        (org-glance-headline-metadata:title
                         (org-glance-cache:headline graph "owned"))))
         (should (equal before (org-glance-cache--file-digest legacy)))))))
+
+(ert-deftest org-glance-test:private-cache-migration-reads-committed-live-wal ()
+  "Import committed WAL rows while a peer holds a newer uncommitted edit."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "owned" "* Original"))
+    (let* ((target (org-glance-cache:path graph))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
+           (db (sqlite-open target)))
+      (unwind-protect
+          (progn
+            (sqlite-execute db "PRAGMA user_version=6")
+            (sqlite-execute db "VACUUM INTO ?" (vector legacy)))
+        (sqlite-close db))
+      (delete-file target)
+      (let ((peer (sqlite-open legacy)))
+        (unwind-protect
+            (progn
+              (sqlite-select peer "PRAGMA journal_mode=WAL")
+              (sqlite-select peer "PRAGMA wal_autocheckpoint=0")
+              (let ((before (org-glance-cache--file-digest legacy)))
+                (sqlite-execute peer "UPDATE headline_projection SET record_payload=replace(record_payload,'Original','Committed')")
+                (should (equal before (org-glance-cache--file-digest legacy))))
+              (sqlite-execute peer "BEGIN IMMEDIATE")
+              (sqlite-execute peer "UPDATE headline_projection SET record_payload=replace(record_payload,'Committed','Draft')")
+              (org-glance-cache--migrate graph)
+              (let ((imported (sqlite-open target)))
+                (unwind-protect
+                    (should (equal '((1))
+                                   (sqlite-select imported "SELECT instr(record_payload,'Committed')>0 FROM headline_projection WHERE logical_id='owned'")))
+                  (sqlite-close imported))))
+          (sqlite-close peer))))))
+
+(ert-deftest org-glance-test:private-cache-migration-rejects-wal-during-copy ()
+  "Leave migration retryable if a peer publishes a WAL during the copy."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "owned" "* Original"))
+    (let* ((target (org-glance-cache:path graph))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
+           (db (sqlite-open target))
+           (execute (symbol-function 'sqlite-execute))
+           (copy (symbol-function 'copy-file))
+           refused peer)
+      (unwind-protect
+          (progn
+            (sqlite-execute db "PRAGMA user_version=6")
+            (sqlite-select db "PRAGMA wal_checkpoint(TRUNCATE)"))
+        (sqlite-close db))
+      (rename-file target legacy)
+      (unwind-protect
+          (cl-letf (((symbol-function 'sqlite-execute)
+                     (lambda (handle sql &rest args)
+                       (when (and (not refused)
+                                  (equal sql "ATTACH DATABASE ? AS legacy"))
+                         (setq refused t)
+                         (signal 'sqlite-error '("unable to open database file")))
+                       (apply execute handle sql args)))
+                    ((symbol-function 'copy-file)
+                     (lambda (source destination &rest args)
+                       (prog1 (apply copy source destination args)
+                         (when (file-equal-p source legacy)
+                           (setq peer (sqlite-open legacy))
+                           (sqlite-execute peer "PRAGMA user_version=7"))))))
+            (should-error (org-glance-cache--migrate graph) :type 'sqlite-error)
+            (should refused)
+            (should-not (file-exists-p target))
+            (should peer)
+            (should (file-exists-p (concat legacy "-wal")))
+            (should (equal '((7)) (sqlite-select peer "PRAGMA user_version"))))
+        (when peer (sqlite-close peer))))))
 
 (ert-deftest org-glance-test:private-cache-migration-preserves-unknown-legacy-bytes ()
   "An unknown legacy format remains intact while canonical sources rebuild."

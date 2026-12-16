@@ -1,0 +1,21 @@
+#+TITLE: A census during a pending relocation strands segment replay
+#+DATE: 2026-12-16
+#+STATUS: open
+
+* G2/O2 integration blocker
+
+The explicit segment reader retains a verified Snapshot during a partial move. A separately invoked full census can replace that Row with a damaged projection and clear the private offsets. The source stream then starts at an earlier put whose Snapshot now lives only at the destination. Restoring the missing bytes leaves that stream blocked. The current worker does not invoke the segment reader. Resolve this interaction before enabling automatic consumption.
+
+* Reproduction
+
+1. Use a disposable graph and the shared change-log fixtures. Deliver the portable =café-β= root and consume its put with =org-glance-cache:consume-log-segment=. The committed offset is 30.
+2. Move the family to machine-local storage and remove only the root payload. Extend the portable segment with the source delete and a put for a separate, readable family. Reading the segment holds at 30 and preserves the live root.
+3. Consume that separate family's put on a second segment. It advances independently. Invoke =(org-glance-cache:reconcile-inventory graph t)= while the payload remains unavailable.
+4. Reopen SQLite. Both private positions are absent and the previously live root has state =damaged=. Restore the root payload at the destination and retry the original extended segment. The consumer returns nil because the initial portable put cannot resolve in its original scope.
+5. Repeat without step 3's census. Restoring the payload lets the source delete and the later put advance together, reaching byte 125 for a 36-character neighbor event ID.
+
+* Evidence and acceptance
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L2126-L2131][inventory reconciliation at src/data/org-glance-cache.el:2126]] publishes a [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L1268-L1310][replacement generation at src/data/org-glance-cache.el:1268]]. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L843][family fold at src/data/org-glance-cache.el:843]] admits a damaged current candidate. The [[file:../system-design/2026-12-16-one-change-log-system-design.md][new private cursor contract]] deliberately drops inherited positions when publishing a staged generation.
+
+Require a verified replacement frontier and preserve the last verified family and held delete across census and restart. Keep unrelated segments and unrelated census work progressing. Test cold bootstrap after a completed relocation separately. Preserve the rule that a missing source alone cannot acknowledge a deletion.

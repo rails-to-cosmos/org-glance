@@ -1,0 +1,9 @@
+#+TITLE: A readable relocated ancestor can hide a missing current Snapshot
+#+DATE: 2026-12-16
+#+STATUS: fixed
+
+A delete hint naming a relocated ancestor can replace the last verified child with a damaged projection. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L820-L875][family projection at src/data/org-glance-cache.el:820]] can represent a damaged family with admitted events. Checking the named ancestor's payload alone allowed the initial segment consumer to commit that projection.
+
+Run =org-glance-change-log-wire-relocation-needs-current-payload= through =change-log-wire-test=. Publish a root and a child, move both to local storage, remove the child payload and deliver the portable delete for the root. The faulty reader advanced from 65 to 98 and published a damaged child. Retain the verified child and the earlier offset until the missing payload arrives, then retry.
+
+Require every current Leaf to verify and each projected current Snapshot payload to be available before advancing the cursor.

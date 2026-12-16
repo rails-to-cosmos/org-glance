@@ -39,7 +39,8 @@
    #'car
    (sqlite-select
     db
-    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('inventory_directory','cache_migration') ORDER BY name")))
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('inventory_directory','cache_migration',?) ORDER BY name"
+    (vector org-glance-cache--log-cursor-table))))
 
 (cl-defun org-glance-checkpoint--columns (db table)
   "Return TABLE's columns in schema order."
