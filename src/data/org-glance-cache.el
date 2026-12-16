@@ -1867,20 +1867,29 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
                           started "families" rebuilt changed-total)))
                      (org-glance-cache--report-progress
                       started "headlines" 0 headline-total "headlines")
-                     (cl-loop for metadata in headlines
+                     (cl-loop for cell on headlines
+                              for metadata = (car cell)
                               for completed from 1
                               do
                               (let* ((id (org-glance-headline-metadata:id metadata))
-                                     (state
-                                      (caar
-                                       (sqlite-select
-                                        db
-                                        "SELECT state FROM headline_family WHERE logical_id=?"
-                                        (vector id)))))
+                                     (hash (org-glance-headline-metadata:hash metadata))
+                                     (row (car (sqlite-select
+                                                db
+                                                "SELECT state,CASE WHEN ? IS NOT NULL THEN (
+SELECT record_payload FROM headline_projection
+WHERE logical_id=headline_family.logical_id AND event_id=current_version_id
+AND role='current' AND CASE WHEN json_valid(record_payload)
+THEN json_extract(record_payload,'$.hash')<>? END) END
+FROM headline_family WHERE logical_id=?"
+                                                (vector hash hash id))))
+                                     (state (car row)))
+                                (when-let* ((payload (cadr row))
+                                            (current (org-glance-cache--decode-metadata payload)))
+                                  (setcar cell current))
                                 (when (or (null state)
                                           (member state '("live" "damaged")))
                                   (org-glance-cache--project
-                                   db graph metadata :repair-heading (not (eq configuration 'current))
+                                   db graph (car cell) :repair-heading (not (eq configuration 'current))
                                    :overrides overrides)))
                               when (org-glance-cache--progress-point-p
                                     completed headline-total)
