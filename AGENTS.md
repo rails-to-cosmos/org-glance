@@ -23,6 +23,8 @@ Write analysis changes run `graph-write-analysis-work-contract`,
 
 ## Documentation
 
+- Store system design walkthroughs in `docs/system-design/` and link them from
+  the System design section of `docs/index.org`.
 - Docs are org-mode (`.org`); cross-references are org-links —
   `[[file:2026-07-06-performance-audit.org][Performance audit]]`, section anchor
   `[[file:foo.org::*Design][Design]]`.
