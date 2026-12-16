@@ -847,6 +847,31 @@
     (org-glance-cache:reconcile-inventory graph t)
     (f-join (org-glance-version:directory version) "data.org")))
 
+(ert-deftest org-glance-config-test-classified-trailing-tags ()
+  "Match rebuilt tag and archive membership when TODO consumes the only word."
+  (let ((org-glance-cache-classify-on-read t))
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:with-graph graph
+        (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"OLD\"]}]}")
+        (dolist (entry '(("future" "* PLAN :ARCHIVE:") ("old" "* OLD :work:")
+                         ("past" "* OLD :ARCHIVE:") ("plan" "* PLAN :work:")))
+          (org-glance-config-test--snapshot graph (car entry)
+                                            (org-glance-test:org-with-id (cadr entry) (car entry))))
+        (cl-labels ((ids (filter)
+                      (mapcar #'org-glance-headline-metadata:id
+                              (org-glance-cache:headlines-for-filter graph filter)))
+                    (observe ()
+                      (list (ids '(:tags ("work"))) (ids '(:archived t))
+                            (org-glance-headline-metadata:tag-strings (org-glance-cache:headline graph "old"))
+                            (org-glance-headline-metadata:tag-strings (org-glance-cache:headline graph "plan"))
+                            (org-glance-headline-metadata:archived? (org-glance-cache:headline graph "past"))
+                            (org-glance-headline-metadata:archived? (org-glance-cache:headline graph "future")))))
+          (observe)
+          (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+          (let ((before (observe)))
+            (org-glance-cache:rebuild graph)
+            (should (equal (observe) before))))))))
+
 (ert-deftest org-glance-config-test-resolves-todo-meaning-once-per-context ()
   "Resolve TODO meaning once for native keywords and each Overview row context."
   (let* ((settings (org-glance-config:decode (org-glance-config-file:decode "{\"format\":1}")))

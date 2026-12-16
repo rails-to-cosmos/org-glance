@@ -5,6 +5,13 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.66.1.0.20261216.0
+
+** Fixed
+
+- =org-glance-cache-classify-on-read= updates tag and archive membership when TODO recognition changes and includes matching writer overrides in filtered results.
+- =org-glance-cache:headline= rejects exact current and recovery rows carrying another headline’s ID.
+
 * 1.66.0.0.20261216.0
 
 ** Added

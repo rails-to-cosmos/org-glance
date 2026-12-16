@@ -468,6 +468,27 @@
                                (org-glance-cache:headlines-for-filter graph '(:tags ("work")))
                                (org-glance-graph:states graph)))))))))
 
+(ert-deftest org-glance-test:classified-shadow-tag-membership ()
+  "Select the same tagged Rows as a full read with an exact writer override."
+  (let ((org-glance-cache-classify-on-read t))
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:with-graph graph
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-graph:add graph (org-glance-test:headline "managed" "* WAITING Source :other:")
+                              (org-glance-test:headline "read" "* READ Story :book:"))
+        (org-glance-graph:insert
+         graph '((:id "managed" :title "WAITING Source" :state "" :tags ["book"] :archived t)))
+        (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"WAITING\"]}]}")
+        (let ((spec '(:tags ("book")))
+              (row (org-glance-cache:headline graph "managed")))
+          (should (equal "WAITING" (org-glance-headline-metadata:state row)))
+          (should (org-glance-headline-metadata:archived? row))
+          (should (equal '("book") (org-glance-headline-metadata:tag-strings row)))
+          (should (equal (mapcar #'org-glance-headline-metadata:id
+                                 (cl-remove-if-not (org-glance-filter:predicate spec) (org-glance-cache:headlines graph)))
+                         (mapcar #'org-glance-headline-metadata:id
+                                 (org-glance-cache:headlines-for-filter graph spec)))))))))
+
 (ert-deftest org-glance-test:classified-shadow-missing-identity ()
   (org-glance-test--classified-shadow-identity "'{}'"))
 

@@ -2866,6 +2866,25 @@ body
            (should (equal local (org-glance-cache:metadata graph "local"))))
          rows)))))
 
+(ert-deftest org-glance-test:exact-current-row-requires-matching-identity ()
+  "Refuse a displaced current payload when reading its exact version."
+  (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+    (org-glance-test:with-graph graph
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (let* ((dir (org-glance-graph:headline-data-path graph "a"))
+             (version (org-glance-version:write-snapshot dir "a" nil "test" "* TODO Alpha\n" 10))
+             (address (concat "a/" (org-glance-version:id version))))
+        (org-glance-cache:reconcile-inventory graph t)
+        (cl-flet ((read-both ()
+                    (cl-loop for org-glance-cache-classify-on-read in '(nil t)
+                             collect (org-glance-cache:headline graph address))))
+          (should (equal '("a" "a") (mapcar #'org-glance-headline-metadata:id (read-both))))
+          (let ((db (sqlite-open (org-glance-cache:path graph))))
+            (unwind-protect
+                (sqlite-execute db "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id','b') WHERE logical_id='a' AND role='current'")
+              (sqlite-close db)))
+          (should (equal '(nil nil) (read-both))))))))
+
 (ert-deftest org-glance-test:read-classification-filtered-pickers ()
   (org-glance-test:with-graph graph
     (org-glance-test--classification-phases
