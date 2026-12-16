@@ -1,0 +1,274 @@
+# How org-glance interprets headlines when settings change
+
+The central design idea is to **separate what a headline contains from what that content means under the current configuration**.
+
+A workflow edit can change the state, priority and title of thousands of headlines without changing their source files. The O4 reader can reinterpret eligible headings as soon as org-glance observes new settings. This guide follows one headline from storage to the picker and explains when reconciliation still matters.
+
+## 1. Architecture
+
+```text
+                  Canonical storage
+             Immutable headline versions
+                         │
+             ┌───────────┴───────────┐
+             ▼                       ▼
+         org-glance                Glance
+             │                       │
+       Private SQLite          Private SQLite
+       projection              projection
+             │                       │
+             ▼                       ▼
+       Classification          Classification
+             ▲                       ▲
+             └───────────┬───────────┘
+                         │
+                    config.json
+```
+
+Both applications share canonical content and configuration. Each owns its derived cache and implements its own reading logic. Either application can rebuild its cache independently. org-glance presents the results in Emacs. Glance serves web and MCP clients.
+
+## 2. Why classification matters
+
+Consider this stored headline.
+
+```org
+* PLAN [#A] Read a book :book:
+```
+
+Its interpretation depends on whether the effective workflow recognizes `PLAN` as a TODO keyword.
+
+| Field | PLAN recognized | PLAN unrecognized |
+|---|---|---|
+| State | `PLAN` | Empty |
+| Priority | `A` | None |
+| Title | `Read a book` | `PLAN [#A] Read a book` |
+| Tags | `book` | `book` |
+| Headline ID | Unchanged | Unchanged |
+| Content hash | Unchanged | Unchanged |
+
+A priority cookie counts as metadata only at the start of the heading or immediately after a recognized state. If `PLAN` becomes ordinary title text, the cookie following it becomes title text too.
+
+The default reader serves the last committed interpretation until reconciliation completes. The opt-in reader can derive the new interpretation from information already in SQLite.
+
+## 3. What SQLite stores
+
+When classification is enabled, org-glance adds a **heading receipt** to its private metadata payload. A simplified example for the book headline looks like this.
+
+```json
+{
+  "_orgHeading": [
+    "* PLAN [#A] Read a book :book:",
+    null,
+    ["book"],
+    false
+  ],
+  "_orgTodo": []
+}
+```
+
+The four entries in `_orgHeading` hold the original heading line, an optional explicit title override, the authored collection tags and a flag for possible radio targets. A fifth entry can hold the parsed heading facts needed to verify a writer override. The separate `_orgTodo` field carries source-local workflow declarations.
+
+These fields let the reader reinterpret ordinary headings without opening the source files. The receipt lives in the private SQLite cache. It requires no change to canonical storage, immutable events or the write-ahead log (WAL).
+
+See `org-glance-cache--context-record` in [org-glance-cache.el](../src/data/org-glance-cache.el).
+
+## 4. What happens when settings change
+
+Suppose you add `PLAN` to your workflow.
+
+```text
+config.json changes
+        │
+        ▼
+Read and validate configuration
+        │
+        ▼
+Publish new settings in memory
+        │
+        ├── Update other open trees sharing this file
+        ├── Invalidate affected views
+        └── Schedule necessary background reconciliation
+```
+
+For example, consider three open trees.
+
+```text
+~/sync/views     ──┐
+                   ├── shared config.json
+~/sync/work      ──┘
+
+~/sync/private   ───── separate config.json
+```
+
+Refreshing settings through `views` also updates `work`. The private tree remains unaffected. Each tree independently determines whether its parsing dependencies have changed and whether it needs reconciliation.
+
+If a reload fails, org-glance retains the previous usable settings and reports the failure. If scheduling reconciliation for a peer fails, a later validated refresh retries that peer. A nested callback that publishes newer settings takes precedence over the earlier refresh.
+
+See `org-glance-config:refresh` and `org-glance-config--publish-peers` in [org-glance-config.el](../src/data/org-glance-config.el).
+
+## 5. What happens when you open a headline
+
+```text
+org-glance-open
+        │
+        ▼
+Acquire a committed SQLite snapshot
+        │
+        ▼
+Read metadata and the heading receipt
+        │
+        ├── Insufficient evidence ──► Keep committed metadata
+        │                             and check reconciliation
+        ▼
+Resolve the current workflow
+        │
+        ▼
+Has recognition of the heading changed?
+        │
+        ├── No ────────────────────► Reuse original metadata
+        │
+        └── Yes
+             │
+             ├── Alternate available ► Reuse that interpretation
+             │
+             ▼
+        Parse the heading with Org
+             │
+             ▼
+        Return updated metadata
+```
+
+The classifier uses Org's native parser when it needs a new interpretation. It can recalculate TODO state, fallback title, explicit priority and COMMENT status. An explicit title property remains authoritative. Other metadata stays intact.
+
+The same mechanism serves point reads, filtered selections, pickers and state choices. Active and done membership can change even when the state string stays the same, so filtering also uses the current workflow.
+
+### Previously returned metadata stays stable
+
+Suppose one operation already holds a metadata object where `PLAN` is part of the title. A settings change then makes `PLAN` a TODO keyword. The classifier creates a separate interpretation. The earlier object retains its original title.
+
+This matters for nested queries, open editors and operations spanning a settings change. A nested point read also gets its own parsing buffer so it cannot overwrite the outer heading.
+
+See `org-glance-cache--classify-entry` and `org-glance-cache--classified-frame` in [org-glance-cache.el](../src/data/org-glance-cache.el).
+
+## 6. How reuse works
+
+| Level | Cached information | Lifetime |
+|---|---|---|
+| SQLite | Metadata and heading receipts | Until the corresponding projection is updated or rebuilt |
+| Reader | Decoded metadata, receipts and ordered selections | One committed database generation |
+| Classification | An alternate heading interpretation | While the reader entry remains valid and the alternate is retained |
+
+When SQLite's `data_version` changes, the reader invalidates the associated in-memory information. When only configuration changes, the reader can reuse decoded source facts.
+
+For example, with the same committed source and reader, the following sequence needs only one new interpretation of the book headline.
+
+```text
+Initial workflow       TODO DONE
+                          │
+                          ▼
+Add PLAN               Parse affected headings
+                          │
+                          ▼
+Remove PLAN            Reuse original interpretation
+                          │
+                          ▼
+Add PLAN again         Reuse alternate interpretation
+```
+
+One temporary buffer serves a selection that needs heading reparsing. Operations that reuse existing interpretations skip that allocation.
+
+### Measured effect
+
+The final verification used a 10,000-headline fixture. The comparison below uses the earlier opt-in implementation as the baseline.
+
+| Operation | Earlier implementation | Final verification |
+|---|---:|---:|
+| Median picker latency across repeated workflow changes | 611 ms | 64 ms |
+| Median warm tag selection | 608 ms | 15 ms |
+| JSON decodes per warm tag selection | 10,000 | 0 |
+
+The first change affecting every heading still took 441–464 ms. These measurements isolate foreground reads while background refresh is held back. They exclude the cost of the background worker.
+
+### Reuse during writes
+
+The graph parser reuses the latest declaration-free workflow resolution within a source operation. It checks settings identity and ordered tag names. File-local declarations get their own resolution. Eight same-scope headline writes went from 24 native workflow resolutions to one.
+
+Private reuse also protects callers from each other. Org receives independent keyword strings, and each returned cycle owns its separator. Editing a returned list or string cannot change the next parse.
+
+See [org-glance-graph.el](../src/data/org-glance-graph.el) and the [write and ownership tests](../test/test-graph.el).
+
+## 7. Why reconciliation still exists
+
+Some configuration changes affect information beyond the heading itself.
+
+| Information | How org-glance handles it |
+|---|---|
+| TODO state, fallback title, priority and COMMENT | Read-time classification for eligible rows |
+| Active and done meaning | Current workflow |
+| Authored tags | Stored source fact |
+| Potential radio links and body-derived relations | Background reconciliation |
+| Previously unparseable content | Background reconciliation |
+| Old cache rows without receipts | Committed metadata until rewritten |
+| Missing or damaged projections | Verification and recovery |
+
+For example, recognizing a word as a TODO keyword can change whether Org interprets it as a radio link. The heading receipt alone cannot establish every body-derived relationship.
+
+The configuration fingerprint records which parsing configuration produced the committed projection. org-glance retains that fingerprint and background reconciliation for the cases that need more evidence. Eligible headings can reflect current settings while a more comprehensive reconciliation runs.
+
+## 8. How this relates to missing headlines
+
+Three questions help distinguish a configuration issue from a storage or recovery issue.
+
+| Question | Authority |
+|---|---|
+| Which headline version is current, or are there conflicting versions? | Immutable version history |
+| Does SQLite accurately represent that history? | Inventory verification and reconciliation |
+| What does that headline mean under current settings? | Classification |
+
+For a headline that appears in a picker but cannot be opened, start with the first two questions. Reinterpreting a title cannot resolve conflicting versions or restore a missing row.
+
+During implementation, a recovery test exposed a case where an older WAL record could restore outdated metadata and relations after SQLite cache loss. Recovery now uses the current immutable event when the WAL describes different content. Writer overrides require evidence tying them to the correct source.
+
+## 9. Consistency with Glance
+
+A running Glance service already observes shared configuration changes. The [cross-client test](../test/classification-peer.py) exercises both clients against the same disposable store. It checks 12 point reads, five state filters, ordering, global and tag workflows, file-local declarations, letter priorities and COMMENT handling. It repeats the checks after changing settings and again after restart and reconciliation. Source file digests must stay unchanged.
+
+Glance includes the COMMENT marker in the displayed title. org-glance represents it separately as a flag. The test accounts for this presentation difference and checks each client's ordering.
+
+All 40 interoperability scenarios passed. The live settings test also passed against the installed Glance executable.
+
+## 10. How to enable the classifier
+
+| Behavior | Default | Opt-in |
+|---|---|---|
+| Shared settings propagation | Yes | Yes |
+| Recovery and package reload fixes | Yes | Yes |
+| Write new heading receipts | No | Yes |
+| Immediate reclassification of eligible headings | No | Yes |
+| Background reconciliation | Yes | Yes |
+
+After loading this implementation, add the following to your Emacs configuration.
+
+```emacs-lisp
+(setq org-glance-cache-classify-on-read t)
+```
+
+Run `M-x org-glance-rebuild-cache` once for each existing tree to populate its private cache. Use `M-x org-glance-cache-status` to check its state.
+
+The classifier remains opt-in because first-time classification can pause Emacs and receipts added about 1.4 MB across two private metadata columns in the 10,000-headline fixture.
+
+## Where the design leads
+
+Content history answers what was written. The storage projection records what is available locally. Configuration determines how readers interpret it.
+
+This distinction also matters for a future unified change log. Publishing a new version and changing a workflow have different consequences. The change-log rollout remains a separate project.
+
+The next decision is whether more configuration-dependent facts can be safely derived on demand. Retiring configuration-wide invalidation requires verified replacements for the remaining cases, including cold-cache recovery, and acceptable first-change costs.
+
+## Further reading
+
+- [Classification inventory](tasks/o4-classification/inventory.org)
+- [Implementation and decisions](tasks/o4-classification/task.org)
+- [Performance measurements](tasks/o4-classification/results.org)
+- [Benchmark reproduction](tasks/o4-classification/bench/run.org)
+- [System invariants](invariants.org)
