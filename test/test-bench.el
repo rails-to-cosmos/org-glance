@@ -62,17 +62,20 @@
              (reader (cl-find "readers" records :key (lambda (record) (plist-get record :harness))
                               :test #'equal)))
         (should (equal '("graph" "interactive" "material" "readers") (sort names #'string<)))
+        (dolist (record records)
+          (let ((samples (if (equal "material" (plist-get record :harness)) 1 3)))
+            (dolist (field '(:samples-ms :gc-counts :gc-ms :work))
+              (should (= samples (length (plist-get record field)))))))
         (let* ((compact (cl-find "compact superseded record" records
                                  :key (lambda (record) (plist-get record :operation))
                                  :test #'equal))
                (work (plist-get compact :work)))
+          (should compact)
           (mapc (lambda (sample)
                   (should (= 4 (plist-get sample :input-records)))
                   (should (= 3 (plist-get sample :live-records)))) work))
         (dolist (record (cl-remove-if-not
                         (lambda (record) (equal "graph" (plist-get record :harness))) records))
-          (dolist (field '(:samples-ms :gc-counts :gc-ms :work))
-            (should (= 3 (length (plist-get record field)))))
           (should (stringp (plist-get record :fingerprint)))
           (mapc
            (lambda (work)
@@ -88,8 +91,10 @@
            (plist-get record :work)))
         (dolist (record (cl-remove-if-not
                         (lambda (record) (equal "material" (plist-get record :harness))) records))
-          (should (= (if (string-prefix-p "save " (plist-get record :operation)) 6 0)
-                     (plist-get (aref (plist-get record :work) 0) :family-observations))))
+          (let ((expected (if (string-prefix-p "save " (plist-get record :operation)) 6 0)))
+            (mapc (lambda (work)
+                    (should (= expected (plist-get work :family-observations))))
+                  (plist-get record :work))))
         (dolist (operation '("org-glance-overview (before prompt)"
                              "org-glance-materialize (before prompt)"
                              "org-glance-open (before prompt)"))
@@ -102,10 +107,14 @@
                                (plist-get work :candidates)))
                     (should (= 0 (plist-get work :deserializations))))
                   (plist-get record :work))))
-        (should (= 3 (plist-get (aref (plist-get interactive :work) 0) :candidates)))
-        (should (= 0 (plist-get (aref (plist-get reader :work) 0) :opens)))
-        (should (= (if classify 0 100)
-                   (plist-get (aref (plist-get reader :work) 0) :deserializations)))))))
+        (should interactive)
+        (mapc (lambda (work) (should (= 3 (plist-get work :candidates))))
+              (plist-get interactive :work))
+        (should reader)
+        (mapc (lambda (work)
+                (should (= 0 (plist-get work :opens)))
+                (should (= (if classify 0 100) (plist-get work :deserializations))))
+              (plist-get reader :work))))))
 
 (ert-deftest org-glance-test:bench-driver-comparison-contracts ()
   "Run the Python comparison contracts from the regular ERT gate."

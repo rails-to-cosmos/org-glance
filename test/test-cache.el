@@ -1991,8 +1991,6 @@
                      (org-glance-headline-metadata:title
                       (org-glance-graph:live-meta graph id)))))))
 
-;;; test-cache.el ends here
-
 (ert-deftest org-glance-test:cache-decodes-equal-payloads-once-per-snapshot ()
   "Equal payloads share decoding within a snapshot and refresh after a write."
   (org-glance-test:with-graph graph
@@ -2098,19 +2096,19 @@
               ((symbol-function 'org-glance-cache--apply-statements)
                (lambda (_db statements) (when statements (push (car statements) applied))))
               ((symbol-function 'org-glance-cache--delete)
-               (lambda (_db _graph id) (push id deleted)))
+               (lambda (_db id) (push id deleted)))
               ((symbol-function 'org-glance-cache--headlines)
                (lambda (_) (ert-fail "Re-read a supplied compatibility snapshot")))
               ((symbol-function 'org-glance-cache--project-edges)
                (lambda (&rest _) (cl-incf edges))))
       (org-glance-cache--project-compatibility-changes
-       nil nil (append ids '("missing" "missing")) headlines prepared)
+       nil (append ids '("missing" "missing")) headlines prepared)
       (should (equal (cdr ids) (nreverse applied)))
       (should (equal '("missing") deleted))
       (should (= n edges))
       (should (<= keys (* 3 n)))
       (org-glance-cache--project-compatibility-changes
-       nil nil '("removed") nil (make-hash-table :test #'equal))
+       nil '("removed") nil (make-hash-table :test #'equal))
       (should (equal '("removed" "missing") deleted)))))
 
 (ert-deftest org-glance-test:family-inventory-stays-within-the-id-layout ()
@@ -2336,8 +2334,6 @@ body
     (org-glance-cache--reconcile-now graph)
     (should (org-glance-cache:headline graph "glance"))
     (should (eq 'current (org-glance-cache-status (org-glance-graph:directory graph))))))
-
-(provide 'test-cache)
 
 (ert-deftest org-glance-test:conflict-branches-have-distinct-openable-addresses ()
   "Address equal-title branches from old caches and resolve through a preview."
@@ -2764,14 +2760,17 @@ body
          (id-fn (symbol-function 'org-glance-headline-metadata:id))
          (keys 0) writes edges)
     (cl-letf (((symbol-function 'org-glance-cache--family-metadata)
-               (lambda (_db id)
+               (lambda (_db id &rest args)
+                 (should (equal '(nil) args))
                  (unless (equal deleted id) (make-org-glance-headline-metadata :id id))))
               ((symbol-function 'org-glance-headline-metadata:id)
                (lambda (meta) (cl-incf keys) (funcall id-fn meta)))
               ((symbol-function 'org-glance-cache--project)
-               (lambda (_db _graph meta) (push (funcall id-fn meta) writes)))
+               (lambda (_db _graph meta &rest args)
+                 (should (equal '(:overrides nil) args))
+                 (push (funcall id-fn meta) writes)))
               ((symbol-function 'org-glance-cache--delete)
-               (lambda (_db _graph id) (push id writes)))
+               (lambda (_db id) (push id writes)))
               ((symbol-function 'sqlite-select)
                (lambda (_db _sql args)
                  (list (list (make-org-glance-headline-metadata :id (car ids) :title (aref args 0))))))
@@ -2797,7 +2796,7 @@ body
                     ("loses-state" . "* DROP COMMENT [[https://example.test/][Title link]] :misc:")
                     ("comment-state" . "* COMMENT Note :misc:")
                     ("priority" . "* PLAN [#A] Priority :misc:")
-                    ("role" . "* WAITING Gate :gate:")
+                    ("role" . "* WAITING Gate :gate:\n:PROPERTIES:\n:ORG_GLANCE_TITLE: Alias\n:END:")
                     ("local" . "#+SEQ_TODO: HOLD(h) | LOCAL(l)\r\n* LOCAL Note :local:\r\n:PROPERTIES:\r\n:ORG_GLANCE_TITLE: Override\r\n:END:")
                     ("lone-cr" . "* TODO Left\rRight :inbox:")))
          (org-glance-cache-classify-on-read nil)
@@ -2853,6 +2852,7 @@ body
          (should (equal (if changed "DROP COMMENT [[https://example.test/][Title link]]"
                           "[[https://example.test/][Title link]]")
                         (org-glance-headline-metadata:title drop)))
+         (should (equal "Alias" (org-glance-headline-metadata:title (nth 5 rows))))
          (should (equal "Override" (org-glance-headline-metadata:title local)))
          (should (equal "Left\rRight" (org-glance-headline-metadata:title (nth 8 rows))))
          (should-not (org-glance-graph:live-meta graph "missing"))
@@ -3217,18 +3217,22 @@ body
       (should (equal "OLD" (org-glance-headline-metadata:state
                             (org-glance-graph:live-meta graph "older")))))))
 
+(defun org-glance-test--check-heading-receipts (graph enabled count)
+  "Check GRAPH has COUNT rows with heading receipts present when ENABLED."
+  (org-glance-cache--read-db
+   graph
+   (lambda (db)
+     (should
+      (equal (make-list count (list (and enabled "array")))
+             (sqlite-select db "SELECT json_type(record,'$._orgHeading') FROM org_headline UNION ALL SELECT json_type(record_payload,'$._orgHeading') FROM headline_projection"))))))
+
 (ert-deftest org-glance-test:read-classification-receipts-opt-in ()
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "item" "* TODO Title"))
     (dolist (enabled '(nil t nil))
       (let ((org-glance-cache-classify-on-read enabled))
         (org-glance-cache:reconcile-inventory graph t))
-      (org-glance-cache--read-db
-       graph
-       (lambda (db)
-         (should
-          (equal (make-list 2 (list (and enabled "array")))
-                 (sqlite-select db "SELECT json_type(record,'$._orgHeading') FROM org_headline UNION ALL SELECT json_type(record_payload,'$._orgHeading') FROM headline_projection"))))))))
+      (org-glance-test--check-heading-receipts graph enabled 2))))
 
 (defun org-glance-test--classification-worker (command enabled)
   "Check heading receipts with ENABLED in the isolated cache worker launched by COMMAND."
@@ -3250,13 +3254,8 @@ body
           (org-glance-cache--wait-for-refresh graph))
         (unless (zerop (process-exit-status process))
           (ert-fail (with-current-buffer (process-buffer process) (buffer-string)))))
-      (org-glance-cache--read-db
-       graph
-       (lambda (db)
-         (should
-          (equal (make-list (if (eq command #'org-glance-reindex) 1 2)
-                            (list (and enabled "array")))
-                 (sqlite-select db "SELECT json_type(record,'$._orgHeading') FROM org_headline UNION ALL SELECT json_type(record_payload,'$._orgHeading') FROM headline_projection"))))))))
+      (org-glance-test--check-heading-receipts
+       graph enabled (if (eq command #'org-glance-reindex) 1 2)))))
 
 (ert-deftest org-glance-test:read-classification-refresh-worker ()
   (dolist (enabled '(nil t))
@@ -3280,12 +3279,13 @@ body
    graph (org-glance-graph--parse-blob
           graph (concat heading "\n:PROPERTIES:\n:ORG_GLANCE_ID: item\n:END:\nBody stays\n")))
   (org-glance-cache:reconcile-inventory graph t))
+(defun org-glance-test--heading-fields (metadata)
+  (list (org-glance-headline-metadata:state metadata)
+        (org-glance-headline-metadata:title metadata)
+        (org-glance-headline-metadata:priority metadata)
+        (org-glance-headline-metadata:commented? metadata)))
 (defun org-glance-test--heading-priority-fields (graph)
-  (let ((m (org-glance-graph:live-meta graph "item")))
-    (list (org-glance-headline-metadata:state m)
-          (org-glance-headline-metadata:title m)
-          (org-glance-headline-metadata:priority m)
-          (org-glance-headline-metadata:commented? m))))
+  (org-glance-test--heading-fields (org-glance-graph:live-meta graph "item")))
 (defun org-glance-test--heading-priority-heading (graph)
   (let ((source (org-glance-graph:get-content graph "item")))
     (should (string-match-p "Body stays" source))
@@ -3370,13 +3370,18 @@ body
         (should (string-prefix-p (concat header eol "* MINE [#A] COMMENT Renamed") result))
         (should (string-search (concat ":work:" eol) result))
         (should (string-suffix-p (concat "Body stays" eol) result))
-        (should (equal (list (org-glance-headline-metadata:state m)
-                             (org-glance-headline-metadata:priority m)
-                             (org-glance-headline-metadata:title m)
-                             (org-glance-headline-metadata:commented? m))
-                       '("MINE" ?A "Renamed" t)))))))
+        (should (equal '("MINE" "Renamed" ?A t)
+                       (org-glance-test--heading-fields m)))))))
 (ert-deftest org-glance-test:heading-priority-material-file-local-crlf () (org-glance-test--heading-priority-material-file-local "\r\n"))
 (ert-deftest org-glance-test:heading-priority-material-file-local-lf () (org-glance-test--heading-priority-material-file-local "\n"))
+
+(ert-deftest org-glance-test:heading-priority-material-title-keeps-tag-only-heading ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-add graph "* TODO :work:")
+    (org-glance-material:set-title graph "item" "Renamed")
+    (let ((metadata (org-glance-graph:live-meta graph "item")))
+      (should (equal "Renamed" (org-glance-headline-metadata:title metadata)))
+      (should (equal '("work") (org-glance-headline-metadata:tag-strings metadata))))))
 
 (defun org-glance-test--heading-priority-old-generation (legacy)
   "Exercise reconciliation of a format-1 heading projection with LEGACY source."
@@ -3593,14 +3598,9 @@ body
           (should (equal '(("item" . "depends-on")) (org-glance-cache:incoming-relations graph "fresh")))
           (should-not (org-glance-cache:incoming-relations graph "stale")))))))
 
-(defun org-glance-test--writer-heading-fields (metadata)
-  (list (org-glance-headline-metadata:state metadata)
-        (org-glance-headline-metadata:title metadata)
-        (org-glance-headline-metadata:priority metadata)
-        (org-glance-headline-metadata:commented? metadata)))
 (defun org-glance-test--writer-heading-read (graph)
-  (list (org-glance-test--writer-heading-fields (org-glance-graph:get-headline graph "id1"))
-        (mapcar #'org-glance-test--writer-heading-fields (org-glance-graph:headlines graph))))
+  (list (org-glance-test--heading-fields (org-glance-graph:get-headline graph "id1"))
+        (mapcar #'org-glance-test--heading-fields (org-glance-graph:headlines graph))))
 (defun org-glance-test--writer-heading-check (mode)
   (org-glance-test:with-graph graph
     (let ((org-glance-cache-classify-on-read mode)
@@ -3725,3 +3725,6 @@ ON org_headline.id=logical_id||'/'||current_version_id")))))
                             (lambda (item) (org-glance-headline-metadata:id (cdr item)))
                             (org-glance-material:candidates
                              graph (and filter (org-glance-filter:predicate filter))))))))))))
+
+(provide 'test-cache)
+;;; test-cache.el ends here
