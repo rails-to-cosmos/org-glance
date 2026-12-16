@@ -228,9 +228,6 @@
       (should (> (file-attribute-size (file-attributes wal)) 0))
       (should-not (equal before (org-glance-overview--dependency graph nil))))))
 
-(provide 'test-cache-readers)
-;;; test-cache-readers.el ends here
-
 (ert-deftest org-glance-test:picker-projection-reuses-unchanged-snapshots ()
   "Warm pickers avoid scans and decoding and refresh after peer commits."
   (org-glance-test:with-graph graph
@@ -567,3 +564,6 @@
             (sqlite-close writer)))
         (should (equal '("b") (ids nil)))
         (should (equal '("b") (ids (org-glance-filter:predicate '(:tags ("work"))))))))))
+
+(provide 'test-cache-readers)
+;;; test-cache-readers.el ends here

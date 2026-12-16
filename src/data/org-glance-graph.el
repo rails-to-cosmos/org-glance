@@ -902,8 +902,6 @@ Signal a `user-error' when ID has concurrent leaves of either kind."
                 (org-glance-graph--exact-family-path-p raw id))
         path))))
 
-(defconst org-glance-graph--default-headline-history-depth 10)
-
 (cl-defun org-glance-graph--headline-history-depth (graph)
   "Return GRAPH's JSON-configured immutable headline history depth."
   (gethash "headlineHistoryDepth"
@@ -1218,6 +1216,14 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
             record (plist-put record :priority priority)
             record (plist-put record :commented (if commented t :false)))
       (org-glance-headline-metadata:deserialize record))))
+
+(defun org-glance-graph--with-parsed-heading (metadata headline)
+  "Use parsed HEADLINE's heading fields in METADATA."
+  (org-glance-graph--repair-heading-facts
+   metadata :state (org-glance-headline:state headline)
+   :title (org-glance-headline:title headline)
+   :priority (org-glance-headline:priority headline)
+   :commented (org-glance-headline:commented? headline)))
 
 (defun org-glance-graph--with-projected-heading (metadata projection)
   "Use PROJECTION's heading fields in METADATA."

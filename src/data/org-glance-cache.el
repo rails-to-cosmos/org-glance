@@ -571,11 +571,7 @@ MAINTENANCE retains only receipt-backed OVERRIDES in classified projections."
              :commented (eq t (plist-get prior :commented))))
            ((and headline (or (and maintenance org-glance-cache-classify-on-read)
                               (and repair-heading matches)))
-            (org-glance-graph--repair-heading-facts
-             metadata :state (org-glance-headline:state headline)
-             :title (org-glance-headline:title headline)
-             :priority (org-glance-headline:priority headline)
-             :commented (org-glance-headline:commented? headline)))
+            (org-glance-graph--with-parsed-heading metadata headline))
            (t metadata)))
          (record (plist-put
                   (org-glance-headline-metadata:serialize metadata)
@@ -941,9 +937,8 @@ A nil LEAF in the result denotes metadata-only recovery."
           (org-glance-cache--prepare-family graph id inventory)
         (org-glance-cache--prepare-family graph id))))
 
-(cl-defun org-glance-cache--delete (db graph id)
-  "Delete ID's source projection from GRAPH's DB."
-  (ignore graph)
+(defun org-glance-cache--delete (db id)
+  "Delete ID's source projection from DB."
   (dolist (row (sqlite-select db "SELECT path FROM headline WHERE org_id=?" (vector id)))
     (sqlite-execute db "DELETE FROM source WHERE path=?" (vector (car row)))))
 
@@ -1573,13 +1568,13 @@ COMPLETED and TOTAL count UNIT values."
           db
           (lambda ()
             (org-glance-cache--project-compatibility-changes
-             db graph touched headlines prepared)
+             db touched headlines prepared)
             (dolist (family families)
               (org-glance-cache--apply-family db family)))))))))
 
 (defun org-glance-cache--project-compatibility-changes
-    (db graph ids headlines prepared)
-  "Project compatibility IDS and affected edges into DB for GRAPH.
+    (db ids headlines prepared)
+  "Project compatibility IDS and affected edges into DB.
 HEADLINES is the observed live WAL snapshot.  PREPARED maps each live changed
 ID to statements, possibly nil.  Delete an ID absent from PREPARED."
   (let ((changed-ids (make-hash-table :test #'equal)))
@@ -1587,7 +1582,7 @@ ID to statements, possibly nil.  Delete an ID absent from PREPARED."
       (puthash id t changed-ids)
       (let ((statements (gethash id prepared :absent)))
         (if (eq statements :absent)
-            (org-glance-cache--delete db graph id)
+            (org-glance-cache--delete db id)
           (org-glance-cache--apply-statements db statements))))
     (dolist (metadata headlines)
       (when (or (gethash (org-glance-headline-metadata:id metadata) changed-ids)
@@ -1884,17 +1879,16 @@ FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
 
 (cl-defun org-glance-cache--family-inbound-headlines (db ids)
   "Return current family metadata whose relations target IDS."
-  (org-glance-cache--last-metadata-per-id
-   (delq nil
-         (cl-loop
-          for id in ids
-          append
-          (mapcar
-           (lambda (row) (org-glance-cache--decode-metadata (car row)))
-           (sqlite-select
-            db
-            "SELECT record_payload FROM headline_projection WHERE role='current' AND EXISTS (SELECT 1 FROM json_each(headline_projection.record_payload,'$.relations') WHERE json_extract(json_each.value,'$[0]')=?)"
-            (vector id)))))))
+  (delq nil
+        (cl-loop
+         for id in ids
+         append
+         (mapcar
+          (lambda (row) (org-glance-cache--decode-metadata (car row)))
+          (sqlite-select
+           db
+           "SELECT record_payload FROM headline_projection WHERE role='current' AND EXISTS (SELECT 1 FROM json_each(headline_projection.record_payload,'$.relations') WHERE json_extract(json_each.value,'$[0]')=?)"
+           (vector id))))))
 
 (defun org-glance-cache--last-metadata-per-id (metadata)
   "Consume METADATA, retaining the last entry per logical ID in input order."
@@ -1912,10 +1906,8 @@ FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
 PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
   (let* ((changed (delete-dups (copy-sequence ids)))
          (metadata (delq nil (mapcar
-                              (if preserve-heading
-                                  (lambda (id)
-                                    (org-glance-cache--family-metadata db id t))
-                                (apply-partially #'org-glance-cache--family-metadata db))
+                              (lambda (id)
+                                (org-glance-cache--family-metadata db id preserve-heading))
                               changed)))
          (by-id (make-hash-table :test #'equal)))
     (dolist (entry metadata)
@@ -1923,10 +1915,8 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
         (unless (gethash id by-id) (puthash id entry by-id))))
     (dolist (id changed)
       (if-let* ((current (gethash id by-id)))
-          (if overrides
-              (org-glance-cache--project db graph current :overrides overrides)
-            (org-glance-cache--project db graph current))
-        (org-glance-cache--delete db graph id)))
+          (org-glance-cache--project db graph current :overrides overrides)
+        (org-glance-cache--delete db id)))
     (dolist (current
              (org-glance-cache--last-metadata-per-id
               (nconc metadata (org-glance-cache--family-inbound-headlines db changed))))
@@ -2173,7 +2163,7 @@ Return the number of families folded."
                        (org-glance-cache--project-family
                         db graph (car family) (cdr family)))
                      (dolist (id legacy-tombstones)
-                       (org-glance-cache--delete db graph id))
+                       (org-glance-cache--delete db id))
                      (dolist (metadata legacy-metadata)
                        (org-glance-cache--project db graph metadata
                                                   :repair-heading repair-legacy :overrides overrides))
@@ -2527,28 +2517,26 @@ Reuse the leased projection until another connection commits or settings change.
           (or (gethash id ordinary-ids) (equal (gethash id states) "deleted"))))
       projected))))
 
-(defun org-glance-cache--read-searchable-projection (db)
-  "Return DB's searchable rows or mark a configuration-stale empty snapshot."
-  (or (org-glance-cache--read-projection db)
-      (and org-glance-cache--reader-configuration-stale :configuration-stale)))
-
 (cl-defun org-glance-cache:headlines (graph)
   "Return GRAPH's searchable metadata as a fresh list of read-only structs.
 Serve the last committed rows during configuration reconciliation.
 Wait for pending reconciliation before confirming a current empty projection."
-  (let ((rows (org-glance-cache--read-verified-projection
-               graph #'org-glance-cache--read-searchable-projection)))
+  (let ((rows (org-glance-cache--read-verified-projection graph)))
     (if (eq rows :configuration-stale)
         (progn
           (message "org-glance: last committed headline index is empty; see M-x org-glance-cache-status")
           nil)
       rows)))
 
-(defun org-glance-cache--read-verified-projection (graph select &optional live-only)
-  "Read SELECT from GRAPH, verifying an empty result for the LIVE-ONLY scope."
-  (or (org-glance-cache--read-searchable-once graph select)
-      (unless org-glance-cache--staging-path
-        (org-glance-cache--resolve-empty-projection graph select live-only))))
+(defun org-glance-cache--read-verified-projection (graph &optional live-only)
+  "Read GRAPH's projection, verifying emptiness in the LIVE-ONLY scope."
+  (let ((select (lambda (db)
+                  (or (org-glance-cache--read-projection db live-only)
+                      (and org-glance-cache--reader-configuration-stale
+                           :configuration-stale)))))
+    (or (org-glance-cache--read-searchable-once graph select)
+        (unless org-glance-cache--staging-path
+          (org-glance-cache--resolve-empty-projection graph select live-only)))))
 
 (defun org-glance-cache--read-searchable-once (graph select)
   "Read SELECT from GRAPH, treating SQLite failures as a stale projection."
@@ -2558,14 +2546,8 @@ Wait for pending reconciliation before confirming a current empty projection."
 
 (defun org-glance-cache:live-headlines (graph)
   "Return GRAPH's logical metadata after verifying or repairing an empty index."
-  (let ((rows (org-glance-cache--read-verified-projection
-               graph #'org-glance-cache--read-logical-projection t)))
+  (let ((rows (org-glance-cache--read-verified-projection graph t)))
     (unless (eq rows :configuration-stale) rows)))
-
-(defun org-glance-cache--read-logical-projection (db)
-  "Return DB's logical rows or its configuration-stale empty status."
-  (or (org-glance-cache--read-projection db t)
-      (and org-glance-cache--reader-configuration-stale :configuration-stale)))
 
 (defun org-glance-cache--expected-logical-projection-p (db)
   "Return non-nil if DB's verified family evidence implies a logical address."

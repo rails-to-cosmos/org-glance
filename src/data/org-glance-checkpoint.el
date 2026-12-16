@@ -285,11 +285,7 @@ Reuse validated TRANSLATIONS.  LOCALIZE translates a path back into GRAPH."
                          graph (org-glance-version--payload-contents payload)))
               ((equal hash (org-glance-headline:hash headline))))
     (equal ordinary
-           (org-glance-graph--repair-heading-facts
-            wal :state (org-glance-headline:state headline)
-            :title (org-glance-headline:title headline)
-            :priority (org-glance-headline:priority headline)
-            :commented (org-glance-headline:commented? headline)))))
+           (org-glance-graph--with-parsed-heading wal headline))))
 
 (defun org-glance-checkpoint--check-wal (graph tables files current)
   "Check TABLES' compatibility rows against GRAPH's WAL in FILES.
