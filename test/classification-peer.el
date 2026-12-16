@@ -31,7 +31,7 @@
          (point-row (id)
            (let* ((m (org-glance-graph:live-meta graph id))
                   (priority (org-glance-headline-metadata:priority m)))
-             (vector id (org-glance-headline-metadata:state m)
+             (vector (org-glance-headline-metadata:id m) (org-glance-headline-metadata:state m)
                      (org-glance-headline-metadata:title m)
                      (if priority (char-to-string priority) :null)
                      (if (org-glance-headline-metadata:commented? m) t :false))))

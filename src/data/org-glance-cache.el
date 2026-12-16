@@ -66,6 +66,12 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
   (concat "CASE WHEN " org-glance-cache--logical-payload-identity " THEN record_payload END")
   "SQL expression returning a family payload identified by its logical address.")
 
+(defconst org-glance-cache--identified-projection-record
+  (concat "CASE WHEN role IN ('current','recovery') THEN "
+          org-glance-cache--identified-logical-payload
+          " ELSE " org-glance-cache--projection-record " END")
+  "SQL expression validating logical payloads and addressing other branches.")
+
 (defconst org-glance-cache--classified-logical-projection
   (concat "CASE WHEN " org-glance-cache--logical-payload-identity
           " THEN coalesce(org_headline.record,record_payload) END")
@@ -1806,8 +1812,15 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
 (defvar org-glance-cache--classification-buffer nil
   "Scratch heading buffer owned by the current classified frame.")
 
-(defun org-glance-cache--reparse-heading (base heading regexp)
-  "Return BASE with HEADING's facts under Org's TODO REGEXP."
+(defun org-glance-cache--heading-tags (element)
+  "Return ELEMENT's normalized collection tags, omitting the archive marker."
+  (delete-dups
+   (delete (org-glance--downcased-string org-archive-tag)
+           (mapcar #'org-glance--downcased-string (org-element-property :tags element)))))
+
+(defun org-glance-cache--reparse-heading (base heading regexp source-state)
+  "Return BASE with HEADING's facts under Org's TODO REGEXP.
+SOURCE-STATE identifies the old parse for detecting writer tag overrides."
   (let* ((shared org-glance-cache--classification-buffer)
          (buffer (if (bufferp shared) shared (generate-new-buffer " *org-glance heading*" t))))
     (when shared (setq org-glance-cache--classification-buffer buffer))
@@ -1825,13 +1838,27 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
                    (title (or (unless (eq (aref heading 1) :null) (aref heading 1))
                               (org-element-property :raw-value element) ""))
                    (priority (org-element-property :priority element))
-                   (commented (and (org-element-property :commentedp element) t)))
+                   (commented (and (org-element-property :commentedp element) t))
+                   (tags (org-glance-cache--heading-tags element))
+                   (archived (and (org-element-property :archivedp element) t))
+                   (held-tags (org-glance-headline-metadata:tags base))
+                   (held-archived (org-glance-headline-metadata:archived? base)))
+              (unless (and (equal tags held-tags) (eq archived held-archived))
+                (let* ((org-todo-regexp (unless (string-empty-p source-state)
+                                         (regexp-opt (list source-state) t)))
+                       (old (org-element-headline-parser nil t)))
+                  (unless (equal held-tags (org-glance-cache--heading-tags old))
+                    (setq tags held-tags))
+                  (unless (eq held-archived (and (org-element-property :archivedp old) t))
+                    (setq archived held-archived))))
               (if (and (> (length heading) 4)
+                       (equal tags held-tags) (eq archived held-archived)
                        (equal (aref heading 4) (vector state title (or priority :null)
                                                       (if commented t :false))))
                   base
                 (org-glance-headline-metadata--copy-heading
-                 base :state state :title title :priority priority :commented commented)))))
+                 base :state state :title title :tags tags :priority priority
+                 :archived archived :commented commented)))))
       (unless shared (kill-buffer buffer)))))
 
 (defun org-glance-cache--classify-entry (entry)
@@ -1847,11 +1874,12 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
             (let* ((regexps (org-glance-cache--classification-regexps
                              (org-glance-cache--receipt-entry-scope entry)))
                    (state (org-glance-cache--recognized-heading-state (aref heading 0) (cdr regexps)))
+                   (source-state (org-glance-cache--receipt-entry-source-state entry))
                    (alternate (org-glance-cache--receipt-entry-alternate entry)))
               (cond
-               ((equal state (org-glance-cache--receipt-entry-source-state entry)) base)
+               ((equal state source-state) base)
                ((equal state (car alternate)) (cdr alternate))
-               (t (let ((projected (org-glance-cache--reparse-heading base heading (car regexps))))
+               (t (let ((projected (org-glance-cache--reparse-heading base heading (car regexps) source-state)))
                     (setf (org-glance-cache--receipt-entry-alternate entry) (cons state projected))
                     projected)))))
            (t
@@ -2427,22 +2455,36 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
          (org-glance-cache--decode-metadata (caar rows)))))
    nil t))
 
-(cl-defun org-glance-cache--ordinary-rows (db &optional tags)
+(cl-defun org-glance-cache--ordinary-rows (db &optional tags candidate-ids)
   "Return one compatibility record per logical ID from DB, restricted to TAGS.
+Include CANDIDATE-IDS to keep the order of independently matching family rows.
 Keep the first stored row, matching the ordinary point-read policy."
-  (let ((seen (make-hash-table :test #'equal)))
+  (let ((seen (make-hash-table :test #'equal))
+        (classify (and tags org-glance-cache--classification-settings)))
     (cl-loop
      for row in (sqlite-select
                  db
                  (concat
                   "SELECT headline.org_id,org_headline.record FROM org_headline JOIN headline USING(id)"
                   (when tags
-                    (concat " WHERE "
-                            (mapconcat (lambda (_tag) "lower(headline.tags) LIKE ?")
-                                       tags " AND ")))
+                    (concat " WHERE ("
+                            (mapconcat
+                             (lambda (_tag)
+                               (if classify
+                                   "(lower(headline.tags) LIKE ? OR EXISTS
+                                    (SELECT 1 FROM json_each(CASE WHEN json_valid(org_headline.record)
+                                    THEN org_headline.record END,'$._orgHeading[2]') WHERE lower(value)=?))"
+                                 "lower(headline.tags) LIKE ?"))
+                             tags " AND ")
+                            ")"
+                            (when classify
+                              " OR headline.org_id IN (SELECT value FROM json_each(?))")))
                   " ORDER BY headline.rowid")
                  (apply #'vector
-                        (mapcar (lambda (tag) (format "%%:%s:%%" tag)) tags)))
+                        (append (cl-loop for tag in tags
+                                         collect (format "%%:%s:%%" tag)
+                                         when classify collect tag)
+                                (when classify (list (json-serialize (vconcat candidate-ids)))))))
      unless (gethash (car row) seen)
      collect (progn (puthash (car row) t seen) row))))
 
@@ -2683,30 +2725,44 @@ LIVE-ONLY allows verified families with only exact addresses."
                            (error-message-string err)))))))))
 
 (cl-defun org-glance-cache--tag-candidates (db tags)
-  "Return committed metadata carrying every member of TAGS from DB."
+  "Return DB's committed candidates for TAGS, including possible authored tags."
   (let* ((tags (mapcar (lambda (tag) (downcase (format "%s" tag))) tags))
+         (classify org-glance-cache--classification-settings)
          (family-clause
-          (mapconcat
-           (lambda (_tag)
-             "EXISTS (SELECT 1 FROM
-json_each(headline_projection.record_payload,'$.tags')
-WHERE lower(json_each.value)=?)")
-           tags " AND "))
+          (if classify
+              (mapconcat
+               #'identity
+               (cl-loop for index from 1 to (length tags)
+                        collect (format "(EXISTS (SELECT 1 FROM json_each(
+                          CASE WHEN json_valid(payload) THEN payload END,'$.tags') WHERE lower(value)=?%d)
+                          OR EXISTS (SELECT 1 FROM json_each(
+                          CASE WHEN json_valid(payload) THEN payload END,'$._orgHeading[2]') WHERE lower(value)=?%d))"
+                                        index index))
+               " AND ")
+            (mapconcat
+             (lambda (_tag)
+               "EXISTS (SELECT 1 FROM json_each(headline_projection.record_payload,'$.tags')
+                WHERE lower(value)=?)")
+             tags " AND ")))
          (tag-params (apply #'vector tags))
-         (ordinary (org-glance-cache--ordinary-rows db tags))
          (projected
           (sqlite-select
            db
-           (concat
-            "SELECT logical_id,role,"
-            (if org-glance-cache--classification-settings
-                (concat org-glance-cache--classified-projection
-                        org-glance-cache--classified-projection-from)
-              (concat org-glance-cache--projection-record " FROM headline_projection"))
-            " WHERE role IN ('current','conflict','recovery','rejected') AND "
-            family-clause
-            " ORDER BY headline_projection.logical_id,headline_projection.event_id")
+           (if classify
+               (concat "SELECT logical_id,role,record FROM (SELECT logical_id,role,event_id,"
+                       org-glance-cache--classified-projection " AS record,"
+                       "coalesce(org_headline.record,record_payload) AS payload"
+                       org-glance-cache--classified-projection-from
+                       " WHERE role IN ('current','conflict','recovery','rejected')) WHERE "
+                       family-clause " ORDER BY logical_id,event_id")
+             (concat "SELECT logical_id,role," org-glance-cache--projection-record
+                     " FROM headline_projection WHERE role IN ('current','conflict','recovery','rejected') AND "
+                     family-clause " ORDER BY headline_projection.logical_id,headline_projection.event_id"))
            tag-params))
+         (ordinary (org-glance-cache--ordinary-rows
+                    db tags (when classify
+                              (cl-loop for (id role) in projected
+                                       when (member role '("current" "recovery")) collect id))))
          (states (make-hash-table :test #'equal))
          (family-rows (make-hash-table :test #'equal))
          (ordinary-ids (make-hash-table :test #'equal))
@@ -2858,7 +2914,7 @@ COMPATIBILITY allows that Row's exact ordinary shadow and appends its flag."
          (exact (and address
                      (car (sqlite-select
                            db
-                           (concat "SELECT " org-glance-cache--projection-record
+                           (concat "SELECT " org-glance-cache--identified-projection-record
                                    " FROM headline_projection WHERE logical_id=? AND event_id=? AND role IN ('current','conflict','recovery','rejected') LIMIT 1")
                            address)))))
     (if exact
@@ -3046,9 +3102,7 @@ AND NOT EXISTS (SELECT 1 FROM headline_family WHERE logical_id=headline.org_id)"
                   db
                   (concat "SELECT "
                           (if org-glance-cache--classification-settings
-                              (concat "CASE WHEN role IN ('current','recovery') THEN "
-                                      org-glance-cache--identified-logical-payload " ELSE "
-                                      org-glance-cache--projection-record " END")
+                              org-glance-cache--identified-projection-record
                             org-glance-cache--projection-record)
                           ",
 org_headline.record IS NOT NULL,nullif(org_headline.record,record_payload)

@@ -7,25 +7,33 @@ A workflow edit can change the state, priority and title of thousands of headlin
 ## 1. Architecture
 
 ```text
-                  Canonical storage
-             Immutable headline versions
-                         │
-             ┌───────────┴───────────┐
-             ▼                       ▼
-         org-glance                Glance
-             │                       │
-       Private SQLite          Private SQLite
-       projection              projection
-             │                       │
-             ▼                       ▼
-       Classification          Classification
-             ▲                       ▲
-             └───────────┬───────────┘
-                         │
-                    config.json
+       Immutable versions and shared config.json
+               │                       │
+               ▼                       ▼
+        org-glance                  Glance
+        private SQLite             private SQLite
+               │                       │
+               ▼                       ▼
+        Reader interprets          Service prepares a Store
+        eligible rows              when settings change
+               │                       │
+               ▼                       ▼
+             Emacs                 Web and MCP
 ```
 
-Both applications share canonical content and configuration. Each owns its derived cache and implements its own reading logic. Either application can rebuild its cache independently. org-glance presents the results in Emacs. Glance serves web and MCP clients.
+Both clients own their private caches. The diagram shows their independent
+opt-in paths. The Emacs reader uses the settings visible to its read. Glance
+0.7.35.0 reads `GLANCE_CLASSIFY_ON_READ=1` when the service starts. A settings
+save or watcher notification can prepare a replacement Store. Each request
+reads a single published Store.
+
+Glance can reuse live records when the recognized vocabulary and tag scopes
+stay the same. A vocabulary change needs one eligible heading per source and
+a matching cached document. Glance checks the source path, digest, old fields
+and spans before updating the interpretation. A failed proof or a mixed
+batch takes the ordinary source-loading path. Publication checks the Store
+revision so a concurrent edit cannot be overwritten. See the [Glance
+implementation](https://gitlab.com/rails-to-cosmos/glance/-/blob/b91dba41178efbf1ad8bf2f305e839135b5a1115/docs/architecture/processes.md#live-workflow-changes).
 
 ## 2. Why classification matters
 
@@ -138,7 +146,16 @@ Has recognition of the heading changed?
         Return updated metadata
 ```
 
-The classifier uses Org's native parser when it needs a new interpretation. It can recalculate TODO state, fallback title, explicit priority and COMMENT status. An explicit title property remains authoritative. Other metadata stays intact.
+The classifier uses Org's native parser when it needs a new interpretation. It can recalculate TODO state, fallback title, explicit priority and COMMENT status. An explicit title property remains authoritative. Tags and archive membership can change too. For example, on Emacs 29.2
+`* PLAN :work:` can lose its tag when PLAN becomes the only recognized
+keyword and Org reads `:work:` as the title. The installed Org parser
+determines the interpretation. A stored tag or archive override that differs
+from the old parse survives the change.
+
+A tag query must admit rows that could gain a tag. It considers the effective
+committed tags, including a validated writer override, and the authored tag
+suffix. The filter then checks the interpreted row. The original suffix
+still determines which tag workflows participate in parsing.
 
 The same mechanism serves point reads, filtered selections, pickers and state choices. Active and done membership can change even when the state string stays the same, so filtering also uses the current workflow.
 
@@ -179,15 +196,15 @@ One temporary buffer serves a selection that needs heading reparsing. Operations
 
 ### Measured effect
 
-The final verification used a 10,000-headline fixture. The comparison below uses the earlier opt-in implementation as the baseline.
+The [archived verification](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org#final-writer-and-reader-verification) compared two opt-in implementations on 10,000 headlines. These historical medians predate the tag and identity repairs below.
 
 | Operation                                              | Earlier implementation | Final verification |
 |--------------------------------------------------------|-----------------------:|-------------------:|
-| Median picker latency across repeated workflow changes |                 611 ms |              64 ms |
-| Median warm tag selection                              |                 608 ms |              15 ms |
+| Median picker latency across repeated workflow changes |                 611 ms |              60.507 ms |
+| Median warm tag selection                              |                 608 ms |              13.974 ms |
 | JSON decodes per warm tag selection                    |                 10,000 |                  0 |
 
-The first change affecting every heading still took 441–464 ms. These measurements isolate foreground reads while background refresh is held back. They exclude the cost of the background worker.
+The two first changes affecting every heading took 423.2 and 479.1 ms. These measurements isolate foreground reads while background refresh is held back. They exclude the cost of the background worker.
 
 ### Reuse during writes
 
@@ -205,7 +222,8 @@ Some configuration changes affect information beyond the heading itself.
 |--------------------------------------------------|--------------------------------------------|
 | TODO state, fallback title, priority and COMMENT | Read-time classification for eligible rows |
 | Active and done meaning                          | Current workflow                           |
-| Authored tags                                    | Stored source fact                         |
+| Authored tag suffix | Stored workflow input |
+| Visible tags and archive flag | Reparsed when recognition changes, preserving writer overrides |
 | Potential radio links and body-derived relations | Background reconciliation                  |
 | Previously unparseable content                   | Background reconciliation                  |
 | Old cache rows without receipts                  | Committed metadata until rewritten         |
@@ -229,13 +247,26 @@ For a headline that appears in a picker but cannot be opened, start with the fir
 
 During implementation, a recovery test exposed a case where an older WAL record could restore outdated metadata and relations after SQLite cache loss. Recovery now uses the current immutable event when the WAL describes different content. A writer override must match the logical headline ID and the source digest. If the cached override belongs to another headline or lacks an ID, the reader uses the valid family row. A legacy headline may have no family row. In that case the cache skips the misplaced record, and compatibility reads can still use the committed WAL. Reconciliation discards the misplaced override.
 
+An exact address names a logical ID and an event. In either mode, a current
+or recovery payload with a missing or different logical ID cannot supply
+metadata for that address. Conflict and rejected rows keep their exact
+version addresses. This check protects identity even if the cached JSON
+is syntactically valid.
+
 ## 9. Consistency with Glance
 
-A running Glance service already observes shared configuration changes. The [cross-client test](../../test/classification-peer.py) exercises both clients against the same disposable store. It checks 12 point reads, five state filters, ordering, global and tag workflows, file-local declarations, letter priorities and COMMENT handling. It repeats the checks after changing settings and again after restart and reconciliation. Source file digests must stay unchanged.
+The [cross-client test](../../test/classification-peer.py) reads twelve
+Emacs point results and compares their IDs and fields with the Glance HTTP
+listing. It compares five state filters and checks ordering before a settings
+edit, after the running service observes it and after restarting Glance and
+reconciling org-glance. Source digests must stay unchanged. Glance includes
+COMMENT in the displayed title. org-glance returns a separate flag.
 
-Glance includes the COMMENT marker in the displayed title. org-glance represents it separately as a flag. The test accounts for this presentation difference and checks each client's ordering.
-
-All 40 interoperability scenarios passed. The live settings test also passed against the installed Glance executable.
+The fixture includes tag workflows, local declarations and letter priorities.
+It checks state agreement and leaves per-tag done membership to the Emacs
+tests. The [earlier verification](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org#verification)
+reported 40 interoperability scenarios. This fixture alone covers the
+shared settings and restart case.
 
 ## 10. How to enable the classifier
 

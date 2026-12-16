@@ -124,6 +124,8 @@ def verify(observations):
     assert before[4] == after[4] == rebuilt[4]
     assert after == rebuilt, "immediate reads differ from reconciled classification"
     for changed, (points, filters, cells, queries, _) in enumerate(observations):
+        assert [point[0] for point in points] == sorted(cells), "missing or misordered point IDs"
+        assert len(filters) == len(queries) == len(WORDS), (len(filters), len(queries))
         for i, (logical, state, title, priority, comment) in enumerate(points, 1):
             row = cells[logical]
             assert state == (row["state"] or ""), (i, state, row)

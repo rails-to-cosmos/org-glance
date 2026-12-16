@@ -1194,8 +1194,8 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
   (reverse (plist-get (org-glance-graph--ensure-cache graph) :live)))
 
 (cl-defun org-glance-headline-metadata--copy-heading
-    (metadata &key state title priority commented)
-  "Copy decoded METADATA with STATE, TITLE, PRIORITY and COMMENTED."
+    (metadata &key state title tags priority archived commented)
+  "Copy METADATA with STATE, TITLE, TAGS, PRIORITY, ARCHIVED and COMMENTED."
   (apply #'make-org-glance-headline-metadata
          (cl-loop for (slot) in org-glance-headline-metadata:fields
                   for (keyword) in org-glance-headline-metadata--decode-fields
@@ -1203,7 +1203,9 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
                   collect (pcase slot
                             ('state state)
                             ('title title)
+                            ('tags tags)
                             ('priority priority)
+                            ('archived? archived)
                             ('commented? commented)
                             (_ (cl-struct-slot-value 'org-glance-headline-metadata slot metadata))))))
 
