@@ -640,11 +640,18 @@ the two paths rather than trusting either."
           (let* ((context (org-glance-config:org-context graph nil))
                  (cycles (funcall context))
                  (expected (prin1-to-string cycles)))
-            (aset (cadar cycles) 0 ?Z)
-            (setcdr (car cycles) '("FOREIGN" "|" "DONE"))
-            (should (equal "PLAN" (org-glance-headline:state
-                                  (org-glance-graph--parse-blob graph "* PLAN Note"))))
-            (should (equal expected (prin1-to-string (funcall context))))))))))
+            (let ((separator (car (member "|" (car cycles)))))
+              (unwind-protect
+                  (progn
+                    (aset (cadar cycles) 0 ?Z)
+                    (aset separator 0 ?Z)
+                    (setcdr (car cycles) '("FOREIGN" "|" "DONE"))
+                    (should (equal "" (org-glance-headline:state
+                                       (org-glance-graph--parse-blob graph "* Z Note"))))
+                    (should (equal "PLAN" (org-glance-headline:state
+                                           (org-glance-graph--parse-blob graph "* PLAN Note"))))
+                    (should (equal expected (prin1-to-string (funcall context)))))
+                (aset separator 0 ?|)))))))))
 
 (ert-deftest org-glance-test:source-context-preserves-caller-owned-values ()
   "Keep content strings, history and leaf lists independently mutable."
