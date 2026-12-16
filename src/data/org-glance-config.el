@@ -548,6 +548,16 @@ DECLARATIONS retains source-owned cycle metadata."
 (defvar org-glance-config--pending-context nil
   "Native TODO context inherited by scratch Org parsing buffers.")
 
+(defun org-glance-config--scope-keywords (settings tags)
+  "Return native keywords for SETTINGS and ordered TAGS."
+  (let ((held (car org-glance-config--native-scope)))
+    (if (and held (eq settings (car held)) (equal tags (cadr held)))
+        (caddr held)
+      (let ((cycles (org-glance-config:native-keywords settings nil tags)))
+        (when org-glance-config--native-scope
+          (setcar org-glance-config--native-scope (list settings (mapcar #'copy-sequence tags) cycles)))
+        cycles))))
+
 (defun org-glance-config--collect-keywords (original keywords &rest arguments)
   "Supply derived TODO context to ORIGINAL for requested KEYWORDS and ARGUMENTS."
   (let ((values (apply original keywords arguments))
@@ -564,17 +574,29 @@ DECLARATIONS retains source-owned cycle metadata."
 (defun org-glance-config:org-context (graph tags)
   "Return GRAPH and TAGS' native context function, or nil for legacy settings.
 TAGS may be a function reading the current buffer's tag names."
+  (org-glance-config--org-context graph tags))
+
+(defun org-glance-config--org-context (graph tags &optional reuse)
+  "Return GRAPH and TAGS' native context function.
+REUSE allows private source parsers to share declaration-free cycles."
   (when (org-glance-config:current graph)
     (lambda ()
       (let* ((org-element-use-cache nil)
              (settings (org-glance-config:current graph))
-             (declarations (org-glance-tag-config:todo-declarations
-                            (buffer-substring-no-properties (point-min) (point-max))))
-             (file (org-glance-tag-config:declaration-keywords declarations)))
-        (org-glance-config:native-keywords settings file
-                                          (mapcar (lambda (tag) (if (symbolp tag) (symbol-name tag) tag))
-                                                  (if (functionp tags) (funcall tags) tags))
-                                          declarations)))))
+             (declarations
+              (when (save-match-data
+                      (save-excursion
+                        (goto-char (point-min))
+                        (search-forward "#+" nil t)))
+                (org-glance-tag-config:todo-declarations
+                 (buffer-substring-no-properties (point-min) (point-max)))))
+             (strings (mapcar (lambda (tag) (if (symbolp tag) (symbol-name tag) tag))
+                              (if (functionp tags) (funcall tags) tags))))
+        (if (and reuse (null declarations))
+            (org-glance-config--scope-keywords settings strings)
+          (org-glance-config:native-keywords
+           settings (org-glance-tag-config:declaration-keywords declarations) strings
+           declarations))))))
 
 (cl-defstruct (org-glance-config--observation
                (:constructor org-glance-config--observe))

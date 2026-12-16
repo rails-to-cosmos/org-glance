@@ -573,6 +573,8 @@ the two paths rather than trusting either."
                                collect (org-glance-test:headline
                                         (format "write-%d" i) "* TODO Write :work:")))
            (parse (symbol-function 'org-glance-headline--from-string))
+           (resolve (symbol-function 'org-glance-config:native-context))
+           (resolutions 0)
            (observe (symbol-function 'org-glance-version--observe-directories))
            (content (symbol-function 'org-glance-graph:get-content))
            (mode (symbol-function 'org-glance--org-mode))
@@ -587,6 +589,8 @@ the two paths rather than trusting either."
                  (lambda (&rest args) (cl-incf observations) (apply observe args)))
                 ((symbol-function 'org-glance-graph:get-content)
                  (lambda (&rest args) (cl-incf contents) (apply content args)))
+                ((symbol-function 'org-glance-config:native-context)
+                 (lambda (&rest args) (cl-incf resolutions) (apply resolve args)))
                 ((symbol-function 'org-glance--org-mode)
                  (lambda () (cl-incf modes) (funcall mode)))
                 ((symbol-function 'insert-file-contents-literally)
@@ -596,6 +600,7 @@ the two paths rather than trusting either."
                    (apply read path args))))
         (apply #'org-glance-graph:add graph headlines)
         (should (= n parses))
+        (should (= 1 resolutions))
         (should (= (* 2 n) modes))
         (should (= (* 2 n) observations))
         (should (= observations leaf-scans))
@@ -609,6 +614,37 @@ the two paths rather than trusting either."
         (should (= observations leaf-scans))
         (should (= 0 contents))
         (should (= n payload-reads))))))
+
+(ert-deftest org-glance-test:source-context-keeps-todo-scope-current ()
+  "Resolve file declarations and new settings in one source operation."
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config
+       graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}],\"tags\":{\"work\":{\"todoCycles\":[{\"active\":[\"REVIEW\"]}]}}}")
+      (org-glance-graph--with-source-context
+        (cl-flet ((state (source)
+                    (org-glance-headline:state (org-glance-graph--parse-blob graph source))))
+          (should (equal "PLAN" (state "* PLAN Note :work:")))
+          (should (equal "MINE" (state "#+SEQ_TODO: MINE | DONE\n* MINE Note :work:")))
+          (should (equal "" (state "* MINE Note :work:")))
+          (org-glance-test:publish-config graph "{\"format\":1}")
+          (should (equal "" (state "* PLAN Note :work:"))))))))
+
+(ert-deftest org-glance-test:source-context-returns-caller-owned-cycles ()
+  "Keep native cycles and their strings independent of source parsing."
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+      (org-glance-graph--with-source-context
+        (with-temp-buffer
+          (let* ((context (org-glance-config:org-context graph nil))
+                 (cycles (funcall context))
+                 (expected (prin1-to-string cycles)))
+            (aset (cadar cycles) 0 ?Z)
+            (setcdr (car cycles) '("FOREIGN" "|" "DONE"))
+            (should (equal "PLAN" (org-glance-headline:state
+                                  (org-glance-graph--parse-blob graph "* PLAN Note"))))
+            (should (equal expected (prin1-to-string (funcall context))))))))))
 
 (ert-deftest org-glance-test:source-context-preserves-caller-owned-values ()
   "Keep content strings, history and leaf lists independently mutable."
