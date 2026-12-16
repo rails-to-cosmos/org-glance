@@ -15,7 +15,7 @@ Current priority and progress are tracked in [[file:roadmap.org][the roadmap]].
 
 * Rules of the codebase
 
-- [[file:invariants.org][Global invariants]] — the 34 rules every change must preserve (rule,
+- [[file:invariants.org][Global invariants]] — the rules every change must preserve (rule,
   evidence anchors, what breaks), and the lettered [[file:invariants.org::*Known hazards][known hazards]] the code ships
   with (cost, what would close it, why it stands); compact index in
   [[file:../AGENTS.md][AGENTS.md]].
