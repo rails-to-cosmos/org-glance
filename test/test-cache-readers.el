@@ -222,7 +222,7 @@
           (decode (symbol-function 'org-glance-headline-metadata:deserialize))
           (scans 0) (decodes 0))
       (cl-letf (((symbol-function 'org-glance-cache--compute-projection)
-                 (lambda (db) (cl-incf scans) (funcall compute db)))
+                 (lambda (&rest args) (cl-incf scans) (apply compute args)))
                 ((symbol-function 'org-glance-headline-metadata:deserialize)
                  (lambda (record) (cl-incf decodes) (funcall decode record))))
         (let ((rows (org-glance-cache:headlines graph)))
@@ -246,6 +246,32 @@
         (should (= 1 scans))
         (org-glance-cache:headlines graph)
         (should (= 1 scans))))))
+
+(ert-deftest org-glance-test:authority-reuses-pinned-reader ()
+  "Reuse a committed authority snapshot and admit the next peer generation."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
+    (org-glance-cache:close-readers graph)
+    (let ((writer (sqlite-open (org-glance-cache:path graph)))
+          (compute (symbol-function 'org-glance-cache--compute-authority))
+          (scans 0))
+      (unwind-protect
+          (cl-letf (((symbol-function 'org-glance-cache--compute-authority)
+                     (lambda (db) (cl-incf scans) (funcall compute db))))
+            (let* ((first (org-glance-cache:authority graph))
+                   (families (plist-get first :families)))
+              (setcar (car families) "caller-owned")
+              (should (equal "a" (caar (plist-get (org-glance-cache:authority graph) :families))))
+              (should (= 1 scans)))
+            (org-glance-cache--read-db
+             graph
+             (lambda (db)
+               (sqlite-execute writer "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
+               (should (equal "live" (cadar (plist-get (org-glance-cache--read-authority db) :families)))))
+             nil t)
+            (should (equal "deleted" (cadar (plist-get (org-glance-cache:authority graph) :families))))
+            (should (= 2 scans)))
+        (sqlite-close writer)))))
 
 (ert-deftest org-glance-test:picker-projection-keeps-pinned-snapshots ()
   "A peer commit during a read invalidates reuse on the following snapshot."
@@ -280,3 +306,26 @@
                    (should (= threshold gc-cons-threshold))
                    (car tags))))
         (should (equal "work" (org-glance-view:completing-read-tag)))))))
+
+(ert-deftest org-glance-test:read-classification-picker-drops-deleted-rows ()
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t))
+      (org-glance-graph:add graph
+        (org-glance-test:headline "z" "* TODO Zulu :work:")
+        (org-glance-test:headline "b" "* TODO Bravo :work:"))
+      (org-glance-version:write-snapshot
+       (org-glance-graph:headline-data-path graph "a") "a" nil "test" "* TODO Alpha :work:\n" 0)
+      (org-glance-cache:reconcile-families graph '("a"))
+      (cl-labels ((ids (filter)
+                    (mapcar (lambda (item) (org-glance-headline-metadata:id (cdr item)))
+                            (org-glance-material:candidates graph filter))))
+        (should (equal '("z" "b" "a") (ids nil)))
+        (org-glance-graph:delete graph "z")
+        (should (equal '("b" "a") (ids nil)))
+        (let ((writer (sqlite-open (org-glance-cache:path graph))))
+          (unwind-protect
+              (sqlite-execute writer
+                              "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
+            (sqlite-close writer)))
+        (should (equal '("b") (ids nil)))
+        (should (equal '("b") (ids (org-glance-filter:predicate '(:tags ("work"))))))))))

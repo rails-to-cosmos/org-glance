@@ -5,6 +5,12 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+** Fixed
+
+- =org-glance-graph:states= uses committed logical headline states after settings reconciliation.
+- Material title and priority edits preserve priority-like title text. Material and capture title edits preserve the heading's COMMENT marker.
+- Unchanged Table title and priority prompts skip saving across a settings change.
+
 * 1.65.3.0.20261215.0
 
 ** Fixed

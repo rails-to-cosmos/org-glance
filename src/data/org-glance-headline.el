@@ -44,7 +44,8 @@
   (-hash nil :read-only t :type (or string function))
   (-encrypted? nil :read-only t :type (or bool function))
   (-properties nil :read-only t :type (or list function))
-  (-node-properties nil :read-only t :type (or list function)))
+  (-node-properties nil :read-only t :type (or list function))
+  (-title-override nil :read-only t :type (or null string)))
 
 (cl-defun org-glance--org-mode ()
   "Enter `org-mode' for parsing org-glance content, skipping mode hooks.
@@ -69,17 +70,71 @@ CONTENTS is evaluated once, in the caller's buffer."
          (goto-char (point-min))
          ,@forms))))
 
+(defconst org-glance-headline--priority-regexp
+  (let ((regexp (string-remove-prefix ".*?" org-priority-regexp))
+        (space " ?\\)"))
+    (if (string-suffix-p space regexp)
+        (concat (string-remove-suffix space regexp) "[ \t]*\\)")
+      regexp))
+  "Org priority groups restricted to the heading's metadata prefix.")
+
 (cl-defun org-glance-headline:at-point ()
-  (save-excursion
-    (cl-loop initially (or (org-at-heading-p) (org-back-to-heading-or-point-min))
-             while (org-at-heading-p)
-             for element = (org-element-at-point)
-             if (org-element-type-p element 'headline)
-             return (org-glance-headline--from-element element)
-             else if (or (org-before-first-heading-p) (bobp))
-             do (error "Unable to find `org-glance-headline' at point")
-             else
-             do (org-up-heading-or-point-min))))
+  "Return the headline at point or its enclosing headline."
+  (let ((org-priority-regexp org-glance-headline--priority-regexp)
+        (org-element-use-cache nil))
+    (save-excursion
+      (cl-loop initially (or (org-at-heading-p) (org-back-to-heading-or-point-min))
+               while (org-at-heading-p)
+               for element = (org-element-at-point)
+               if (org-element-type-p element 'headline)
+               return (org-glance-headline--from-element element)
+               else if (or (org-before-first-heading-p) (bobp))
+               do (error "Unable to find `org-glance-headline' at point")
+               else
+               do (org-up-heading-or-point-min)))))
+
+(defun org-glance-headline--goto-priority (headline)
+  "Move to HEADLINE's priority position, past its stars and recognized state."
+  (org-back-to-heading t)
+  (skip-chars-forward "*")
+  (skip-chars-forward " \t")
+  (forward-char (length (org-glance-headline:state headline)))
+  (skip-chars-forward " \t"))
+
+(defun org-glance-headline--title-region (headline)
+  "Return the editable title region of HEADLINE in the scratch buffer."
+  (org-glance-headline--goto-priority headline)
+  (when (looking-at org-glance-headline--priority-regexp)
+    (goto-char (match-end 0)))
+  (when (and (org-glance-headline:commented? headline)
+             (let ((case-fold-search nil))
+               (looking-at (concat (regexp-quote org-comment-string) "\\(?: \\|$\\)"))))
+    (goto-char (match-end 0))
+    (skip-chars-forward " \t"))
+  (let ((begin (point)))
+    (save-excursion
+      (skip-chars-backward " \t")
+      (if (re-search-forward org-tag-group-re (line-end-position) t)
+          (goto-char (match-beginning 0))
+        (end-of-line))
+      (when (> (point) begin)
+        (skip-chars-backward " \t" begin))
+      (cons begin (max begin (point))))))
+
+(defun org-glance-headline--edit-title (headline title)
+  "Replace HEADLINE's editable title with TITLE in the current buffer."
+  (let* ((region (org-glance-headline--title-region headline))
+         (begin (car region))
+         (end (cdr region))
+         (title (org-trim title)))
+    (unless (equal title (buffer-substring-no-properties begin end))
+      (goto-char begin)
+      (delete-region begin end)
+      (unless (memq (char-before) '(?\s ?\t))
+        (insert " "))
+      (insert title)
+      (when (eq (char-after) ?:)
+        (insert " ")))))
 
 (cl-defun org-glance-headline:encrypted? (headline)
   (let ((encrypted? (org-glance-headline:-encrypted? headline)))
@@ -219,7 +274,8 @@ Reuse its `-facts' memo when keyed by its own (`eq') contents, else compute."
 Read planning and category before stripping log drawers under invariant 5.
 Compute the hash last; both operations require a scratch buffer."
   (goto-char (point-min))
-  (let ((closed (org-entry-get nil "CLOSED"))
+  (let ((org-priority-regexp org-glance-headline--priority-regexp)
+        (closed (org-entry-get nil "CLOSED"))
         (category (org-entry-get nil "CATEGORY" t)))
     (org-glance-headline--delete-log-drawers)
     (goto-char (point-min))
@@ -319,10 +375,8 @@ blocks hide theirs (invariant 14)."
         (priority (org-element-property :priority element))
         (schedule (org-element-property :scheduled element))
         (deadline (org-element-property :deadline element))
-        (title (or (org-element-property :ORG_GLANCE_TITLE element)
-                   (org-element-property :TITLE element)
-                   (org-element-property :raw-value element)
-                   ""))
+        (title-override (or (org-element-property :ORG_GLANCE_TITLE element)
+                            (org-element-property :TITLE element)))
         (contents (let ((buffer (or (org-element-property :buffer element) (current-buffer)))
                         (begin (org-element-property :begin element))
                         (end (org-element-property :end element)))
@@ -330,7 +384,8 @@ blocks hide theirs (invariant 14)."
                       (buffer-substring-no-properties begin end)))))
     (apply #'make-org-glance-headline
            :id id
-           :title title
+           :title (or title-override (org-element-property :raw-value element) "")
+           :-title-override title-override
            :tags tags
            :state state
            :priority priority
@@ -380,16 +435,23 @@ A new `:contents' rebuilds each `--contents-derived-slots' slot left out."
   `(org-glance-headline--from-string
     (org-glance-headline--rewrite-contents ,headline ,@body)))
 
+(defun org-glance-headline--goto-first-heading ()
+  "Move point to the first heading of the current buffer."
+  (goto-char (point-min))
+  (unless (org-at-heading-p) (outline-next-heading)))
+
 (cl-defun org-glance-headline--body-region ()
-  "Return the headline body as (BEG . END): end of meta-data to end of subtree."
-  (cons (save-excursion (goto-char (point-min)) (org-end-of-meta-data t) (point))
-        (save-excursion (goto-char (point-min)) (org-end-of-subtree t) (point))))
+  "Return the first heading's body bounds as (BEG . END)."
+  (save-excursion
+    (org-glance-headline--goto-first-heading)
+    (cons (save-excursion (org-end-of-meta-data t) (point))
+          (progn (org-end-of-subtree t) (point)))))
 
 (defun org-glance-headline--crypt-legacy-cipher-p ()
   "Non-nil for the legacy layout: no crypt block, ciphertext at body start."
   (and (null (org-glance--crypt-block-regions))
        (save-excursion
-         (goto-char (point-min))
+         (org-glance-headline--goto-first-heading)
          (org-end-of-meta-data t)
          (looking-at org-glance--aes-header-re))))
 

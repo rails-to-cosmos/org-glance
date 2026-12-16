@@ -315,3 +315,10 @@ The load-time guard rejects a mismatch; both preamble builders derive from it."
 
 (provide 'test-tag-config)
 ;;; test-tag-config.el ends here
+
+(ert-deftest org-glance-test:capture-template-preserves-heading-comment ()
+  (let ((config (org-glance-tag-config
+                 :tag 'work
+                 :template "* TODO [#B] COMMENT Placeholder :work:\nBody")))
+    (should (string-prefix-p "* TODO [#B] COMMENT Renamed%?"
+                             (org-glance-tag-config:render config "Renamed" '(work))))))

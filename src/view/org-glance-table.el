@@ -790,20 +790,25 @@ columns signal `user-error'."
       ("schedule" (org-glance-table--act-planning graph id 'schedule))
       ("deadline" (org-glance-table--act-planning graph id 'deadline))
       ("title"
-       (org-glance-material:set-title
-        graph id (read-string "Title: "
-                              (org-glance-headline-metadata:title
-                               (org-glance-view:live-metadata graph id))))
-       (org-glance-table--finish id line "Title set"))
+       (let* ((current (org-glance-headline-metadata:title
+                        (org-glance-view:live-metadata graph id)))
+              (title (org-trim (read-string "Title: " current))))
+         (unless (equal title (org-trim (or current "")))
+           (org-glance-material:set-title graph id title)
+           (org-glance-table--finish id line "Title set"))))
       ("priority"
-       (let* ((cur (org-glance-headline-metadata:priority
-                    (org-glance-view:live-metadata graph id)))
-              (s (s-trim (read-string "Priority (empty clears): "
-                                      (and (integerp cur) (char-to-string cur))))))
-         (org-glance-material:set-priority
-          graph id (unless (string-empty-p s) (string-to-char (upcase s))))
-         (org-glance-table--finish id line "Priority %s"
-                                   (if (string-empty-p s) "cleared" "set"))))
+       (let* ((current (org-glance-headline-metadata:priority
+                        (org-glance-view:live-metadata graph id)))
+              (initial (and (integerp current) (char-to-string current)))
+              (input (read-string "Priority (empty clears): " initial)))
+         (unless (equal input (or initial ""))
+           (let* ((input (s-trim input))
+                  (priority (unless (string-empty-p input)
+                              (string-to-char (upcase input)))))
+             (unless (eql priority current)
+               (org-glance-material:set-priority graph id priority)
+               (org-glance-table--finish id line "Priority %s"
+                                         (if priority "set" "cleared")))))))
       ((pred org-glance-table--property-key?)       ; drawer-property column
        (let ((val (read-string (format "%s: " key)
                                (org-glance-property-index:property graph id key))))

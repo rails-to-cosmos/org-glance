@@ -1,0 +1,16 @@
+#+TITLE: Configuration-independent classification across org-glance and Glance
+#+DATE: 2026-12-16
+
+* NEXT O4
+The user selected [[file:../../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org][O4]] for overnight implementation across both clients. Compare state, title, explicit priority, COMMENT, matching and order under shared settings, tag and file-local workflows. Keep immutable bytes and independent caches. Retain the generation guard wherever a result still depends on parsing. Exclude log transport and typed deltas. Local commits only after review.
+
+* Inputs
+- Linux, Emacs 31.1.90, Eask, SQLite. [[https://github.com/rails-to-cosmos/org-glance/commit/83b679bdf86aa26616a79242085ed6cb795e97e1][org-glance baseline]] has 15006 production and 17572 test Elisp lines. Glance starts at =2e22648f=.
+- Existing prototype on =435970a= preserved in its own worktree. Binary diff SHA-256 =6feb5ce1d14f889c11cf219d874ad31762864792140dc876444ea899edd6507f=.
+- Run =make lint=, =eask recompile=, =eask run command test= with sibling config-file-v1 and config-settings-v1 fixtures. Compare isolated compiled graph, readers, interactive and material workloads with master using the same driver, five samples and three pairs. Require equivalent results and no unexplained latency or work regressions. Measure settings transitions separately on the archived 10000-family seed with SQLite, decode, memory and GC evidence.
+- Astra reproduced retained OLD state choices on master and unconditional heading receipts on the prototype before edits. [[file:conversation/red.el][Frozen regression]] SHA-256 =e7cb15950491ad2c2d2c759a81d1bb2e182d3d4c2eddc19808367aa395e1d881=. Run Emacs batch with package dependencies, test/test-helpers.el and red.el, selecting =o4-=. Baseline fails o4-wal, prototype fails both. Prior [[file:../../../../glance-one-change-log/docs/tasks/todo/isolate-configuration-dependent-classification/conversation/11-orchestrator-default-path-gate.md][default performance gate]] requires zero disabled heading receipt work.
+
+* Baseline results
+The fresh Linux run passed lint and compiled 33 files without warnings. ERT ran 845 tests with 838 passes, six case-insensitive filesystem skips and one native macOS skip. The isolated Glance run passed 40 interop scenarios and 163 focused cases. Astra also reproduced lost opt-in mode in refresh, rebuild and reindex workers on the prototype. [[file:conversation/worker.el][Worker probe]] SHA-256 =04e7ffa532073c3a16b613ba35bb8f2c6e4e3517f8f3b984831267506229d152=.
+
+The initial HTTP comparison found two settings-stale reads and an independent priority interpretation difference. An unrecognized =GAINS= before =[#B]= remains in Glance's title. Native Org consumes the prefix when it finds the priority cookie. Glance also retains COMMENT in its title. Check these independently of cache freshness.

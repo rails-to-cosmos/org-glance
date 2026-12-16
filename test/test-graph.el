@@ -133,7 +133,13 @@
   (org-glance-test:with-graph graph
     (let ((headline (org-glance-test:headline "id1" "* TODO foo")))
       (org-glance-graph:add graph headline)
+      (should (string= "TODO" (org-glance-test:field graph "id1" state)))
       (org-glance-graph:add graph (org-glance-headline--copy headline :state "DONE"))
+      (should (string= "DONE" (org-glance-test:field graph "id1" state)))
+      (should (equal '("DONE")
+                     (mapcar #'org-glance-headline-metadata:state
+                             (org-glance-graph:headlines graph))))
+      (org-glance-cache:reconcile-inventory graph t)
       (should (string= "DONE" (org-glance-test:field graph "id1" state))))))
 
 (ert-deftest org-glance-test:graph-delete-idempotent ()
@@ -530,8 +536,10 @@ the two paths rather than trusting either."
       (apply #'org-glance-graph:add graph
              (mapcar (lambda (id) (org-glance-test:headline id (concat "* " id))) ids))
       (org-glance-graph--ensure-cache graph)
-      (let ((families 0) (decoded 0)
+      (org-glance-cache:close-readers graph)
+      (let ((families 0) (projections 0) (decoded 0) (deserialized 0)
             (select (symbol-function 'sqlite-select))
+            (deserialize (symbol-function 'org-glance-headline-metadata:deserialize))
             (decode (symbol-function 'org-glance-cache--decode-metadata)))
         (cl-letf (((symbol-function 'org-glance-cache:authority)
                    (lambda (&rest _) (ert-fail "Point read requested full authority")))
@@ -539,17 +547,23 @@ the two paths rather than trusting either."
                    (lambda (db sql &rest args)
                      (when (string-search "FROM headline_family" sql)
                        (cl-incf families)
-                       (should (string-search "WHERE logical_id=?" sql)))
-                     (when (string-search "FROM headline_projection" sql)
-                       (should (string-search "WHERE logical_id=?" sql)))
+                       (should (string-search "JOIN headline_projection" sql))
+                       (should (string-search "WHERE headline_family.logical_id=?" sql)))
+                     (when (or (string-search "FROM headline_projection" sql)
+                               (string-search "JOIN headline_projection" sql))
+                       (cl-incf projections)
+                       (should (string-search "WHERE headline_family.logical_id=?" sql)))
                      (apply select db sql args)))
+                  ((symbol-function 'org-glance-headline-metadata:deserialize)
+                   (lambda (record) (cl-incf deserialized) (funcall deserialize record)))
                   ((symbol-function 'org-glance-cache--decode-metadata)
                    (lambda (payload) (cl-incf decoded) (funcall decode payload))))
           (dolist (id ids)
             (should (equal id (org-glance-headline-metadata:id
                                (org-glance-graph:get-headline graph id))))))
         (should (= 100 families))
-        (should (= 100 decoded))))))
+        (should (= 100 projections))
+        (should (= 100 decoded deserialized))))))
 
 (ert-deftest org-glance-test:graph-write-analysis-work-contract ()
   "Parse each written headline once and reuse one observation per phase."

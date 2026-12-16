@@ -2029,15 +2029,17 @@
                  (lambda (db sql &rest args)
                    (when (and (string-prefix-p "SELECT " sql)
                               (or (string-search "FROM headline_projection" sql)
+                                  (string-search "JOIN headline_projection" sql)
                                   (string-search "FROM headline_event" sql)))
                      (push (apply select db (concat "EXPLAIN QUERY PLAN " sql) args) plans))
                    (apply select db sql args))))
         (should (org-glance-headline-metadata? (org-glance-cache:headline graph "indexed")))
+        (should (org-glance-headline-metadata? (org-glance-graph:get-headline graph "indexed")))
         (should (org-glance-headline-metadata? (org-glance-cache:headline graph address)))
         (should (equal "indexed" (org-glance-cache:logical-id graph address)))
         (org-glance-cache:conflict-headlines graph "indexed")
         (org-glance-cache:material-path graph address))
-      (should (>= (length plans) 3))
+      (should (>= (length plans) 4))
       (dolist (plan plans)
         (should (cl-some (lambda (row) (string-search "SEARCH" (nth 3 row))) plan))
         (should-not (cl-some (lambda (row) (string-match-p "SCAN \\(headline_projection\\|projection\\|headline_event\\)" (nth 3 row))) plan))))))
@@ -2784,3 +2786,909 @@ body
                    (append (mapcar #'list (cdr (remove deleted ids)))
                            (list (cons (car ids) (car (last ids)))))))
     (should (<= keys (* 3 (length ids))))))
+
+(defun org-glance-test--classification-phases (graph check)
+  "Call CHECK before and after a settings change on GRAPH's same snapshots."
+  (let* ((old-config "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\",\"DROP\",\"COMMENT\",\"LOCAL\"]}],\"tags\":{\"book\":{\"todoCycles\":[{\"inactive\":[\"READ\"]}]}}}")
+         (new-config "{\"format\":1,\"todoCycles\":[{\"inactive\":[\"PLAN\"]}],\"workflowGraphTags\":{\"gate\":\"review\"},\"tags\":{\"book\":{\"todoCycles\":[{\"active\":[\"READ\"]}]}}}")
+         (sources '(("z-first" . "* PLAN Zulu :book:")
+                    ("a-second" . "* PLAN Alpha :book:")
+                    ("tag-cycle" . "* READ Book :book:")
+                    ("loses-state" . "* DROP COMMENT [[https://example.test/][Title link]] :misc:")
+                    ("comment-state" . "* COMMENT Note :misc:")
+                    ("priority" . "* PLAN [#A] Priority :misc:")
+                    ("role" . "* WAITING Gate :gate:")
+                    ("local" . "#+SEQ_TODO: HOLD(h) | LOCAL(l)\r\n* LOCAL Note :local:\r\n:PROPERTIES:\r\n:ORG_GLANCE_TITLE: Override\r\n:END:")
+                    ("lone-cr" . "* TODO Left\rRight :inbox:")))
+         (org-glance-cache-classify-on-read nil)
+         receipts)
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph old-config))
+    (dolist (entry sources)
+      (let* ((id (car entry))
+             (source (concat (cdr entry) "\n"))
+             (version (org-glance-version:write-snapshot
+                       (org-glance-graph:headline-data-path graph id) id nil "test" source 10))
+             (path (f-join (org-glance-version:directory version) "data.org")))
+        (push (cons path (org-glance-cache--file-digest path)) receipts)))
+    (let ((org-glance-cache-classify-on-read t))
+      (org-glance-cache:reconcile-inventory graph t))
+    (let ((expected (funcall check graph nil))
+          (key (org-glance-config:cache-key graph)))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                 (lambda (_graph &optional _) (ert-fail "covered read requested refresh"))))
+        (let ((org-glance-cache-classify-on-read t))
+          (should (equal expected (funcall check graph nil)))))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph new-config))
+      (should-not (equal key (org-glance-config:cache-key graph)))
+      (let ((classified
+             (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                        (lambda (_graph &optional _) (ert-fail "covered read requested refresh"))))
+               (let ((org-glance-cache-classify-on-read t))
+                 (funcall check graph t)))))
+        (should-not (org-glance-cache--configuration-current-p graph))
+        (org-glance-cache:reconcile-inventory graph t)
+        (should (org-glance-cache--configuration-current-p graph))
+        (should (equal classified (funcall check graph t)))))
+    (dolist (receipt receipts)
+      (should (equal (cdr receipt) (org-glance-cache--file-digest (car receipt)))))))
+
+(ert-deftest org-glance-test:read-classification-points ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--classification-phases
+     graph
+     (lambda (graph changed)
+       (let* ((ids '("z-first" "a-second" "tag-cycle" "loses-state" "comment-state" "role" "local" "priority" "lone-cr"))
+              (rows (mapcar (apply-partially #'org-glance-graph:live-meta graph) ids))
+              (drop (nth 3 rows))
+              (comment (nth 4 rows))
+              (local (nth 6 rows)))
+         (should (equal (if changed '("PLAN" "PLAN" "READ" "" "" "" "LOCAL" "PLAN" "TODO")
+                          '("PLAN" "PLAN" "READ" "DROP" "COMMENT" "WAITING" "LOCAL" "PLAN" "TODO"))
+                        (mapcar #'org-glance-headline-metadata:state rows)))
+         (should (equal ?A (org-glance-headline-metadata:priority (nth 7 rows))))
+         (should (eq (not changed) (org-glance-headline-metadata:commented? drop)))
+         (should (eq changed (org-glance-headline-metadata:commented? comment)))
+         (should (equal (if changed "DROP COMMENT [[https://example.test/][Title link]]"
+                          "[[https://example.test/][Title link]]")
+                        (org-glance-headline-metadata:title drop)))
+         (should (equal "Override" (org-glance-headline-metadata:title local)))
+         (should (equal "Left\rRight" (org-glance-headline-metadata:title (nth 8 rows))))
+         (should-not (org-glance-graph:live-meta graph "missing"))
+         (should (equal (if changed '("LOCAL" "PLAN" "READ" "TODO")
+                          '("COMMENT" "DROP" "LOCAL" "PLAN" "READ" "TODO" "WAITING"))
+                        (org-glance-graph:states graph)))
+         (let* ((history (org-glance-version:history
+                          (org-glance-graph:headline-data-path graph "local") "local"))
+                (exact (concat "local/" (org-glance-version:id (car history)))))
+           (should (equal local (org-glance-cache:headline graph exact)))
+           (should (equal local (org-glance-cache:metadata graph "local"))))
+         rows)))))
+
+(ert-deftest org-glance-test:read-classification-filtered-pickers ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--classification-phases
+     graph
+     (lambda (graph changed)
+       (let* ((done (if changed '("DONE" "PLAN") '("DONE")))
+              (filters (list '(:state "PLAN") (list :done t :done-keywords done)
+                             '(:tags ("book")) '(:state "DROP" :tags ("misc"))
+                             '(:tags ("nonexistent"))))
+              (plan-ids '("a-second" "priority" "z-first"))
+              (expected (list plan-ids (and changed plan-ids)
+                              '("a-second" "tag-cycle" "z-first")
+                              (unless changed '("loses-state")) nil))
+              (settings (org-glance-config:current graph))
+              (local-done (car (org-glance-overview--json-rows graph '(:done t :tags ("local")) settings)))
+              (tag-done (car (org-glance-overview--json-rows graph '(:done t :tags ("book")) settings)))
+              (pickers
+               (mapcar (lambda (filter)
+                         (org-glance-material:candidates graph (org-glance-filter:predicate filter)))
+                       filters))
+              (rows (mapcar (apply-partially #'org-glance-cache:headlines-for-filter graph) filters)))
+         (should (equal (and changed '("local"))
+                        (mapcar #'org-glance-headline-metadata:id local-done)))
+         (should (equal (if changed '("a-second" "z-first") '("tag-cycle"))
+                        (mapcar #'org-glance-headline-metadata:id tag-done)))
+         (should (equal expected
+                        (mapcar (lambda (candidates)
+                                  (mapcar (lambda (entry) (org-glance-headline-metadata:id (cdr entry)))
+                                          candidates))
+                                pickers)))
+         (should (equal expected
+                        (mapcar (lambda (metadata) (mapcar #'org-glance-headline-metadata:id metadata))
+                                rows)))
+         (list pickers rows local-done tag-done))))))
+
+(ert-deftest org-glance-test:read-classification-verified-empty ()
+  (org-glance-test:with-graph graph
+    (org-glance-cache:rebuild graph)
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph
+       "{\"format\":1,\"todoCycles\":[{\"active\":[\"NEW\"]}]}"))
+    (should-not (org-glance-cache--configuration-current-p graph))
+    (let ((org-glance-cache-classify-on-read t))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                 (lambda (&rest _) (ert-fail "verified empty read queued a worker")))
+                ((symbol-function 'org-glance-cache--wait-for-refresh)
+                 (lambda (&rest _) (ert-fail "verified empty read waited for a worker"))))
+        (dolist (cold '(t nil))
+          (when cold
+            (org-glance-cache:close-readers graph)
+            (remhash graph org-glance-cache--inventory-directory-proofs))
+          (should-not (org-glance-cache:headlines graph))
+          (should (gethash graph org-glance-cache--inventory-directory-proofs))
+          (should-not (org-glance-cache:headlines-for-filter graph '(:tags ("missing")))))))))
+
+(defun org-glance-test--classification-radio-transition (recognized)
+  (org-glance-test:with-graph graph
+    (let* ((active "{\"format\":1,\"todoCycles\":[{\"active\":[\"WORD\"]}]}")
+           (plain "{\"format\":1}")
+           (source "* WORD Title\n<<<WORD>>>\n")
+           (read (lambda ()
+                   (list (org-glance-graph:live-meta graph "a")
+                         (org-glance-cache:headlines-for-filter graph '(:linked t)))))
+           (requests 0))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph (if recognized plain active)))
+      (let* ((version (org-glance-version:write-snapshot
+                       (org-glance-graph:headline-data-path graph "a") "a" nil "test" source 10))
+             (path (f-join (org-glance-version:directory version) "data.org"))
+             (digest (org-glance-cache--file-digest path)))
+        (let ((org-glance-cache-classify-on-read t))
+          (org-glance-cache:reconcile-inventory graph t))
+        (let ((previous (funcall read)))
+          (should (equal (and recognized '("WORD"))
+                         (org-glance-headline-metadata:links (car previous))))
+          (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+            (org-glance-test:publish-config graph (if recognized active plain)))
+          (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                     (lambda (&rest _) (cl-incf requests))))
+            (let ((org-glance-cache-classify-on-read t))
+              (dotimes (_ 2)
+                (should (equal previous (funcall read)))))
+            (should (= 4 requests))))
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((current (funcall read)))
+          (should (equal (if recognized "WORD" "")
+                         (org-glance-headline-metadata:state (car current))))
+          (should (equal (unless recognized '("WORD"))
+                         (org-glance-headline-metadata:links (car current))))
+          (should (eq (not recognized) (org-glance-headline-metadata:linked? (car current))))
+          (should (equal (unless recognized '("a"))
+                         (mapcar #'org-glance-headline-metadata:id (cadr current))))
+          (let ((org-glance-cache-classify-on-read t))
+            (should (equal current (funcall read)))))
+        (should (equal digest (org-glance-cache--file-digest path)))))))
+
+(ert-deftest org-glance-test:read-classification-radio-gains-keyword ()
+  (org-glance-test--classification-radio-transition t))
+
+(ert-deftest org-glance-test:read-classification-radio-loses-keyword ()
+  (org-glance-test--classification-radio-transition nil))
+
+(cl-defun org-glance-test--publish-state-branches (dir id &key rejected mismatch)
+  (let* ((root (car (org-glance-version:current dir id)))
+         (parents (vector (org-glance-version:id root)))
+         (created "2026-10-10T00:00:00Z"))
+    (dolist (branch '(("left" . "* TODO Rejected\n") ("right" . "* DONE Current\n")))
+      (org-glance-test--write-family-event
+       dir (car branch)
+       (list :version 2 :event "snapshot-published" :headline id
+             :id (car branch) :parents parents
+             :contentSha256 (secure-hash 'sha256
+                                         (if (and mismatch (equal (car branch) "right"))
+                                             "original bytes"
+                                           (cdr branch)))
+             :created created :producer "glance")
+       (cdr branch)))
+    (when rejected
+      (org-glance-test--write-family-event
+       dir "reject-left"
+       (list :version 2 :event "leaves-rejected" :headline id
+             :id "reject-left" :targets ["left"] :observedLeaves ["left" "right"]
+             :contentSha256 nil :created created :producer "glance")))))
+
+(defun org-glance-test--classification-state-choices (with-wal)
+  (org-glance-test:with-graph graph
+    (let ((dir (org-glance-graph:headline-data-path graph "item"))
+          (source "* OLD Title\n:PROPERTIES:\n:ORG_GLANCE_ID: item\n:END:\n"))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph
+         "{\"format\":1,\"todoCycles\":[{\"active\":[\"OLD\"]}]}"))
+      (if with-wal
+          (org-glance-graph:add graph (org-glance-graph--parse-blob graph source))
+        (org-glance-version:write-snapshot dir "item" nil "test" source 10))
+      (let ((org-glance-cache-classify-on-read t))
+        (org-glance-cache:reconcile-inventory graph t))
+      (should (equal '("OLD") (org-glance-graph:states graph)))
+      (let ((org-glance-cache-classify-on-read t))
+        (should (equal '("OLD") (org-glance-graph:states graph))))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph "{\"format\":1}"))
+      (let ((org-glance-cache-classify-on-read t))
+        (should-not (org-glance-graph:states graph)))
+      (org-glance-cache:reconcile-inventory graph t)
+      (should (equal "" (org-glance-headline-metadata:state
+                         (org-glance-graph:live-meta graph "item"))))
+      (should-not (org-glance-graph:states graph))
+      (org-glance-test--publish-state-branches dir "item" :rejected t)
+      (org-glance-cache:reconcile-inventory graph t)
+      (let ((org-glance-cache-classify-on-read t))
+        (should (equal "TODO" (org-glance-headline-metadata:state
+                               (org-glance-cache:headline graph "item/left"))))
+        (should (equal "DONE" (org-glance-headline-metadata:state
+                               (org-glance-graph:live-meta graph "item"))))
+        (should (equal '("DONE") (org-glance-graph:states graph)))))))
+
+(ert-deftest org-glance-test:read-classification-state-choices-after-graph-add ()
+  (org-glance-test--classification-state-choices t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-after-direct-event ()
+  (org-glance-test--classification-state-choices nil))
+
+(ert-deftest org-glance-test:read-classification-state-choices-first-family ()
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (org-glance-cache:rebuild graph)
+      (org-glance-version:write-snapshot
+       (org-glance-graph:headline-data-path graph "a") "a" nil "test" "* TODO Alpha\n" 10)
+      (let ((org-glance-cache-classify-on-read t))
+        (should (equal '("TODO") (org-glance-graph:states graph)))))))
+
+(defun org-glance-test--classification-emptied-state-choices (direct cascades)
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (if direct
+          (org-glance-version:write-snapshot
+           (org-glance-graph:headline-data-path graph "a") "a" nil "test" "* TODO Alpha\n" 10)
+        (org-glance-graph:add graph (org-glance-test:headline "a" "* TODO Alpha")))
+      (org-glance-cache:reconcile-inventory graph t)
+      (let ((org-glance-cache-classify-on-read t))
+        (should (equal '("TODO") (org-glance-graph:states graph)))
+        (org-glance-cache:close-readers graph)
+        (let ((db (sqlite-open (org-glance-cache:path graph))))
+          (unwind-protect
+              (progn
+                (sqlite-execute db (if cascades "PRAGMA foreign_keys=ON" "PRAGMA foreign_keys=OFF"))
+                (dolist (table '("org_headline" "headline" "headline_projection" "headline_family"))
+                  (sqlite-execute db (concat "DELETE FROM " table))))
+            (sqlite-close db)))
+        (if cascades
+            (should (equal '("TODO") (org-glance-graph:states graph)))
+          (let ((failure (should-error (org-glance-graph:states graph) :type 'user-error)))
+            (should (string-match-p "Automatic headline index repair failed"
+                                    (error-message-string failure)))))))))
+
+(ert-deftest org-glance-test:read-classification-state-choices-emptied-ordinary ()
+  (org-glance-test--classification-emptied-state-choices nil t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-emptied-direct ()
+  (org-glance-test--classification-emptied-state-choices t t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-repair-failure ()
+  (org-glance-test--classification-emptied-state-choices t nil))
+
+(cl-defun org-glance-test--classification-damaged-state-choices
+    (damage &key with-wal rejected recovery)
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (let ((dir (org-glance-graph:headline-data-path graph "a"))
+            (choices (if (or rejected recovery) '("DONE") '("TODO"))))
+        (if with-wal
+            (org-glance-graph:add graph (org-glance-test:headline "a" "* TODO Alpha"))
+          (org-glance-version:write-snapshot dir "a" nil "test" "* TODO Alpha\n" 10))
+        (when (or rejected recovery)
+          (org-glance-test--publish-state-branches dir "a" :rejected rejected :mismatch recovery))
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((org-glance-cache-classify-on-read t))
+          (should (equal choices (org-glance-graph:states graph)))
+          (org-glance-cache:close-readers graph)
+          (let ((db (sqlite-open (org-glance-cache:path graph))))
+            (unwind-protect
+                (progn
+                  (sqlite-execute db "PRAGMA foreign_keys=ON")
+                  (when recovery
+                    (should (equal (if rejected '(("damaged" "right" 1)) '(("conflict" nil 1)))
+                                   (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family")))
+                    (should (equal (list (list "left" (if rejected "rejected" "conflict"))
+                                         '("right" "recovery"))
+                                   (sqlite-select db "SELECT event_id,role FROM headline_projection ORDER BY event_id"))))
+                  (sqlite-execute
+                   db
+                   (pcase damage
+                     ('missing "DELETE FROM headline_projection WHERE role=?")
+                     ('malformed "UPDATE headline_projection SET record_payload='{' WHERE role=?"))
+                   (vector (if recovery "recovery" "current")))
+                  (should-not (sqlite-select db "PRAGMA foreign_key_check")))
+              (sqlite-close db)))
+          (should (equal choices (org-glance-graph:states graph)))
+          (should (equal choices (org-glance-graph:states graph)))
+          (when (or rejected recovery)
+            (should (equal "TODO" (org-glance-headline-metadata:state
+                                   (org-glance-cache:headline graph "a/left"))))))))))
+
+(ert-deftest org-glance-test:read-classification-state-choices-malformed-sole-direct ()
+  (org-glance-test--classification-damaged-state-choices 'malformed))
+
+(ert-deftest org-glance-test:read-classification-state-choices-malformed-sole-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :with-wal t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-missing-with-rejected-direct ()
+  (org-glance-test--classification-damaged-state-choices 'missing :rejected t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-missing-with-rejected-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'missing :with-wal t :rejected t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-malformed-with-rejected-direct ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :rejected t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-malformed-with-rejected-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :with-wal t :rejected t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-damaged-recovery-missing-direct ()
+  (org-glance-test--classification-damaged-state-choices 'missing :rejected t :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-damaged-recovery-missing-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'missing :with-wal t :rejected t :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-damaged-recovery-malformed-direct ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :rejected t :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-damaged-recovery-malformed-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :with-wal t :rejected t :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-conflict-recovery-missing-direct ()
+  (org-glance-test--classification-damaged-state-choices 'missing :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-conflict-recovery-missing-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'missing :with-wal t :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-conflict-recovery-malformed-direct ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :recovery t))
+
+(ert-deftest org-glance-test:read-classification-state-choices-conflict-recovery-malformed-ordinary ()
+  (org-glance-test--classification-damaged-state-choices 'malformed :with-wal t :recovery t))
+
+(defun org-glance-test--classification-exact-only-state-choices (with-wal valid)
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (let ((dir (org-glance-graph:headline-data-path graph "a")))
+        (if with-wal
+            (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
+          (org-glance-version:write-snapshot dir "a" nil "test" "* Root\n" 10))
+        (let ((parents (vector (org-glance-version:id (car (org-glance-version:current dir "a"))))))
+          (dolist (branch '(("left" . "* TODO Left\n") ("right" . "* DONE Right\n")))
+            (org-glance-test--write-family-event
+             dir (car branch)
+             (list :version 2 :event "snapshot-published" :headline "a"
+                   :id (car branch) :parents parents
+                   :contentSha256 (secure-hash 'sha256
+                                               (if valid (cdr branch) "original unavailable"))
+                   :created "2026-10-10T00:00:00Z" :producer "glance")
+             (cdr branch))))
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((org-glance-cache-classify-on-read t))
+          (should (equal "TODO" (org-glance-headline-metadata:state
+                                 (org-glance-cache:headline graph "a/left"))))
+          (should (equal "DONE" (org-glance-headline-metadata:state
+                                 (org-glance-cache:headline graph "a/right"))))
+          (should-not (org-glance-graph:live-meta graph "a"))
+          (cl-letf (((symbol-function 'org-glance-cache--wait-for-refresh)
+                     (lambda (&rest _) (ert-fail "exact-only choices initiated index repair"))))
+            (org-glance-cache:close-readers graph)
+            (remhash graph org-glance-cache--inventory-directory-proofs)
+            (dotimes (_ 2)
+              (should-not (org-glance-graph:states graph)))))))))
+
+(ert-deftest org-glance-test:read-classification-state-choices-ambiguous-direct ()
+  (org-glance-test--classification-exact-only-state-choices nil nil))
+
+(ert-deftest org-glance-test:read-classification-state-choices-ambiguous-ordinary ()
+  (org-glance-test--classification-exact-only-state-choices t nil))
+
+(ert-deftest org-glance-test:read-classification-state-choices-conflict-only ()
+  (org-glance-test--classification-exact-only-state-choices nil t))
+
+(ert-deftest org-glance-test:read-classification-pre-receipt-cache ()
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "older" "* OLD Source"))
+    (org-glance-cache--with-db
+     graph (lambda (db)
+             (sqlite-execute db "UPDATE org_headline SET record=json_remove(record,'$._orgHeading')")
+             (sqlite-execute db "UPDATE headline_projection SET record_payload=json_remove(record_payload,'$._orgHeading')")))
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph
+       "{\"format\":1,\"todoCycles\":[{\"active\":[\"OLD\"]}]}"))
+    (let ((org-glance-cache-classify-on-read t)
+          (requests 0))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                 (lambda (_graph &optional _) (cl-incf requests))))
+        (dotimes (_ 2)
+          (let ((rows (org-glance-cache:headlines graph)))
+            (should (equal '("") (mapcar #'org-glance-headline-metadata:state rows)))))
+        (should (= 2 requests)))
+      (org-glance-cache:rebuild graph)
+      (should (equal "OLD" (org-glance-headline-metadata:state
+                            (org-glance-graph:live-meta graph "older")))))))
+
+(ert-deftest org-glance-test:read-classification-receipts-opt-in ()
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "item" "* TODO Title"))
+    (dolist (enabled '(nil t nil))
+      (let ((org-glance-cache-classify-on-read enabled))
+        (org-glance-cache:reconcile-inventory graph t))
+      (org-glance-cache--read-db
+       graph
+       (lambda (db)
+         (should
+          (equal (make-list 2 (list (and enabled "array")))
+                 (sqlite-select db "SELECT json_type(record,'$._orgHeading') FROM org_headline UNION ALL SELECT json_type(record_payload,'$._orgHeading') FROM headline_projection"))))))))
+
+(defun org-glance-test--classification-worker (command enabled)
+  "Check heading receipts with ENABLED in the isolated cache worker launched by COMMAND."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read (not enabled))
+          (dir (org-glance-graph:directory graph)))
+      (org-glance-version:write-snapshot
+       (org-glance-graph:headline-data-path graph "item") "item" nil "test"
+       (org-glance-test:org-with-id "* TODO Worker" "item") 0)
+      (let ((process (let ((org-glance-cache-classify-on-read enabled))
+                       (if command
+                           (funcall command dir)
+                         (org-glance-cache:refresh-async graph t)
+                         (gethash graph org-glance-cache--refresh-processes)))))
+        (with-timeout (30 (ert-fail "Cache worker timed out"))
+          (while (process-live-p process)
+            (accept-process-output process 0.1)))
+        (when (eq command #'org-glance-reindex)
+          (org-glance-cache--wait-for-refresh graph))
+        (unless (zerop (process-exit-status process))
+          (ert-fail (with-current-buffer (process-buffer process) (buffer-string)))))
+      (org-glance-cache--read-db
+       graph
+       (lambda (db)
+         (should
+          (equal (make-list (if (eq command #'org-glance-reindex) 1 2)
+                            (list (and enabled "array")))
+                 (sqlite-select db "SELECT json_type(record,'$._orgHeading') FROM org_headline UNION ALL SELECT json_type(record_payload,'$._orgHeading') FROM headline_projection"))))))))
+
+(ert-deftest org-glance-test:read-classification-refresh-worker ()
+  (dolist (enabled '(nil t))
+    (org-glance-test--classification-worker nil enabled)))
+
+(ert-deftest org-glance-test:read-classification-rebuild-worker ()
+  (dolist (enabled '(nil t))
+    (org-glance-test--classification-worker #'org-glance-rebuild-cache enabled)))
+
+(ert-deftest org-glance-test:read-classification-reindex-worker ()
+  (dolist (enabled '(nil t))
+    (org-glance-test--classification-worker #'org-glance-reindex enabled)))
+
+(defun org-glance-test--heading-priority-settings (graph recognized)
+  (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+    (org-glance-test:publish-config
+     graph (if recognized "{\"format\":1,\"todoCycles\":[{\"active\":[\"GAINS\"]}]}"
+             "{\"format\":1}"))))
+(defun org-glance-test--heading-priority-add (graph heading)
+  (org-glance-graph:add
+   graph (org-glance-graph--parse-blob
+          graph (concat heading "\n:PROPERTIES:\n:ORG_GLANCE_ID: item\n:END:\nBody stays\n")))
+  (org-glance-cache:reconcile-inventory graph t))
+(defun org-glance-test--heading-priority-fields (graph)
+  (let ((m (org-glance-graph:live-meta graph "item")))
+    (list (org-glance-headline-metadata:state m)
+          (org-glance-headline-metadata:title m)
+          (org-glance-headline-metadata:priority m)
+          (org-glance-headline-metadata:commented? m))))
+(defun org-glance-test--heading-priority-heading (graph)
+  (let ((source (org-glance-graph:get-content graph "item")))
+    (should (string-match-p "Body stays" source))
+    (string-trim-right (car (split-string source "\n")))))
+(ert-deftest org-glance-test:heading-priority-unknown-word ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-settings graph nil)
+    (org-glance-test--heading-priority-add graph "* GAINS [#B] GainPriority")
+    (should (equal '("" "GAINS [#B] GainPriority" nil nil) (org-glance-test--heading-priority-fields graph)))))
+(ert-deftest org-glance-test:heading-priority-prose-including-comment ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-add graph "* TODO Side project [#B] COMMENT Label")
+    (should (equal '("TODO" "Side project [#B] COMMENT Label" nil nil)
+                   (org-glance-test--heading-priority-fields graph)))))
+(ert-deftest org-glance-test:heading-priority-transition ()
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (active '("GAINS" "Label" ?B t))
+          (ordinary '("" "GAINS [#B] COMMENT Label" nil nil)))
+      (org-glance-test--heading-priority-settings graph t)
+      (org-glance-test--heading-priority-add graph "* GAINS [#B] COMMENT Label")
+      (let ((initial (org-glance-test--heading-priority-fields graph))
+            (original (org-glance-test--heading-priority-heading graph)))
+        (org-glance-test--heading-priority-settings graph nil)
+        (let ((lost (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+                      (org-glance-test--heading-priority-fields graph))))
+          (org-glance-cache:reconcile-inventory graph t)
+          (let ((cold (org-glance-test--heading-priority-fields graph)))
+            (org-glance-test--heading-priority-settings graph t)
+            (let ((restored (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+                              (org-glance-test--heading-priority-fields graph))))
+              (should (equal original (org-glance-test--heading-priority-heading graph)))
+              (should (equal (list active ordinary ordinary active)
+                             (list initial lost cold restored))))))))))
+(ert-deftest org-glance-test:heading-priority-material-insert-before-prose ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-add graph "* TODO Side project [#B] Other")
+    (org-glance-material:set-priority graph "item" ?A)
+    (should (equal "* TODO [#A] Side project [#B] Other" (org-glance-test--heading-priority-heading graph)))))
+(ert-deftest org-glance-test:heading-priority-material-clear-preserves-unknown ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-settings graph nil)
+    (org-glance-test--heading-priority-add graph "* GAINS [#B] GainPriority")
+    (org-glance-material:set-priority graph "item" nil)
+    (should (equal "* GAINS [#B] GainPriority" (org-glance-test--heading-priority-heading graph)))))
+(ert-deftest org-glance-test:heading-priority-material-title-roundtrip ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-add graph "* Side project [#B] Other")
+    (org-glance-material:set-title graph "item" (nth 1 (org-glance-test--heading-priority-fields graph)))
+    (should (equal "* Side project [#B] Other" (org-glance-test--heading-priority-heading graph)))))
+(ert-deftest org-glance-test:heading-priority-material-recognized-state ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-settings graph t)
+    (org-glance-test--heading-priority-add graph "* GAINS [#B] GainPriority")
+    (org-glance-material:set-priority graph "item" ?A)
+    (should (equal "* GAINS [#A] GainPriority" (org-glance-test--heading-priority-heading graph)))
+    (org-glance-material:set-title graph "item" "Renamed")
+    (should (equal "* GAINS [#A] Renamed" (org-glance-test--heading-priority-heading graph)))))
+(ert-deftest org-glance-test:heading-priority-material-title-keeps-comment ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-add graph "* TODO [#B] COMMENT Label")
+    (org-glance-material:set-title graph "item" "Renamed")
+    (should (equal "* TODO [#B] COMMENT Renamed" (org-glance-test--heading-priority-heading graph)))
+    (should (equal '("TODO" "Renamed" ?B t) (org-glance-test--heading-priority-fields graph)))))
+
+(defun org-glance-test--heading-priority-material-file-local (eol)
+  (org-glance-test:with-graph graph
+    (let* ((header "#+SEQ_TODO: MINE | FINISHED")
+           (source (string-join (list header "* MINE [#B] COMMENT Label :work:"
+                                      ":PROPERTIES:" ":ORG_GLANCE_ID: item" ":END:"
+                                      "Body stays" "") eol)))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (org-glance-version:write-snapshot
+       (org-glance-graph:headline-data-path graph "item") "item" nil "test" source 0)
+      (org-glance-cache:reconcile-inventory graph t)
+      (should (equal "MINE" (org-glance-headline-metadata:state (org-glance-graph:live-meta graph "item"))))
+      (org-glance-material:set-priority graph "item" ?A)
+      (org-glance-material:set-title graph "item" "Renamed")
+      (let ((result (org-glance-version--payload-contents
+                     (org-glance-graph--get-payload graph "item")))
+            (m (org-glance-graph:live-meta graph "item")))
+        (should (string-prefix-p (concat header eol "* MINE [#A] COMMENT Renamed") result))
+        (should (string-search (concat ":work:" eol) result))
+        (should (string-suffix-p (concat "Body stays" eol) result))
+        (should (equal (list (org-glance-headline-metadata:state m)
+                             (org-glance-headline-metadata:priority m)
+                             (org-glance-headline-metadata:title m)
+                             (org-glance-headline-metadata:commented? m))
+                       '("MINE" ?A "Renamed" t)))))))
+(ert-deftest org-glance-test:heading-priority-material-file-local-crlf () (org-glance-test--heading-priority-material-file-local "\r\n"))
+(ert-deftest org-glance-test:heading-priority-material-file-local-lf () (org-glance-test--heading-priority-material-file-local "\n"))
+
+(defun org-glance-test--heading-priority-old-generation (legacy)
+  "Exercise reconciliation of a format-1 heading projection with LEGACY source."
+  (org-glance-test:with-graph graph
+    (let* ((heading "* TODO Some title [#B] COMMENT Label")
+           (source (org-glance-test:org-with-id heading "item"))
+           (headline (org-glance-graph--parse-blob graph source))
+           (obsolete (org-glance-headline-metadata:serialize
+                      (org-glance-headline:metadata headline))))
+      (setq obsolete (plist-put obsolete :title "Label")
+            obsolete (plist-put obsolete :priority ?B)
+            obsolete (plist-put obsolete :commented t))
+      (if legacy
+          (org-glance-test:write
+           (f-join (org-glance-graph:headline-data-path graph "item") "data.org") source)
+        (org-glance-graph:add graph headline))
+      (org-glance-graph:insert graph (list obsolete))
+      (org-glance-cache:refresh graph)
+      (org-glance-cache:close-readers graph)
+      (let ((db (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (progn
+              (sqlite-execute db "UPDATE configuration_dependency SET format=1")
+              (sqlite-execute db "UPDATE headline SET title='Label',priority='B'")
+              (sqlite-execute db "UPDATE org_headline SET record=json_remove(json_set(record,'$.title','Label','$.priority',66,'$.commented',json('true')),'$._orgHeading')")
+              (sqlite-execute db "UPDATE headline_projection SET record_payload=json_remove(json_set(record_payload,'$.title','Label','$.priority',66,'$.commented',json('true')),'$._orgHeading')"))
+          (sqlite-close db)))
+      (let* ((wal (org-glance-graph:headline-meta-path graph))
+             (held (org-glance-cache--file-digest wal))
+             (expected '("TODO" "Some title [#B] COMMENT Label" nil nil)))
+        (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+          (should-not (org-glance-cache--configuration-current-p graph))
+          (should (equal '("TODO" "Label" ?B t)
+                         (org-glance-test--heading-priority-fields graph))))
+        (org-glance-cache:reconcile-inventory graph)
+        (should (org-glance-cache--configuration-current-p graph))
+        (should (equal expected (org-glance-test--heading-priority-fields graph)))
+        (should (equal held (org-glance-cache--file-digest wal)))
+        (require 'org-glance-checkpoint)
+        (should (org-glance-checkpoint:seal graph "test-writer"))
+        (when (not legacy)
+          (should (equal (nth 1 expected)
+                         (org-glance-headline-metadata:title
+                          (org-glance-graph:get-headline graph "item")))))))))
+
+(ert-deftest org-glance-test:heading-priority-old-family-generation ()
+  (org-glance-test--heading-priority-old-generation nil))
+
+(ert-deftest org-glance-test:heading-priority-old-legacy-generation ()
+  (org-glance-test--heading-priority-old-generation t))
+
+(ert-deftest org-glance-test:heading-priority-reconcile-stateless-wal ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-settings graph t)
+    (org-glance-test--heading-priority-add graph "* GAINS Label")
+    (let* ((wal (org-glance-graph:headline-meta-path graph))
+           (held (org-glance-cache--file-digest wal)))
+      (org-glance-test--heading-priority-settings graph nil)
+      (org-glance-cache:reconcile-inventory graph t)
+      (should (equal '("" "GAINS Label" nil nil)
+                     (org-glance-test--heading-priority-fields graph)))
+      (should-not (org-glance-graph:states graph))
+      (let ((compatibility (org-glance-graph:get-headline graph "item")))
+        (should (equal "" (org-glance-headline-metadata:state compatibility)))
+        (should (equal "GAINS Label" (org-glance-headline-metadata:title compatibility))))
+      (should (equal held (org-glance-cache--file-digest wal))))))
+
+(ert-deftest org-glance-test:heading-priority-preserves-metadata-only-wal ()
+  (org-glance-test:with-graph graph
+    (org-glance-test--heading-priority-add graph "* TODO Snapshot label")
+    (org-glance-graph:insert graph
+      '((:id "item" :title "Metadata label" :state "DONE" :hash nil)))
+    (should (equal "Metadata label"
+                   (org-glance-headline-metadata:title
+                    (org-glance-graph:get-headline graph "item"))))
+    (should (equal '("DONE" "Metadata label" nil nil)
+                   (org-glance-test--heading-priority-fields graph)))))
+
+(defun org-glance-test--legacy-heading-reconciliation (mode)
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+      (let* ((source (org-glance-test:org-with-id "* PLAN Title" "item"))
+             (headline (org-glance-graph--parse-blob graph source)))
+        (org-glance-test:write (f-join (org-glance-graph:headline-data-path graph "item") "data.org") source)
+        (org-glance-graph:insert graph (list (org-glance-headline-metadata:serialize (org-glance-headline:metadata headline))))
+        (org-glance-cache:refresh graph)
+        (should (equal "PLAN" (org-glance-headline-metadata:state (org-glance-graph:live-meta graph "item"))))
+        (when (eq mode 'deleted)
+          (org-glance-graph:insert graph '((:id "item" :tombstone t)))
+          (should (eq 'tombstone (org-glance-graph:get-headline graph "item")))
+          (should-not (org-glance-graph:live-meta graph "item")))
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-cache:reconcile-inventory graph)
+        (pcase mode
+          ('deleted
+           (should-not (org-glance-graph:live-meta graph "item"))
+           (should (zerop (org-glance-cache:rebuild graph)))
+           (should-not (org-glance-graph:live-meta graph "item")))
+          ('compat
+           (should (equal "" (org-glance-headline-metadata:state (org-glance-graph:live-meta graph "item"))))
+           (should (equal "" (org-glance-headline-metadata:state (org-glance-graph:get-headline graph "item"))))
+           (should (equal "" (org-glance-headline-metadata:state
+                              (car (org-glance-graph:headlines graph)))))))))))
+(ert-deftest org-glance-test:legacy-heading-reconciliation-keeps-tombstones () (org-glance-test--legacy-heading-reconciliation 'deleted))
+(ert-deftest org-glance-test:legacy-heading-reconciliation-refreshes-compatibility () (org-glance-test--legacy-heading-reconciliation 'compat))
+
+(ert-deftest org-glance-test:legacy-heading-reconciliation-retains-incompatible-wal ()
+  (org-glance-test:with-graph graph
+    (org-glance-test:write
+     (f-join (org-glance-graph:headline-data-path graph "item") "data.org")
+     (org-glance-test:org-with-id "* TODO Snapshot" "item"))
+    (org-glance-graph:insert graph
+      '((:id "item" :title "Separate compatibility row" :state "DONE" :hash "separate")))
+    (org-glance-cache:refresh graph)
+    (should (equal "separate" (org-glance-headline-metadata:hash
+                               (org-glance-graph:get-headline graph "item"))))
+    (should (equal "separate" (org-glance-headline-metadata:hash
+                               (car (org-glance-graph:headlines graph)))))))
+
+(defun org-glance-test--bulk-heading-classification (legacy)
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config
+         graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+        (let* ((source (org-glance-test:org-with-id "* PLAN Title" "item"))
+               (headline (org-glance-graph--parse-blob graph source)))
+          (if legacy
+              (let ((file (f-join (org-glance-graph:headline-data-path graph "item") "data.org")))
+                (org-glance-test:write file source)
+                (org-glance-graph:insert graph (list (org-glance-headline:metadata headline))))
+            (org-glance-graph:add graph headline))
+          (org-glance-cache:refresh graph)
+          (org-glance-cache:reconcile-inventory graph t)
+          (org-glance-test:publish-config graph "{\"format\":1}")
+          (should-not (org-glance-cache--configuration-current-p graph))
+          (let ((point (org-glance-graph:get-headline graph "item")))
+            (should (equal "" (org-glance-headline-metadata:state point)))
+            (should (equal "PLAN Title" (org-glance-headline-metadata:title point)))
+            (dotimes (_ 2)
+              (should (equal (list point) (org-glance-graph:headlines graph)))))
+          (should-not (org-glance-cache--configuration-current-p graph)))))))
+
+(ert-deftest org-glance-test:bulk-heading-classification-legacy ()
+  (org-glance-test--bulk-heading-classification t))
+
+(ert-deftest org-glance-test:bulk-heading-classification-family ()
+  (org-glance-test--bulk-heading-classification nil))
+
+(defun org-glance-test--cold-heading-recovery (legacy)
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+      (let* ((source (org-glance-test:org-with-id "* PLAN Title" "item"))
+             (headline (org-glance-graph--parse-blob graph source)))
+        (if legacy
+            (progn
+              (org-glance-test:write (f-join (org-glance-graph:headline-data-path graph "item") "data.org") source)
+              (org-glance-graph:insert graph (list (org-glance-headline-metadata:serialize (org-glance-headline:metadata headline)))))
+          (org-glance-graph:add graph headline))
+        (org-glance-cache:refresh graph)
+        (org-glance-cache:reconcile-inventory graph t)
+        (should (equal "PLAN" (org-glance-headline-metadata:state (org-glance-graph:live-meta graph "item"))))
+        (org-glance-cache:close-readers graph)
+        (delete-file (org-glance-cache:path graph))
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-cache:recover graph)
+        (should (org-glance-cache--configuration-current-p graph))
+        (should (equal "PLAN Title" (org-glance-headline-metadata:title
+                                     (org-glance-graph:live-meta graph "item"))))
+        (should (equal "" (org-glance-headline-metadata:state
+                           (org-glance-graph:get-headline graph "item"))))
+        (should (equal '("PLAN Title")
+                       (mapcar #'org-glance-headline-metadata:title
+                               (org-glance-graph:headlines graph))))))))
+
+(ert-deftest org-glance-test:cold-heading-recovery-legacy ()
+  (org-glance-test--cold-heading-recovery t))
+
+(ert-deftest org-glance-test:cold-heading-recovery-family ()
+  (org-glance-test--cold-heading-recovery nil))
+
+(defun org-glance-test--writer-heading-fields (metadata)
+  (list (org-glance-headline-metadata:state metadata)
+        (org-glance-headline-metadata:title metadata)
+        (org-glance-headline-metadata:priority metadata)
+        (org-glance-headline-metadata:commented? metadata)))
+(defun org-glance-test--writer-heading-read (graph)
+  (list (org-glance-test--writer-heading-fields (org-glance-graph:get-headline graph "id1"))
+        (mapcar #'org-glance-test--writer-heading-fields (org-glance-graph:headlines graph))))
+(defun org-glance-test--writer-heading-check (mode)
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read mode)
+          (headline (org-glance-test:headline "id1" "* TODO foo")))
+      (org-glance-graph:add graph headline)
+      (org-glance-graph:add
+       graph (org-glance-headline--copy headline
+                                       :state "DONE" :title "Saved"
+                                       :priority ?A :commented? t))
+      (org-glance-cache--read-db
+       graph (lambda (db)
+               (should
+                (equal (list (list (and mode 5)))
+                       (sqlite-select db "SELECT json_array_length(record,'$._orgHeading')
+FROM org_headline JOIN headline_family
+ON org_headline.id=logical_id||'/'||current_version_id")))))
+      (let* ((expected '("DONE" "Saved" ?A t))
+             (observed (org-glance-test--writer-heading-read graph)))
+        (org-glance-cache:reconcile-inventory graph t)
+        (should (equal (make-list 2 (list expected (list expected)))
+                       (list observed (org-glance-test--writer-heading-read graph))))))))
+
+(ert-deftest org-glance-test:writer-heading-default ()
+  (org-glance-test--writer-heading-check nil))
+
+(ert-deftest org-glance-test:writer-heading-opt-in ()
+  (org-glance-test--writer-heading-check t))
+
+(ert-deftest org-glance-test:writer-heading-reclassifies-after-source-recognition-changes ()
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config
+         graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((headline
+               (org-glance-graph--parse-blob
+                graph (org-glance-test:org-with-id "* PLAN Title" "id1"))))
+          (org-glance-graph:add
+           graph (org-glance-headline--copy headline :state "DONE" :title "Saved"))
+          (should (equal '(("DONE" "Saved" nil nil) (("DONE" "Saved" nil nil)))
+                         (org-glance-test--writer-heading-read graph)))
+          (org-glance-test:publish-config graph "{\"format\":1}")
+          (should-not (org-glance-cache--configuration-current-p graph))
+          (should (equal '(("" "PLAN Title" nil nil) (("" "PLAN Title" nil nil)))
+                         (org-glance-test--writer-heading-read graph))))))))
+
+(defun org-glance-test--classification-unrelated-override (refresh legacy)
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-cache:reconcile-inventory graph t)
+        (let* ((source (org-glance-test:org-with-id "* TODO Original" "item"))
+               (headline (org-glance-graph--parse-blob graph source))
+               (writer (org-glance-headline--copy headline :state "DONE" :title "Saved")))
+          (if legacy
+              (let ((file (f-join (org-glance-graph:headline-data-path graph "item") "data.org")))
+                (org-glance-test:write file source)
+                (org-glance-graph:insert graph (list (org-glance-headline:metadata writer))))
+            (org-glance-graph:add graph writer))
+          (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"OTHER\"]}]}")
+          (let ((seen (org-glance-graph:live-meta graph "item")))
+            (should (equal "Saved" (org-glance-headline-metadata:title seen)))
+            (funcall refresh graph)
+            (should (org-glance-cache--configuration-current-p graph))
+            (should (equal (org-glance-headline-metadata:title seen)
+                           (org-glance-headline-metadata:title (org-glance-graph:live-meta graph "item"))))))))))
+
+(ert-deftest org-glance-test:read-classification-preserves-override-on-reconcile ()
+  (dolist (legacy '(nil t))
+    (org-glance-test--classification-unrelated-override #'org-glance-cache:reconcile-inventory legacy)))
+
+(ert-deftest org-glance-test:read-classification-preserves-override-on-refresh ()
+  (dolist (legacy '(nil t))
+    (org-glance-test--classification-unrelated-override #'org-glance-cache:refresh legacy)))
+
+(ert-deftest org-glance-test:read-classification-current-event-owns-override ()
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (headline (org-glance-test:headline "item" "* TODO Original :work:")))
+      (org-glance-graph:add graph headline)
+      (dolist (state '("DONE" "TODO"))
+        (org-glance-graph:add graph (org-glance-headline--copy headline :state state))
+        (let ((field #'org-glance-headline-metadata:state))
+          (should (equal (list state (list state) (list state) (list state))
+                         (list
+                          (funcall field (org-glance-graph:live-meta graph "item"))
+                          (mapcar field (org-glance-cache:headlines graph))
+                          (mapcar field (org-glance-cache:headlines-for-filter graph '(:tags ("work"))))
+                          (org-glance-graph:states graph)))))))))
+
+(ert-deftest org-glance-test:read-classification-does-not-attest-carried-wal ()
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+        (org-glance-cache:reconcile-inventory graph t)
+        (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"NEXT\"]}]}")
+        (org-glance-graph:add
+         graph (org-glance-graph--parse-blob graph (org-glance-test:org-with-id "* NEXT Second" "item")))
+        (org-glance-test:publish-config graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+        (org-glance-cache:reconcile-inventory graph t)
+        (should (equal "" (org-glance-headline-metadata:state
+                           (org-glance-graph:live-meta graph "item"))))
+        (should-not (org-glance-graph:states graph))))))
+
+
+(ert-deftest org-glance-test:read-classification-preserves-picker-order ()
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (expected '("z" "b" "a")))
+      (dolist (id expected)
+        (org-glance-graph:add graph (org-glance-test:headline id (format "* TODO %s :work:" id))))
+      (dolist (mode '(nil t))
+        (let ((org-glance-cache-classify-on-read mode))
+          (dolist (filter '(nil (:state "TODO") (:tags ("work")) (:state "TODO" :tags ("work"))))
+            (should (equal expected (mapcar #'org-glance-headline-metadata:id
+                                           (org-glance-cache:headlines-for-filter graph filter))))
+            (should (equal expected
+                           (mapcar
+                            (lambda (item) (org-glance-headline-metadata:id (cdr item)))
+                            (org-glance-material:candidates
+                             graph (and filter (org-glance-filter:predicate filter))))))))))))
