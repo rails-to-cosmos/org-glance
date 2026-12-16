@@ -44,65 +44,68 @@
 
 (ert-deftest org-glance-test:bench-all-harnesses-use-disposable-stores ()
   "Run all four real harnesses and inspect their machine-readable work records."
-  (let ((org-glance-bench:sizes '(3))
-        (org-glance-bench:sample 2)
-        (process-environment (copy-sequence process-environment)))
-    (setenv "OG_BENCH_QUICK" "1")
-    (setenv "OG_BENCH_SAMPLES" "3")
-    (let* ((output (with-output-to-string (org-glance-bench:dispatch)))
-           (records (cl-loop for line in (split-string output "\n" t)
-                             when (string-prefix-p "OG_BENCH_JSON " line)
-                             collect (json-parse-string (substring line 14) :object-type 'plist)))
-           (names (delete-dups (mapcar (lambda (record) (plist-get record :harness)) records)))
-           (interactive (cl-find "org-glance-materialize (automatic selection)" records
+  (dolist (classify '(nil t))
+    (let ((org-glance-cache-classify-on-read classify)
+          (org-glance-bench:sizes '(3))
+          (org-glance-bench:sample 2)
+          (process-environment (copy-sequence process-environment)))
+      (setenv "OG_BENCH_QUICK" "1")
+      (setenv "OG_BENCH_SAMPLES" "3")
+      (let* ((output (with-output-to-string (org-glance-bench:dispatch)))
+             (records (cl-loop for line in (split-string output "\n" t)
+                               when (string-prefix-p "OG_BENCH_JSON " line)
+                               collect (json-parse-string (substring line 14) :object-type 'plist)))
+             (names (delete-dups (mapcar (lambda (record) (plist-get record :harness)) records)))
+             (interactive (cl-find "org-glance-materialize (automatic selection)" records
+                                   :key (lambda (record) (plist-get record :operation))
+                                   :test #'equal))
+             (reader (cl-find "readers" records :key (lambda (record) (plist-get record :harness))
+                              :test #'equal)))
+        (should (equal '("graph" "interactive" "material" "readers") (sort names #'string<)))
+        (let* ((compact (cl-find "compact superseded record" records
                                  :key (lambda (record) (plist-get record :operation))
                                  :test #'equal))
-           (reader (cl-find "readers" records :key (lambda (record) (plist-get record :harness))
-                            :test #'equal)))
-      (should (equal '("graph" "interactive" "material" "readers") (sort names #'string<)))
-      (let* ((compact (cl-find "compact superseded record" records
-                               :key (lambda (record) (plist-get record :operation))
-                               :test #'equal))
-             (work (plist-get compact :work)))
-        (mapc (lambda (sample)
-                (should (= 4 (plist-get sample :input-records)))
-                (should (= 3 (plist-get sample :live-records)))) work))
-      (dolist (record (cl-remove-if-not
-                      (lambda (record) (equal "graph" (plist-get record :harness))) records))
-        (dolist (field '(:samples-ms :gc-counts :gc-ms :work))
-          (should (= 3 (length (plist-get record field)))))
-        (should (stringp (plist-get record :fingerprint)))
-        (mapc
-         (lambda (work)
-           (should work)
-           (pcase (plist-get record :operation)
-             ("insert (batched)" (should (= 3 (plist-get work :records))))
-             ("property-index cold fill"
-              (should (= 3 (plist-get work :blob-reads)))
-              (should (= 3 (plist-get work :indexed-headlines))))
-             ("reindex"
-              (should (= 3 (plist-get work :blob-reads)))
-              (should (= 3 (plist-get work :headlines))))))
-         (plist-get record :work)))
-      (dolist (record (cl-remove-if-not
-                      (lambda (record) (equal "material" (plist-get record :harness))) records))
-        (should (= (if (string-prefix-p "save " (plist-get record :operation)) 6 0)
-                   (plist-get (aref (plist-get record :work) 0) :family-observations))))
-      (dolist (operation '("org-glance-overview (before prompt)"
-                           "org-glance-materialize (before prompt)"
-                           "org-glance-open (before prompt)"))
-        (let ((record (cl-find operation records
-                               :key (lambda (entry) (plist-get entry :operation))
-                               :test #'equal)))
-          (should record)
-          (mapc (lambda (work)
-                  (should (= (if (string-prefix-p "org-glance-overview" operation) 1 3)
-                             (plist-get work :candidates)))
-                  (should (= 0 (plist-get work :deserializations))))
-                (plist-get record :work))))
-      (should (= 3 (plist-get (aref (plist-get interactive :work) 0) :candidates)))
-      (should (= 0 (plist-get (aref (plist-get reader :work) 0) :opens)))
-      (should (= 100 (plist-get (aref (plist-get reader :work) 0) :deserializations))))))
+               (work (plist-get compact :work)))
+          (mapc (lambda (sample)
+                  (should (= 4 (plist-get sample :input-records)))
+                  (should (= 3 (plist-get sample :live-records)))) work))
+        (dolist (record (cl-remove-if-not
+                        (lambda (record) (equal "graph" (plist-get record :harness))) records))
+          (dolist (field '(:samples-ms :gc-counts :gc-ms :work))
+            (should (= 3 (length (plist-get record field)))))
+          (should (stringp (plist-get record :fingerprint)))
+          (mapc
+           (lambda (work)
+             (should work)
+             (pcase (plist-get record :operation)
+               ("insert (batched)" (should (= 3 (plist-get work :records))))
+               ("property-index cold fill"
+                (should (= 3 (plist-get work :blob-reads)))
+                (should (= 3 (plist-get work :indexed-headlines))))
+               ("reindex"
+                (should (= 3 (plist-get work :blob-reads)))
+                (should (= 3 (plist-get work :headlines))))))
+           (plist-get record :work)))
+        (dolist (record (cl-remove-if-not
+                        (lambda (record) (equal "material" (plist-get record :harness))) records))
+          (should (= (if (string-prefix-p "save " (plist-get record :operation)) 6 0)
+                     (plist-get (aref (plist-get record :work) 0) :family-observations))))
+        (dolist (operation '("org-glance-overview (before prompt)"
+                             "org-glance-materialize (before prompt)"
+                             "org-glance-open (before prompt)"))
+          (let ((record (cl-find operation records
+                                 :key (lambda (entry) (plist-get entry :operation))
+                                 :test #'equal)))
+            (should record)
+            (mapc (lambda (work)
+                    (should (= (if (string-prefix-p "org-glance-overview" operation) 1 3)
+                               (plist-get work :candidates)))
+                    (should (= 0 (plist-get work :deserializations))))
+                  (plist-get record :work))))
+        (should (= 3 (plist-get (aref (plist-get interactive :work) 0) :candidates)))
+        (should (= 0 (plist-get (aref (plist-get reader :work) 0) :opens)))
+        (should (= (if classify 0 100)
+                   (plist-get (aref (plist-get reader :work) 0) :deserializations)))))))
 
 (ert-deftest org-glance-test:bench-driver-comparison-contracts ()
   "Run the Python comparison contracts from the regular ERT gate."

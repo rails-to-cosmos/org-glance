@@ -273,6 +273,175 @@
             (should (= 2 scans)))
         (sqlite-close writer)))))
 
+(ert-deftest org-glance-test:classified-picker-reuses-committed-receipts ()
+  "Reuse decoded rows and parse only newly recognized heading forms."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (active "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+          (inactive "{\"format\":1,\"todoCycles\":[{\"inactive\":[\"PLAN\"]}]}")
+          (plain "{\"format\":1}")
+          (parse (symbol-function 'org-element-headline-parser))
+          (decode (symbol-function 'org-glance-headline-metadata:deserialize)))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph active)
+        (dolist (entry '(("changed" . "* PLAN [#A] Entry :work:")
+                         ("stable" . "* TODO Stable :work:")
+                         ("tabbed" . "* PLAN\tTabbed :work:")))
+          (let ((id (car entry)))
+            (org-glance-version:write-snapshot
+             (org-glance-graph:headline-data-path graph id) id nil "test"
+             (org-glance-test:org-with-id (cdr entry) id) 0)))
+        (org-glance-cache:reconcile-inventory graph t)
+        (let* ((held (org-glance-cache:headlines graph))
+               (filter '(:tags (work)))
+               (tagged (org-glance-cache:headlines-for-filter graph filter)))
+          (should (equal held tagged))
+          (should (equal '("PLAN" "TODO" "") (mapcar #'org-glance-headline-metadata:state held)))
+          (dolist (sample (list (list active "PLAN" 0) (list inactive "PLAN" 0)
+                                (list plain "" 1) (list active "PLAN" 0) (list plain "" 0)))
+            (pcase-let ((`(,config ,state ,expected) sample))
+              (org-glance-test:publish-config graph config)
+              (let ((parses 0) (decodes 0))
+                (cl-letf (((symbol-function 'json-parse-string)
+                           (lambda (&rest _) (ert-fail "A resident picker decoded JSON")))
+                          ((symbol-function 'org-element-headline-parser)
+                           (lambda (&rest args) (cl-incf parses) (apply parse args)))
+                          ((symbol-function 'org-glance-headline-metadata:deserialize)
+                           (lambda (record) (cl-incf decodes) (funcall decode record))))
+                  (let ((rows (org-glance-cache:headlines graph)))
+                    (should (equal rows (org-glance-cache:headlines-for-filter graph filter)))
+                    (should (equal (car rows) (org-glance-cache:headline graph "changed")))
+                    (should (equal (list state "TODO" "") (mapcar #'org-glance-headline-metadata:state rows)))
+                    (should (equal (if (equal state "PLAN") "Entry" "PLAN [#A] Entry")
+                                   (org-glance-headline-metadata:title (car rows))))
+                    (should (eq (unless (string-empty-p state) ?A)
+                                (org-glance-headline-metadata:priority (car rows))))))
+                (should (= expected parses))
+                (should (<= decodes expected)))))
+          (should (equal "PLAN" (org-glance-headline-metadata:state (car held)))))))))
+
+(ert-deftest org-glance-test:classified-lease-mixes-points-and-selections ()
+  "Share receipt decoding without sharing base and effective read results."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (parse (symbol-function 'json-parse-string)))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-graph:add graph (org-glance-test:headline "a" "* PLAN Alpha :work:"))
+        (org-glance-test:publish-config graph
+         "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+        (dolist (order '((point searchable live tagged) (tagged live searchable point)))
+          (org-glance-cache:close-readers graph)
+          (let ((payloads 0))
+            (cl-letf (((symbol-function 'json-parse-string)
+                       (lambda (text &rest arguments)
+                         (when (string-search "_orgHeading" text) (cl-incf payloads))
+                         (apply parse text arguments))))
+              (org-glance-cache--read-db
+               graph
+               (lambda (db)
+                 (dolist (selector order)
+                   (let ((row (pcase selector
+                                ('point (org-glance-cache--headline db "a"))
+                                ('tagged (car (org-glance-cache--read-tag-candidates db '("work"))))
+                                (_ (car (org-glance-cache--read-projection db (eq selector 'live)))))))
+                     (should (equal "PLAN" (org-glance-headline-metadata:state row)))
+                     (should (equal "Alpha" (org-glance-headline-metadata:title row))))))
+               nil t))
+            (should (= 1 payloads))))))))
+
+(ert-deftest org-glance-test:classified-lease-validates-dependency-and-receipts ()
+  "Repair invalid proofs with covered rows and keep rows with corrupt receipts."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (select (symbol-function 'sqlite-select))
+          (proofs 0) (requests 0))
+      (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-graph:add graph (org-glance-test:headline "a" "* PLAN Alpha"))
+        (org-glance-cache:reconcile-inventory graph t)
+        (org-glance-test:publish-config graph
+         "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}"))
+      (org-glance-cache:close-readers graph)
+      (let ((writer (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (let ((old (caar (sqlite-select writer "SELECT fingerprint FROM configuration_dependency"))))
+              (cl-letf (((symbol-function 'sqlite-select)
+                         (lambda (db sql &rest arguments)
+                           (when (string-search "SELECT format,fingerprint FROM configuration_dependency" sql)
+                             (cl-incf proofs))
+                           (apply select db sql arguments)))
+                        ((symbol-function 'org-glance-cache:refresh-async)
+                         (lambda (_ &optional initial) (when initial (cl-incf requests)))))
+                (dotimes (_ 2)
+                  (should (equal "Alpha" (org-glance-headline-metadata:title
+                                           (org-glance-cache:headline graph "a")))))
+                (should (= 1 proofs))
+                (should (= 0 requests))
+                (sqlite-execute writer "UPDATE configuration_dependency SET fingerprint='malformed'")
+                (should (equal "Alpha" (org-glance-headline-metadata:title
+                                         (org-glance-cache:headline graph "a"))))
+                (should (= 2 proofs))
+                (should (= 1 requests))
+                (sqlite-execute writer "UPDATE configuration_dependency SET fingerprint=?" (vector old))
+                (sqlite-execute writer "UPDATE org_headline SET record=json_set(record,'$._orgTodo',json('[3]'))")
+                (sqlite-execute writer "UPDATE headline_projection SET record_payload=json_set(record_payload,'$._orgHeading[1]',3)")
+                (should (equal "PLAN Alpha" (org-glance-headline-metadata:title
+                                              (car (org-glance-cache:headlines graph)))))
+                (should (= 3 proofs))
+                (should (= 2 requests))))
+          (sqlite-close writer))))))
+
+(ert-deftest org-glance-test:classified-overview-requires-source-declarations ()
+  "Keep committed metadata while refusing an unverified done filter."
+  (dolist (declaration-edits '("json_remove(%s,'$._orgHeading','$._orgTodo')"
+                               "json_set(%s,'$._orgTodo',json('[3]'))"))
+    (org-glance-test:with-graph graph
+      (let ((org-glance-cache-classify-on-read t))
+        (org-glance-test:publish-config graph "{\"format\":1}")
+        (org-glance-version:write-snapshot
+         (org-glance-graph:headline-data-path graph "a") "a" nil "test"
+         (concat "#+TODO: NEXT | LOCAL\n"
+                 (org-glance-test:org-with-id "* LOCAL Alpha :work:" "a")) 0)
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((settings (org-glance-config:current graph)))
+          (should (= 1 (length (car (org-glance-overview--json-rows graph '(:done t) settings)))))
+          (let ((writer (sqlite-open (org-glance-cache:path graph))))
+            (unwind-protect
+                (dolist (source '(("headline_projection" . "record_payload") ("org_headline" . "record")))
+                  (sqlite-execute writer (format "UPDATE %s SET %s=%s" (car source) (cdr source)
+                                                 (format declaration-edits (cdr source)))))
+              (sqlite-close writer)))
+          (should (equal "LOCAL" (org-glance-headline-metadata:state (org-glance-cache:headline graph "a"))))
+          (should (= 1 (length (org-glance-cache:headlines graph))))
+          (let ((failure (should-error (org-glance-overview--json-rows graph '(:done t) settings))))
+            (should (string-match-p "requires a complete cache census" (error-message-string failure)))))))))
+
+(ert-deftest org-glance-test:classified-receipts-follow-local-bare-keyword-syntax ()
+  "Read a bare keyword receipt authored with the other Org delimiter rule."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t)
+          (source (org-glance-test:org-with-id "* PLAN" "a")))
+      (org-glance-test:publish-config graph
+       "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+      (org-glance-version:write-snapshot
+       (org-glance-graph:headline-data-path graph "a") "a" nil "test" source 0)
+      (org-glance-cache:reconcile-inventory graph t)
+      (let* ((expected (org-glance-graph--parse-blob graph source))
+             (bare (equal "PLAN" (org-glance-headline:state expected)))
+             (other (if bare (vector "" "PLAN") (vector "PLAN" "")))
+             (writer (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (dolist (projection '(("headline_projection" . "record_payload") ("org_headline" . "record")))
+              (sqlite-execute writer
+                              (format "UPDATE %s SET %s=json_set(%s,'$.state',?,'$.title',?)"
+                                      (car projection) (cdr projection) (cdr projection)) other))
+          (sqlite-close writer))
+        (let ((point (org-glance-cache:headline graph "a")))
+          (should (equal point (car (org-glance-cache:headlines graph))))
+          (should (equal (org-glance-headline:state expected) (org-glance-headline-metadata:state point)))
+          (should (equal (org-glance-headline:title expected) (org-glance-headline-metadata:title point))))))))
+
 (ert-deftest org-glance-test:picker-projection-keeps-pinned-snapshots ()
   "A peer commit during a read invalidates reuse on the following snapshot."
   (org-glance-test:with-graph graph

@@ -79,6 +79,9 @@ AND org_headline.digest=source_digest"
 (defvar org-glance-cache--classification-contexts nil
   "Org TODO regexps memoized by heading scope on the leased reader.")
 
+(defvar org-glance-cache--classification-bases nil
+  "Base entries collected while selecting a classified projection.")
+
 (defvar org-glance-cache--generation-dependent-read nil
   "Whether a decoded row requires the committed configuration generation.")
 
@@ -320,7 +323,8 @@ CLASSIFY permits read-time heading classification when enabled."
 
 (cl-defstruct (org-glance-cache--reader
                (:constructor org-glance-cache--make-reader))
-  path identity db projection live-projection authority context-settings contexts)
+  path identity db projection live-projection authority context-settings contexts
+  classification-version classification-proof classification-entries classification-frames)
 
 (defvar org-glance-cache--current-reader nil
   "Reader leased by the current committed transaction.")
@@ -440,12 +444,18 @@ Apply CLASSIFY or bypass the freshness check for CONFIGURATION-INDEPENDENT."
                                 (org-glance-cache--reader-path reader)))
                   (signal 'org-glance-cache-reader-replaced nil))
                 (when compatible
+                  (when org-glance-cache--classification-settings
+                    (org-glance-cache--admit-classification graph db reader configuration-independent))
                   (unless (or configuration-independent org-glance-cache--classification-settings)
                     (org-glance-cache--check-reader-configuration graph db))
                   (funcall fn db)))
             (when (and org-glance-cache--generation-dependent-read
                        (not configuration-independent))
-              (org-glance-cache--check-reader-configuration graph db))
+              (if org-glance-cache--classification-settings
+                  (unless (equal (org-glance-cache--reader-classification-proof reader)
+                                 (or (org-glance-config:cache-key graph) ""))
+                    (setq org-glance-cache--reader-configuration-stale t))
+                (org-glance-cache--check-reader-configuration graph db)))
             (sqlite-commit db)
             (setq complete t)))
       (unless complete
@@ -1648,56 +1658,188 @@ ATTEST records a verified writer's override of HEADLINE's parsed facts."
     (if (vectorp declarations) (mapcar (lambda (entry) (append entry nil)) declarations)
       :missing)))
 
-(defun org-glance-cache--classification-regexp (tags declarations)
-  "Return Org's TODO regexp for TAGS and DECLARATIONS in the current read."
-  (let* ((key (cons tags declarations))
-         (cached (gethash key org-glance-cache--classification-contexts :missing)))
-    (if (not (eq cached :missing)) cached
-      (when (>= (hash-table-count org-glance-cache--classification-contexts) 128)
-        (clrhash org-glance-cache--classification-contexts))
-      (puthash
-       key
-       (let* ((file (org-glance-tag-config:declaration-keywords declarations))
-              (org-glance-config--pending-context nil)
-              (org-todo-keywords
-               (org-glance-config:native-keywords org-glance-cache--classification-settings
-                                                 file tags declarations)))
-         (with-temp-buffer
-           (org-glance--org-mode)
-           org-todo-regexp))
-       org-glance-cache--classification-contexts))))
+(cl-defstruct (org-glance-cache--receipt-entry
+               (:constructor org-glance-cache--make-receipt-entry))
+  base heading scope source-state alternate)
 
-(defun org-glance-cache--classify-record (record)
-  "Apply the current settings to RECORD's source heading receipt."
-  (let ((heading (plist-get record :_orgHeading)))
-    (cond
-     ((eq :false (and (vectorp heading) (> (length heading) 3) (aref heading 3)))
-      (let* ((tags (aref heading 2))
-             (declarations (org-glance-cache--record-declarations record))
-             (regexp (org-glance-cache--classification-regexp tags declarations))
-             (org-element-use-cache nil))
-        (with-temp-buffer
-          (insert (aref heading 0) "\n")
-          (goto-char (point-min))
-          (let* ((org-todo-regexp regexp)
-                 (org-priority-regexp org-glance-headline--priority-regexp)
-                 (element (org-element-headline-parser nil t))
-                 (state (or (org-element-property :todo-keyword element) ""))
-                 (title (or (unless (eq (aref heading 1) :null) (aref heading 1))
-                            (org-element-property :raw-value element) ""))
-                 (priority (org-element-property :priority element))
-                 (commented (if (org-element-property :commentedp element) t :false)))
-            (unless (and (> (length heading) 4)
-                         (equal (aref heading 4)
-                                (vector state title (or priority :null) commented)))
-              (setq record (plist-put record :state state)
-                    record (plist-put record :title title)
-                    record (plist-put record :priority priority)
-                    record (plist-put record :commented commented)))))))
-     ;; A radio target can turn a heading word into a link depending on its TODO role.
-     ((not (eq heading :null))
-      (setq org-glance-cache--generation-dependent-read t)))
-    record))
+(defun org-glance-cache--admit-classification (graph db reader configuration-independent)
+  "Admit READER's records from DB for GRAPH's pinned generation.
+CONFIGURATION-INDEPENDENT bypasses dependency validation."
+  (let ((version (caar (sqlite-select db "PRAGMA data_version"))))
+    (unless (eql version (org-glance-cache--reader-classification-version reader))
+      (setf (org-glance-cache--reader-classification-version reader) version
+            (org-glance-cache--reader-classification-proof reader) nil
+            (org-glance-cache--reader-classification-entries reader) (make-hash-table :test #'equal)
+            (org-glance-cache--reader-classification-frames reader) (make-hash-table :test #'equal))))
+  (unless configuration-independent
+    (unless (org-glance-cache--reader-classification-proof reader)
+      (pcase-let* ((`(,format ,fingerprint)
+                    (car (sqlite-select db "SELECT format,fingerprint FROM configuration_dependency WHERE singleton=1")))
+                   (case-fold-search nil))
+        (setf (org-glance-cache--reader-classification-proof reader)
+              (if (and (eql format org-glance-cache--configuration-format)
+                       (stringp fingerprint)
+                       (or (string-empty-p fingerprint)
+                           (string-match-p "\\`[0-9a-f]\\{64\\}\\'" fingerprint)))
+                  fingerprint
+                :invalid))))
+    (let ((dependency (org-glance-cache--reader-classification-proof reader)))
+      (when (or (eq dependency :invalid)
+                (and (equal dependency "") (org-glance-config:cache-key graph)))
+        (setq org-glance-cache--reader-configuration-stale t)))))
+
+(defvar org-glance-cache--todo-heading-boundary nil
+  "The TODO delimiter recognized by the loaded Org headline parser.")
+
+(defun org-glance-cache--todo-heading-boundary ()
+  "Return the locally supported TODO delimiter for heading receipts."
+  (or org-glance-cache--todo-heading-boundary
+      (setq org-glance-cache--todo-heading-boundary
+            (with-temp-buffer
+              (insert "* PROBE\n")
+              (goto-char (point-min))
+              (let ((org-element-use-cache nil)
+                    (org-todo-regexp "\\(PROBE\\)"))
+                (if (equal "PROBE" (org-element-property
+                                    :todo-keyword (org-element-headline-parser nil t)))
+                    "\\(?: \\|\\'\\)"
+                  " "))))))
+
+(defun org-glance-cache--classification-regexps (scope)
+  "Return Org's TODO regexp and its heading match for SCOPE."
+  (or (gethash scope org-glance-cache--classification-contexts)
+      (progn
+        (when (>= (hash-table-count org-glance-cache--classification-contexts) 128)
+          (clrhash org-glance-cache--classification-contexts))
+        (let* ((declarations (cdr scope))
+               (file (org-glance-tag-config:declaration-keywords declarations))
+               (org-glance-config--pending-context nil)
+               (org-todo-keywords
+                (org-glance-config:native-keywords org-glance-cache--classification-settings
+                                                  file (car scope) declarations))
+               (regexp (if org-todo-setup-filter-hook
+                           (with-temp-buffer (org-glance--org-mode) org-todo-regexp)
+                         (regexp-opt
+                          (org-remove-keyword-keys
+                           (remove "|" (apply #'append (mapcar #'cdr org-todo-keywords)))) t))))
+          (puthash scope (cons regexp (and regexp (concat "\\`\\*+[ \t]*" regexp
+                                                        (org-glance-cache--todo-heading-boundary))))
+                   org-glance-cache--classification-contexts)))))
+
+(defun org-glance-cache--classified-declarations (record)
+  "Validate RECORD's declaration spans before using them for classification."
+  (let ((declarations (plist-get record :_orgTodo)))
+    (if (and (vectorp declarations)
+             (cl-every (lambda (entry)
+                         (and (vectorp entry) (= (length entry) 3)
+                              (natnump (aref entry 0)) (natnump (aref entry 1))
+                              (<= (aref entry 0) (aref entry 1))
+                              (stringp (aref entry 2))))
+                       declarations))
+        (mapcar (lambda (entry) (append entry nil)) declarations)
+      :missing)))
+
+(defun org-glance-cache--usable-heading-receipt-p (heading)
+  "Return non-nil if HEADING has the source receipt's validated shape."
+  (and (vectorp heading) (memq (length heading) '(4 5))
+       (stringp (aref heading 0))
+       (string-match-p "\\`\\*+\\(?:[ \t]\\|\\'\\)" (aref heading 0))
+       (not (string-search "\n" (aref heading 0)))
+       (or (stringp (aref heading 1)) (eq :null (aref heading 1)))
+       (vectorp (aref heading 2)) (cl-every #'stringp (aref heading 2))
+       (memq (aref heading 3) '(t :false))
+       (or (= (length heading) 4)
+           (let ((facts (aref heading 4)))
+             (and (vectorp facts) (= (length facts) 4)
+                  (stringp (aref facts 0)) (stringp (aref facts 1))
+                  (or (integerp (aref facts 2)) (eq :null (aref facts 2)))
+                  (memq (aref facts 3) '(t :false)))))))
+
+(defun org-glance-cache--classification-base (payload)
+  "Return PAYLOAD's metadata and source receipt from the leased generation."
+  (let* ((reader org-glance-cache--current-reader)
+         (entries (org-glance-cache--reader-classification-entries reader))
+         (held (gethash payload entries :missing)))
+    (if (not (eq held :missing)) held
+      (let ((entry
+             (ignore-errors
+               (let* ((record (json-parse-string payload :object-type 'plist))
+                      (base (org-glance-headline-metadata:deserialize record))
+                      (declarations (org-glance-cache--classified-declarations record))
+                      (heading (and (listp declarations) (plist-get record :_orgHeading)))
+                      (usable (org-glance-cache--usable-heading-receipt-p heading))
+                      (source (and usable (= (length heading) 5) (aref heading 4))))
+                 (org-glance-cache--make-receipt-entry
+                  :base base
+                  :heading (cond (usable heading)
+                                 ((and (eq heading :null)
+                                       (org-glance-headline-metadata:recovery base)
+                                       (null (org-glance-headline-metadata:hash base)))
+                                  :null))
+                  :scope (cons (and usable (aref heading 2)) declarations)
+                  :source-state (or (if source (aref source 0)
+                                     (org-glance-headline-metadata:state base)) ""))))))
+        (when (< (hash-table-count entries) 32768)
+          (puthash payload entry entries))
+        entry))))
+
+(defun org-glance-cache--recognized-heading-state (text regexp)
+  "Recognize TEXT's first TODO keyword with the anchored REGEXP."
+  (let (case-fold-search)
+    (save-match-data
+      (if (and regexp (string-match regexp text))
+          (match-string 1 text)
+        ""))))
+
+(defun org-glance-cache--reparse-heading (base heading regexp)
+  "Return BASE with HEADING's facts under Org's TODO REGEXP."
+  (with-temp-buffer
+    (insert (aref heading 0) "\n")
+    (goto-char (point-min))
+    (let* ((org-element-use-cache nil)
+           (org-todo-regexp regexp)
+           (org-priority-regexp org-glance-headline--priority-regexp)
+           (element (org-element-headline-parser nil t))
+           (state (or (org-element-property :todo-keyword element) ""))
+           (title (or (unless (eq (aref heading 1) :null) (aref heading 1))
+                      (org-element-property :raw-value element) ""))
+           (priority (org-element-property :priority element))
+           (commented (and (org-element-property :commentedp element) t)))
+      (if (and (> (length heading) 4)
+               (equal (aref heading 4) (vector state title (or priority :null)
+                                              (if commented t :false))))
+          base
+        (org-glance-graph--repair-heading-facts
+         base :state state :title title :priority priority :commented commented)))))
+
+(defun org-glance-cache--classify-entry (entry)
+  "Return ENTRY's immutable metadata in the current settings lease."
+  (let* ((base (org-glance-cache--receipt-entry-base entry))
+         (heading (org-glance-cache--receipt-entry-heading entry))
+         (metadata
+          (cond
+           (org-glance-cache--classification-bases
+            (puthash base entry org-glance-cache--classification-bases)
+            base)
+           ((eq :false (and (vectorp heading) (> (length heading) 3) (aref heading 3)))
+            (let* ((regexps (org-glance-cache--classification-regexps
+                             (org-glance-cache--receipt-entry-scope entry)))
+                   (state (org-glance-cache--recognized-heading-state (aref heading 0) (cdr regexps)))
+                   (alternate (org-glance-cache--receipt-entry-alternate entry)))
+              (cond
+               ((equal state (org-glance-cache--receipt-entry-source-state entry)) base)
+               ((equal state (car alternate)) (cdr alternate))
+               (t (let ((projected (org-glance-cache--reparse-heading base heading (car regexps))))
+                    (setf (org-glance-cache--receipt-entry-alternate entry) (cons state projected))
+                    projected)))))
+           (t
+            ;; Radio targets and older rows require the committed generation.
+            (unless (eq heading :null) (setq org-glance-cache--generation-dependent-read t))
+            base))))
+    (when (and org-glance-cache--context-receipts (not org-glance-cache--classification-bases))
+      (puthash metadata (cdr (org-glance-cache--receipt-entry-scope entry))
+               org-glance-cache--context-receipts))
+    metadata))
 
 (cl-defun org-glance-cache--decode-metadata (payload)
   "Decode metadata PAYLOAD once per committed read; return nil when malformed."
@@ -1707,16 +1849,15 @@ ATTEST records a verified writer's override of HEADLINE's parsed facts."
     (if (not (eq cached :missing)) cached
       (let ((metadata
              (ignore-errors
-               (let* ((record (json-parse-string payload :object-type 'plist))
-                      (metadata (org-glance-headline-metadata:deserialize
-                                 (if org-glance-cache--classification-settings
-                                     (org-glance-cache--classify-record record)
-                                   record))))
-                 (when org-glance-cache--context-receipts
-                   (puthash metadata
-                            (org-glance-cache--record-declarations record)
-                            org-glance-cache--context-receipts))
-                 metadata))))
+               (if org-glance-cache--classification-settings
+                   (when-let* ((entry (org-glance-cache--classification-base payload)))
+                     (org-glance-cache--classify-entry entry))
+                 (let* ((record (json-parse-string payload :object-type 'plist))
+                        (metadata (org-glance-headline-metadata:deserialize record)))
+                   (when org-glance-cache--context-receipts
+                     (puthash metadata (org-glance-cache--record-declarations record)
+                              org-glance-cache--context-receipts))
+                   metadata)))))
         (when org-glance-cache--decoded-records
           (puthash payload metadata org-glance-cache--decoded-records))
         metadata))))
@@ -2272,32 +2413,54 @@ Keep the first stored row, matching the ordinary point-read policy."
      unless (gethash (car row) seen)
      collect (progn (puthash (car row) t seen) row))))
 
+(defun org-glance-cache--classified-frame (db key select)
+  "Reuse DB's ordered base rows for KEY, using SELECT on a cache miss."
+  (let* ((reader org-glance-cache--current-reader)
+         (frames (org-glance-cache--reader-classification-frames reader))
+         (frame (gethash key frames))
+         (settings org-glance-cache--classification-settings))
+    (unless frame
+      (let* ((org-glance-cache--classification-bases (make-hash-table :test #'eq))
+             (org-glance-cache--decoded-records (make-hash-table :test #'equal))
+             (rows (funcall select db)))
+        (setq frame (list (mapcar (lambda (row) (gethash row org-glance-cache--classification-bases)) rows)))
+        (when (>= (hash-table-count frames) 8) (clrhash frames))
+        (puthash key frame frames)))
+    (if org-glance-cache--context-receipts
+        (mapcar #'org-glance-cache--classify-entry (car frame))
+      (unless (eq settings (cadr frame))
+        (let ((org-glance-cache--generation-dependent-read nil))
+          (setcdr frame (list settings (mapcar #'org-glance-cache--classify-entry (car frame))
+                              org-glance-cache--generation-dependent-read))))
+      (when (nth 3 frame) (setq org-glance-cache--generation-dependent-read t))
+      (copy-sequence (nth 2 frame)))))
+
 (cl-defun org-glance-cache--read-projection (db &optional live-only)
   "Return DB's searchable metadata with a fresh list of read-only structs.
 LIVE-ONLY limits the projection to logical rows.
 Reuse the leased projection until another connection commits or settings change."
-  (let ((reader org-glance-cache--current-reader))
-    (if (or (null reader) org-glance-cache--context-receipts)
-        (org-glance-cache--compute-projection db live-only)
-      (let* ((data-version (caar (sqlite-select db "PRAGMA data_version")))
-             (version (if org-glance-cache--classification-settings
-                          (cons data-version org-glance-cache--classification-settings)
-                        data-version))
-             (held (if live-only (org-glance-cache--reader-live-projection reader)
-                     (org-glance-cache--reader-projection reader))))
-        (unless (equal version (car held))
-          (setq held nil)
-          (if live-only
-              (setf (org-glance-cache--reader-live-projection reader) nil)
-            (setf (org-glance-cache--reader-projection reader) nil))
-          (let ((rows (org-glance-cache--compute-projection db live-only)))
-            (setq held (list version org-glance-cache--generation-dependent-read rows)))
-          (if live-only
-              (setf (org-glance-cache--reader-live-projection reader) held)
-            (setf (org-glance-cache--reader-projection reader) held)))
-        (when (cadr held)
-          (setq org-glance-cache--generation-dependent-read t))
-        (copy-sequence (nth 2 held))))))
+  (if org-glance-cache--classification-settings
+      (org-glance-cache--classified-frame db (if live-only 'live 'searchable)
+                                          (lambda (db) (org-glance-cache--compute-projection db live-only)))
+    (let ((reader org-glance-cache--current-reader))
+      (if (or (null reader) org-glance-cache--context-receipts)
+          (org-glance-cache--compute-projection db live-only)
+        (let* ((version (caar (sqlite-select db "PRAGMA data_version")))
+               (held (if live-only (org-glance-cache--reader-live-projection reader)
+                       (org-glance-cache--reader-projection reader))))
+          (unless (equal version (car held))
+            (setq held nil)
+            (if live-only
+                (setf (org-glance-cache--reader-live-projection reader) nil)
+              (setf (org-glance-cache--reader-projection reader) nil))
+            (let ((rows (org-glance-cache--compute-projection db live-only)))
+              (setq held (list version org-glance-cache--generation-dependent-read rows)))
+            (if live-only
+                (setf (org-glance-cache--reader-live-projection reader) held)
+              (setf (org-glance-cache--reader-projection reader) held)))
+          (when (cadr held)
+            (setq org-glance-cache--generation-dependent-read t))
+          (copy-sequence (nth 2 held)))))))
 
 (cl-defun org-glance-cache--compute-projection (db &optional live-only)
   "Compute DB's committed metadata, restricted to logical rows for LIVE-ONLY."
@@ -2545,6 +2708,13 @@ WHERE lower(json_each.value)=?)")
                 unless (or (gethash id ordinary-ids) (equal (gethash id states) "deleted"))
                 collect metadata)))))
 
+(defun org-glance-cache--read-tag-candidates (db tags)
+  "Return DB's committed candidates selected by TAGS."
+  (if org-glance-cache--classification-settings
+      (org-glance-cache--classified-frame db tags
+                                          (lambda (db) (org-glance-cache--tag-candidates db tags)))
+    (org-glance-cache--tag-candidates db tags)))
+
 (cl-defun org-glance-cache:headlines-for-filter (graph filter)
   "Return committed GRAPH Rows matching FILTER, preselecting tag candidates."
   (let* ((spec (org-glance-filter:normalize-spec filter))
@@ -2552,7 +2722,7 @@ WHERE lower(json_each.value)=?)")
          (candidates
           (if tags
               (or (org-glance-cache--read-searchable-once
-                   graph (lambda (db) (org-glance-cache--tag-candidates db tags)))
+                   graph (lambda (db) (org-glance-cache--read-tag-candidates db tags)))
                   (org-glance-cache:headlines graph))
             (org-glance-cache:headlines graph))))
     (cl-remove-if-not (org-glance-filter:predicate spec) candidates)))
@@ -2580,7 +2750,7 @@ WHERE lower(json_each.value)=?)")
 FILTER preselects tags; the consumer resolves each Row's state predicate."
   (let ((tags (org-glance-filter:tags (org-glance-filter:normalize-spec filter))))
     (org-glance-cache--overview-observe
-     graph (lambda (db) (if tags (org-glance-cache--tag-candidates db tags)
+     graph (lambda (db) (if tags (org-glance-cache--read-tag-candidates db tags)
                          (org-glance-cache--read-projection db))))))
 
 (defun org-glance-cache:overview-updates (graph ids)
