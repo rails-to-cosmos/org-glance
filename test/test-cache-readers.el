@@ -392,30 +392,42 @@
                 (should (= 2 requests))))
           (sqlite-close writer))))))
 
-(ert-deftest org-glance-test:classified-overview-requires-source-declarations ()
-  "Keep committed metadata while refusing an unverified done filter."
-  (dolist (declaration-edits '("json_remove(%s,'$._orgHeading','$._orgTodo')"
-                               "json_set(%s,'$._orgTodo',json('[3]'))"))
+(ert-deftest org-glance-test:overview-requires-source-declarations-for-every-row ()
+  "Refuse incomplete Overview results while preserving ordinary metadata."
+  (dolist (classify '(nil t))
     (org-glance-test:with-graph graph
-      (let ((org-glance-cache-classify-on-read t))
+      (let ((org-glance-cache-classify-on-read classify)
+            (filters '((:done t) (:done t :tags ("work")))))
         (org-glance-test:publish-config graph "{\"format\":1}")
-        (org-glance-version:write-snapshot
-         (org-glance-graph:headline-data-path graph "a") "a" nil "test"
-         (concat "#+TODO: NEXT | LOCAL\n"
-                 (org-glance-test:org-with-id "* LOCAL Alpha :work:" "a")) 0)
+        (dolist (id '("a" "b"))
+          (org-glance-version:write-snapshot
+           (org-glance-graph:headline-data-path graph id) id nil "test"
+           (concat "#+TODO: NEXT | LOCAL\n"
+                   (org-glance-test:org-with-id "* LOCAL Alpha :work:" id)) 0))
         (org-glance-cache:reconcile-inventory graph t)
         (let ((settings (org-glance-config:current graph)))
-          (should (= 1 (length (car (org-glance-overview--json-rows graph '(:done t) settings)))))
+          (dolist (filter filters)
+            (should (= 2 (length (car (org-glance-overview--json-rows graph filter settings))))))
           (let ((writer (sqlite-open (org-glance-cache:path graph))))
             (unwind-protect
-                (dolist (source '(("headline_projection" . "record_payload") ("org_headline" . "record")))
-                  (sqlite-execute writer (format "UPDATE %s SET %s=%s" (car source) (cdr source)
-                                                 (format declaration-edits (cdr source)))))
-              (sqlite-close writer)))
-          (should (equal "LOCAL" (org-glance-headline-metadata:state (org-glance-cache:headline graph "a"))))
-          (should (= 1 (length (org-glance-cache:headlines graph))))
-          (let ((failure (should-error (org-glance-overview--json-rows graph '(:done t) settings))))
-            (should (string-match-p "requires a complete cache census" (error-message-string failure)))))))))
+                (dolist (receipt '(nil "null" "[3]" "[[9,4,\"NEXT | LOCAL\"]]" "[[1,10,3]]"))
+                  (dolist (source '(("headline_projection" . "record_payload") ("org_headline" . "record")))
+                    (let ((column (cdr source)))
+                      (sqlite-execute writer
+                                      (format "UPDATE %s SET %s=%s WHERE json_extract(%s,'$.id')='a'"
+                                              (car source) column
+                                              (format (if receipt "json_set(%s,'$._orgTodo',json(?))"
+                                                        "json_remove(%s,'$._orgTodo')") column)
+                                              column)
+                                      (when receipt (vector receipt)))))
+                  (should (equal "LOCAL" (org-glance-headline-metadata:state
+                                          (org-glance-cache:headline graph "a"))))
+                  (should (= 2 (length (org-glance-cache:headlines graph))))
+                  (dolist (filter filters)
+                    (let ((failure (should-error (org-glance-overview--json-rows graph filter settings))))
+                      (should (string-match-p "requires a complete cache census for a"
+                                              (error-message-string failure))))))
+              (sqlite-close writer))))))))
 
 (ert-deftest org-glance-test:classified-receipts-follow-local-bare-keyword-syntax ()
   "Read a bare keyword receipt authored with the other Org delimiter rule."
