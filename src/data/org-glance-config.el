@@ -533,7 +533,7 @@ DECLARATIONS retains source-owned cycle metadata."
                     (when (and active (null inactive))
                       (setq inactive (list (car (cdr meaning))))
                       (setq inactive (delq nil inactive)))
-                    (push (cons 'sequence (append (mapcar #'decorate active) '("|")
+                    (push (cons 'sequence (append (mapcar #'decorate active) (list (string ?|))
                                                   (mapcar #'decorate inactive))) result))))
       (dolist (cycle (delete-dups raw))
         (add (cl-remove-if-not (lambda (token) (member (word token) (car meaning))) (car cycle))
