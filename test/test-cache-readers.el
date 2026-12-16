@@ -121,6 +121,26 @@
                                (org-glance-cache:headline graph "a"))))
       (should (file-exists-p path)))))
 
+(ert-deftest org-glance-test:cache-reader-reload-retires-pooled-connections ()
+  "Reload the cache library and release each reader when its lease ends."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "reload" "* TODO Existing"))
+    (let ((library (symbol-file 'org-glance-cache:close-readers 'defun)) idle active)
+      (org-glance-cache--read-db graph (lambda (db) (setq idle db)))
+      (load library nil t t)
+      (should-error (sqlite-select idle "SELECT 1"))
+      (org-glance-cache--read-db
+       graph
+       (lambda (db)
+         (setq active db)
+         (load library nil t t)
+         (should-not org-glance-cache--readers)
+         (should (equal '((1)) (sqlite-select db "SELECT 1")))))
+      (should-error (sqlite-select active "SELECT 1"))
+      (should (equal '("TODO") (org-glance-graph:states graph)))
+      (should (equal "Existing" (org-glance-headline-metadata:title
+                                  (car (plist-get (org-glance-cache:authority graph) :headlines))))))))
+
 (ert-deftest org-glance-test:cache-reader-retirement-defers-active-close ()
   "Explicit retirement preserves an active transaction until it returns."
   (org-glance-test:with-graph graph
@@ -315,6 +335,7 @@
                            (lambda (metadata) (cl-incf encodes) (funcall encode metadata)))
                           ((symbol-function 'org-glance-headline-metadata:deserialize)
                            (lambda (record) (cl-incf decodes) (funcall decode record))))
+                  (setq buffers 0)
                   (let ((rows (org-glance-cache:headlines graph)))
                     (should (equal rows (org-glance-cache:headlines-for-filter graph filter)))
                     (should (equal (car rows) (org-glance-cache:headline graph "changed")))

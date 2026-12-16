@@ -362,6 +362,8 @@ An active reader closes when its current operation returns."
       (when (or (null path) (equal path (org-glance-cache--reader-path reader)))
         (org-glance-cache--retire-reader reader)))))
 
+(org-glance-cache:close-readers)
+
 (add-hook 'kill-emacs-hook #'org-glance-cache:close-readers)
 
 (defun org-glance-cache--acquire-reader (path identity)
