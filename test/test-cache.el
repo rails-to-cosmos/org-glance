@@ -3560,6 +3560,39 @@ body
 (ert-deftest org-glance-test:cold-heading-recovery-family ()
   (org-glance-test--cold-heading-recovery nil))
 
+(ert-deftest org-glance-test:cold-family-recovery-replaces-stale-wal-fields ()
+  "Recover current metadata and resolved edges when the WAL names older bytes."
+  (dolist (classify '(nil t))
+    (let ((org-glance-cache-classify-on-read classify))
+      (org-glance-test:with-graph graph
+        (org-glance-graph:add graph
+          (org-glance-test:headline "item" "* TODO [#A] First :old:"
+                                    "[[glance:stale?kind=blocks][Stale]] [[https://example.test/one][One]]")
+          (org-glance-test:headline "stale" "* Stale")
+          (org-glance-test:headline "fresh" "* Fresh"))
+        (let ((family (org-glance-graph:headline-data-path graph "item")))
+          (org-glance-version:write-snapshot
+           family "item" (mapcar #'org-glance-version:id (org-glance-version:current family "item"))
+           "glance" (org-glance-test:org-with-id
+                     "* DONE [#B] Current :new:" "item"
+                     "[[glance:fresh?kind=depends-on][Fresh]] [[https://example.test/two][Two]]")))
+        (org-glance-cache:close-readers graph)
+        (delete-file (org-glance-cache:path graph))
+        (org-glance-cache:recover graph)
+        (let ((current (org-glance-cache:metadata graph "item")))
+          (should (equal "Current" (org-glance-headline-metadata:title current)))
+          (should (equal "DONE" (org-glance-headline-metadata:state current)))
+          (should (eq ?B (org-glance-headline-metadata:priority current)))
+          (should (equal '("new") (org-glance-headline-metadata:tags current)))
+          (should (equal '(("fresh" . "depends-on")) (org-glance-headline-metadata:relations current)))
+          (should (equal '("[[https://example.test/two][Two]]") (org-glance-headline-metadata:links current)))
+          (should (equal current (org-glance-graph:get-headline graph "item")))
+          (should (equal current (org-glance-graph:live-meta graph "item")))
+          (should (equal (list current) (org-glance-cache:headlines-for-filter graph '(:tags ("new")))))
+          (should-not (org-glance-cache:headlines-for-filter graph '(:tags ("old"))))
+          (should (equal '(("item" . "depends-on")) (org-glance-cache:incoming-relations graph "fresh")))
+          (should-not (org-glance-cache:incoming-relations graph "stale")))))))
+
 (defun org-glance-test--writer-heading-fields (metadata)
   (list (org-glance-headline-metadata:state metadata)
         (org-glance-headline-metadata:title metadata)
