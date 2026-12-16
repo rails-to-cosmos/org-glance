@@ -52,13 +52,34 @@
 AND org_headline.digest=source_digest"
   "SQL join matching a current compatibility row to its immutable event bytes.")
 
+(defun org-glance-cache--payload-identity-sql (column)
+  "Build a predicate checking that COLUMN's JSON ID names its logical row."
+  (format "CASE WHEN json_valid(%s) THEN json_type(%s,'$.id')='text'
+AND json_extract(%s,'$.id')=headline_projection.logical_id END"
+          column column column))
+
+(defconst org-glance-cache--logical-payload-identity
+  (org-glance-cache--payload-identity-sql "record_payload")
+  "SQL predicate checking a logical projection payload against its row address.")
+
+(defconst org-glance-cache--identified-logical-payload
+  (concat "CASE WHEN " org-glance-cache--logical-payload-identity " THEN record_payload END")
+  "SQL expression returning a family payload identified by its logical address.")
+
+(defconst org-glance-cache--classified-logical-projection
+  (concat "CASE WHEN " org-glance-cache--logical-payload-identity
+          " THEN coalesce(org_headline.record,record_payload) END")
+  "SQL expression selecting an identified logical payload or its exact shadow.")
+
 (defconst org-glance-cache--classified-projection
-  (concat "coalesce(org_headline.record," org-glance-cache--projection-record ")")
+  (concat "CASE WHEN role IN ('current','recovery') THEN "
+          org-glance-cache--classified-logical-projection
+          " ELSE " org-glance-cache--projection-record " END")
   "SQL expression for classified reads of exact ordinary shadows.")
 
 (defconst org-glance-cache--classified-shadow-integrity
-  " AND json_valid(headline_projection.record_payload) AND json_valid(org_headline.record)"
-  "SQL guard for a shadow read alongside a valid family payload.")
+  (concat " AND " (org-glance-cache--payload-identity-sql "org_headline.record"))
+  "SQL guard checking a shadow payload against its logical row address.")
 
 (defconst org-glance-cache--classified-projection-from
   (concat " FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
@@ -559,7 +580,7 @@ MAINTENANCE retains only receipt-backed OVERRIDES in classified projections."
          (matches (and recorded-hash content-hash (equal content-hash recorded-hash)))
          (prior (and headline overrides
                      (org-glance-cache--retained-heading-override
-                      overrides row-id digest headline)))
+                      (gethash (cons row-id digest) overrides) id headline)))
          (attest (and org-glance-cache-classify-on-read
                       (or prior (and (not maintenance) (or matches (null recorded-hash))))))
          (metadata
@@ -1615,10 +1636,10 @@ WHERE CASE WHEN json_valid(record) THEN json_array_length(record,'$._orgHeading'
                    overrides)
         (puthash (cons (car row) (cadr row)) (nth 2 row) overrides)))))
 
-(defun org-glance-cache--retained-heading-override (overrides row-id digest headline)
-  "Return the ROW-ID override proven by DIGEST and HEADLINE in OVERRIDES."
-  (when-let* ((payload (gethash (cons row-id digest) overrides))
-              (record (json-parse-string payload :object-type 'plist))
+(defun org-glance-cache--retained-heading-override (payload id headline)
+  "Return ID's override from PAYLOAD when its receipt matches HEADLINE."
+  (when-let* ((record (and payload (json-parse-string payload :object-type 'plist)))
+              ((equal id (plist-get record :id)))
               (receipt (plist-get record :_orgHeading))
               (facts (vector (org-glance-headline:state headline)
                              (org-glance-headline:title headline)
@@ -1863,16 +1884,27 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
           (puthash payload metadata org-glance-cache--decoded-records))
         metadata))))
 
+(defun org-glance-cache--decode-ordinary-metadata (id payload)
+  "Decode PAYLOAD, requiring its logical ID to match ID in classified reads."
+  (when-let* ((metadata (org-glance-cache--decode-metadata payload)))
+    (when (or (null org-glance-cache--classification-settings)
+              (and (stringp id) (equal id (org-glance-headline-metadata:id metadata))))
+      metadata)))
+
 (cl-defun org-glance-cache--family-metadata (db id &optional preserve-heading)
   "Return ID's current family metadata from DB.
 PRESERVE-HEADING reuses an ordinary row for the same immutable bytes."
   (when-let* ((row (car (sqlite-select
                          db
                          (if preserve-heading
-                             (concat
-                              "SELECT coalesce(org_headline.record,record_payload)
-FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
-                              " WHERE logical_id=? AND role='current' ORDER BY event_id LIMIT 1")
+                             (concat "SELECT "
+                                     (if org-glance-cache-classify-on-read
+                                         org-glance-cache--classified-logical-projection
+                                       "coalesce(org_headline.record,record_payload)")
+                                     " FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
+                                     (when org-glance-cache-classify-on-read
+                                       org-glance-cache--classified-shadow-integrity)
+                                     " WHERE logical_id=? AND role='current' ORDER BY event_id LIMIT 1")
                            "SELECT record_payload FROM headline_projection WHERE logical_id=? AND role='current' ORDER BY event_id LIMIT 1")
                          (vector id)))))
     (org-glance-cache--decode-metadata (car row))))
@@ -2306,7 +2338,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
     (unless (or (memq graph org-glance-cache--rebuilds)
                 (memq graph org-glance-cache--schema-repairs)
                 (and (processp active) (process-live-p active))
-                (and (processp index-worker) (process-live-p index-worker))
+                ;; The index sentinel retires the worker before queuing its refresh.
+                (processp index-worker)
                 (< (- now
                       (gethash graph org-glance-cache--refresh-failed-at
                                most-negative-fixnum))
@@ -2384,7 +2417,11 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
    (lambda (db)
      (let ((rows (sqlite-select
                   db
-                  "SELECT record_payload FROM headline_projection WHERE logical_id=? AND role IN ('current','recovery') ORDER BY event_id"
+                  (concat "SELECT "
+                          (if org-glance-cache--classification-settings
+                              org-glance-cache--identified-logical-payload
+                            "record_payload")
+                          " FROM headline_projection WHERE logical_id=? AND role IN ('current','recovery') ORDER BY event_id")
                   (vector id))))
        (when (= 1 (length rows))
          (org-glance-cache--decode-metadata (caar rows)))))
@@ -2509,7 +2546,7 @@ Reuse the leased projection until another connection commits or settings change.
                   (org-glance-graph--prefer-family-metadata
                    family (org-glance-cache--decode-metadata (cadr row))))
                  ((and state (or live-only (not (equal state "empty")))) nil)
-                 (t (org-glance-cache--decode-metadata (cadr row))))))
+                 (t (org-glance-cache--decode-ordinary-metadata id (cadr row))))))
             ordinary))
      (cl-remove-if
       (lambda (metadata)
@@ -2695,7 +2732,7 @@ WHERE lower(json_each.value)=?)")
                        ((equal state "deleted") nil)
                        (family family)
                        ((and state (not (equal state "empty"))) nil)
-                       (t (org-glance-cache--decode-metadata (cadr row))))))
+                       (t (org-glance-cache--decode-ordinary-metadata id (cadr row))))))
                   ordinary))))
       (append
        ordinary-metadata
@@ -2765,7 +2802,7 @@ Refuse Rows with incoming relation labels that require broader regeneration."
                          db
                          "SELECT org_headline.record FROM org_headline JOIN headline USING(id) WHERE headline.org_id=? ORDER BY headline.rowid LIMIT 1"
                          (vector id)))))
-    (org-glance-cache--decode-metadata (car row))))
+    (org-glance-cache--decode-ordinary-metadata id (car row))))
 
 (defun org-glance-cache--row-address (id)
   "Return ID's logical and event components as SQL parameters, or nil."
@@ -2779,8 +2816,13 @@ SHADOW admits an ordinary row for the exact current event and digest."
    db
    (concat "SELECT state,revived,"
            (if shadow
-               "coalesce(org_headline.record,record_payload),org_headline.record IS NOT NULL"
-             "record_payload")
+               (concat (if org-glance-cache--classification-settings
+                           org-glance-cache--classified-logical-projection
+                         "coalesce(org_headline.record,record_payload)")
+                       ",org_headline.record IS NOT NULL")
+             (if org-glance-cache--classification-settings
+                 org-glance-cache--identified-logical-payload
+               "record_payload"))
            " FROM headline_family LEFT JOIN headline_projection
 ON headline_projection.logical_id=headline_family.logical_id
 AND role IN ('current','recovery')"
@@ -2986,7 +3028,7 @@ Logical IDs select the current source; exact Row IDs select their version."
                 db
                 "SELECT NULL,NULL,NULL,data_version FROM pragma_data_version
 UNION ALL SELECT logical_id,state,current_version_id,revived FROM headline_family
-UNION ALL SELECT NULL,org_headline.record,NULL,NULL FROM headline JOIN org_headline USING(id)
+UNION ALL SELECT NULL,org_headline.record,headline.org_id,NULL FROM headline JOIN org_headline USING(id)
 WHERE headline.id=headline.org_id
 AND NOT EXISTS (SELECT 1 FROM headline_family WHERE logical_id=headline.org_id)"))
          version families revived headlines ordinary legacy)
@@ -2997,12 +3039,18 @@ AND NOT EXISTS (SELECT 1 FROM headline_family WHERE logical_id=headline.org_id)"
         (setcdr (cddr row) nil)
         (push row families))
        ((cadr row)
-        (when-let* ((metadata (org-glance-cache--decode-metadata (cadr row))))
+        (when-let* ((metadata (org-glance-cache--decode-ordinary-metadata (caddr row) (cadr row))))
           (push metadata legacy)))
        (t (setq version (nth 3 row)))))
     (dolist (row (sqlite-select
                   db
-                  (concat "SELECT " org-glance-cache--projection-record ",
+                  (concat "SELECT "
+                          (if org-glance-cache--classification-settings
+                              (concat "CASE WHEN role IN ('current','recovery') THEN "
+                                      org-glance-cache--identified-logical-payload " ELSE "
+                                      org-glance-cache--projection-record " END")
+                            org-glance-cache--projection-record)
+                          ",
 org_headline.record IS NOT NULL,nullif(org_headline.record,record_payload)
 FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
                           (when org-glance-cache--classification-settings
@@ -3011,7 +3059,8 @@ FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
       (let ((family (org-glance-cache--decode-metadata (car row)))
             (shadow (caddr row)))
         (when family (push family headlines))
-        (when-let* ((compatible (and (eq 1 (cadr row))
+        (when-let* ((compatible (and (or family (null org-glance-cache--classification-settings))
+                                     (eq 1 (cadr row))
                                      (if shadow (org-glance-cache--decode-metadata shadow)
                                        family))))
           (push compatible ordinary))))

@@ -615,6 +615,43 @@ the two paths rather than trusting either."
         (should (= 0 contents))
         (should (= n payload-reads))))))
 
+(ert-deftest org-glance-test:read-classification-rejects-displaced-writer ()
+  "Discard another logical ID's heading override during reconciliation."
+  (dolist (legacy '(nil t))
+    (org-glance-test:with-graph graph
+      (let ((org-glance-cache-classify-on-read t))
+        (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+          (org-glance-test:publish-config graph "{\"format\":1}")
+          (org-glance-cache:reconcile-inventory graph t)
+          (let* ((source (org-glance-test:org-with-id "* TODO Original :work:" "item"))
+                 (headline (org-glance-graph--parse-blob graph source))
+                 (writer (org-glance-headline--copy headline :state "DONE" :title "Saved")))
+            (if legacy
+                (progn
+                  (org-glance-graph:add graph (org-glance-test:headline "peer" "* TODO Peer :work:"))
+                  (org-glance-test:write
+                   (f-join (org-glance-graph:headline-data-path graph "item") "data.org") source)
+                  (org-glance-graph:insert graph (list (org-glance-headline:metadata writer))))
+              (org-glance-graph:add graph writer))
+            (should (equal "Saved" (org-glance-graph:title-or-id graph "item")))
+            (let ((db (sqlite-open (org-glance-cache:path graph))))
+              (unwind-protect
+                  (sqlite-execute db "UPDATE org_headline SET record=json_set(record,'$.id','other','$.title','Other title') WHERE json_extract(record,'$.id')='item'")
+                (sqlite-close db)))
+            (when legacy
+              (let ((point (org-glance-graph:live-meta graph "item"))
+                    (wal (org-glance-graph:get-headline graph "item"))
+                    (rows (org-glance-cache:headlines graph))
+                    (tagged (org-glance-cache:headlines-for-filter graph '(:tags ("work")))))
+                (should (equal '(nil "Saved" ("peer") ("peer"))
+                               (list point (org-glance-headline-metadata:title wal)
+                                     (mapcar #'org-glance-headline-metadata:id rows)
+                                     (mapcar #'org-glance-headline-metadata:id tagged))))))
+            (org-glance-test:publish-config
+             graph "{\"format\":1,\"todoCycles\":[{\"active\":[\"OTHER\"]}]}")
+            (org-glance-cache:reconcile-inventory graph t)
+            (should (equal "Original" (org-glance-graph:title-or-id graph "item")))))))))
+
 (ert-deftest org-glance-test:source-context-keeps-todo-scope-current ()
   "Resolve file declarations and new settings in one source operation."
   (org-glance-test:with-graph graph

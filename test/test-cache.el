@@ -3098,9 +3098,13 @@ body
                     (should (equal (list (list "left" (if rejected "rejected" "conflict"))
                                          '("right" "recovery"))
                                    (sqlite-select db "SELECT event_id,role FROM headline_projection ORDER BY event_id"))))
+                  (when (memq damage '(wrong-id empty-object))
+                    (sqlite-execute db "UPDATE org_headline SET record='{}'"))
                   (sqlite-execute
                    db
                    (pcase damage
+                     ('wrong-id "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id','b','$.state','DONE') WHERE role=?")
+                     ('empty-object "UPDATE headline_projection SET record_payload='{}' WHERE role=?")
                      ('missing "DELETE FROM headline_projection WHERE role=?")
                      ('malformed "UPDATE headline_projection SET record_payload='{' WHERE role=?"))
                    (vector (if recovery "recovery" "current")))
@@ -3111,6 +3115,12 @@ body
           (when (or rejected recovery)
             (should (equal "TODO" (org-glance-headline-metadata:state
                                    (org-glance-cache:headline graph "a/left"))))))))))
+
+(ert-deftest org-glance-test:read-classification-state-choices-wrong-id ()
+  (org-glance-test--classification-damaged-state-choices 'wrong-id))
+
+(ert-deftest org-glance-test:read-classification-state-choices-empty-object ()
+  (org-glance-test--classification-damaged-state-choices 'empty-object :with-wal t))
 
 (ert-deftest org-glance-test:read-classification-state-choices-malformed-sole-direct ()
   (org-glance-test--classification-damaged-state-choices 'malformed))
@@ -3247,6 +3257,12 @@ body
                            (funcall command dir)
                          (org-glance-cache:refresh-async graph t)
                          (gethash graph org-glance-cache--refresh-processes)))))
+        (when (eq command #'org-glance-reindex)
+          (let ((sentinel (process-sentinel process)))
+            (set-process-sentinel
+             process (lambda (worker event)
+                       (org-glance-cache--inventory-tick)
+                       (funcall sentinel worker event)))))
         (with-timeout (30 (ert-fail "Cache worker timed out"))
           (while (process-live-p process)
             (accept-process-output process 0.1)))

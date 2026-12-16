@@ -446,6 +446,37 @@
                 (should (= 2 requests))))
           (sqlite-close writer))))))
 
+(defun org-glance-test--classified-shadow-identity (damage)
+  "Require the valid family row after DAMAGE changes the shadow identity."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache-classify-on-read t))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (org-glance-graph:add graph (org-glance-test:headline "1" "* TODO Alpha :work:"))
+      (let ((family (org-glance-cache:metadata graph "1"))
+            (writer (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (sqlite-execute writer (concat "UPDATE org_headline SET record=" damage))
+          (sqlite-close writer))
+        (cl-letf (((symbol-function 'org-glance-cache--wait-for-refresh)
+                   (lambda (&rest _) (ert-fail "Valid family row required repair")))
+                  ((symbol-function 'org-glance-cache:refresh-async)
+                   (lambda (&rest _) (ert-fail "Valid family row queued repair"))))
+          (should (equal (list family family (list family) (list family) '("TODO"))
+                         (list (org-glance-graph:live-meta graph "1")
+                               (org-glance-graph:get-headline graph "1")
+                               (org-glance-cache:headlines graph)
+                               (org-glance-cache:headlines-for-filter graph '(:tags ("work")))
+                               (org-glance-graph:states graph)))))))))
+
+(ert-deftest org-glance-test:classified-shadow-missing-identity ()
+  (org-glance-test--classified-shadow-identity "'{}'"))
+
+(ert-deftest org-glance-test:classified-shadow-wrong-identity ()
+  (org-glance-test--classified-shadow-identity "json_set(record,'$.id','b')"))
+
+(ert-deftest org-glance-test:classified-shadow-numeric-identity ()
+  (org-glance-test--classified-shadow-identity "json_set(record,'$.id',1)"))
+
 (ert-deftest org-glance-test:overview-requires-source-declarations-for-every-row ()
   "Refuse incomplete Overview results while preserving ordinary metadata."
   (dolist (classify '(nil t))

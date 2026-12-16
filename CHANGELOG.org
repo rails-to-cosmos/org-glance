@@ -12,6 +12,8 @@ Notable user-facing changes.  Versions date-based
 ** Fixed
 
 - =org-glance-graph:states= uses committed logical headline states after settings reconciliation.
+- =org-glance-cache-classify-on-read= ignores cached overrides with a missing or mismatched headline ID.
+- =org-glance-reindex= keeps its classification setting when an inventory check runs at worker exit.
 - Material title and priority edits preserve priority-like title text. Material and capture title edits preserve the heading's COMMENT marker.
 - Unchanged Table title and priority prompts skip saving across a settings change.
 - Overview reports missing or malformed source TODO declarations instead of omitting affected headlines.
