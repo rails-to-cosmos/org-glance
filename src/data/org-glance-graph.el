@@ -32,10 +32,15 @@
 (defvar org-glance-graph--family-events-function #'org-glance-version:inventory
   "Function returning the published event IDs below a family directory.")
 
+(defvar org-glance-config--native-scope nil
+  "Most recent declaration-free native TODO scope in the current operation.")
+
 (defmacro org-glance-graph--with-source-context (&rest body)
   "Run BODY with operation-local family, payload and parsing observations."
   (declare (indent 0))
-  `(let ((org-glance-graph--parsed-blobs
+  `(let ((org-glance-config--native-scope
+          (or org-glance-config--native-scope (list nil)))
+         (org-glance-graph--parsed-blobs
           (or org-glance-graph--parsed-blobs (make-hash-table :test #'equal)))
          (org-glance-version--observations
           (or org-glance-version--observations (make-hash-table :test #'equal)))
@@ -1774,10 +1779,10 @@ move to the next generation (invariant 34)."
             (rename-file cursor (org-glance-graph--external-cursor-path born) t)))
         (rename-file path born t)))))
 
-;; Reached by name: `org-glance-tag-config' requires THIS module.
-(declare-function org-glance-tag-config:cycle-for-filter "org-glance-tag-config")
-(declare-function org-glance-tag-config:cycle->keywords-or "org-glance-tag-config")
+;; Reached by name: `org-glance-config' depends on this module.
+(declare-function org-glance-config--scope-keywords "org-glance-config")
 (declare-function org-glance-config:org-context "org-glance-config")
+(declare-function org-glance-config--org-context "org-glance-config")
 (declare-function org-glance-config:cache-key "org-glance-config")
 
 (defvar org-glance-config--pending-context)
@@ -1790,23 +1795,28 @@ move to the next generation (invariant 34)."
 
 (cl-defun org-glance-graph--parse-blob (graph contents)
   "Parse CONTENTS in GRAPH using its authored collection tags."
-  (org-glance-graph--reparse-blob
-   graph (make-org-glance-headline-metadata
-          :tags (org-glance-headline--content-tags contents)) contents))
+  (org-glance-graph--parse-in-scope
+   graph (delete-dups (mapcar #'symbol-name (org-glance-headline--content-tags contents)))
+   contents))
 
 (cl-defun org-glance-graph--reparse-blob (graph meta contents)
   "Parse CONTENTS as META's headline in GRAPH, sharing exact write analyses."
-  (let* ((tags (org-glance-headline-metadata:tag-strings meta))
-         (org-glance-config--pending-context (org-glance-config:org-context graph tags))
+  (org-glance-graph--parse-in-scope
+   graph (org-glance-headline-metadata:tag-strings meta) contents))
+
+(defun org-glance-graph--parse-in-scope (graph tags contents)
+  "Parse GRAPH's CONTENTS in the ordered TAGS scope."
+  (let* ((settings (org-glance-config:current graph))
+         (cycles (and settings (org-glance-config--scope-keywords settings tags)))
+         (org-glance-config--pending-context (org-glance-config--org-context graph tags t))
          (org-todo-keywords
-          (if (fboundp 'org-glance-tag-config:cycle-for-filter)
-              (org-glance-tag-config:cycle->keywords-or
-               (org-glance-tag-config:cycle-for-filter graph (list :tags tags))
-               org-todo-keywords)
+          (if cycles
+              (mapcar (lambda (cycle) (cons (car cycle) (mapcar #'copy-sequence (cdr cycle))))
+                      cycles)
             org-todo-keywords))
          (key (and org-glance-graph--parsed-blobs
                    (list (org-glance-graph:directory graph)
-                         (org-glance-config:cache-key graph) tags (copy-tree org-todo-keywords)
+                         (org-glance-config:cache-key graph) tags (or cycles (copy-tree org-todo-keywords))
                          (copy-sequence org-glance-headline:hash-ignore-properties)
                          (org-glance-headline--hash-log-drawers) contents)))
          (held (and key (gethash key org-glance-graph--parsed-blobs))))
