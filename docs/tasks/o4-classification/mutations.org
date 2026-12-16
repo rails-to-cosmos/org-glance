@@ -1,0 +1,38 @@
+#+TITLE: Isolated faults caught by the new classification tests
+
+The 87-test control passed on both the parser repair and the [[file:task.org::*Final ownership check][separator repair]]. All 13 fault detection sets matched across both revisions. Each row introduces one fault in a fresh source archive. A single test in the second column identifies a unique kill among the new tests. The original cases missed override, table-priority and edit-tags.
+
+| Mutation | Detecting tests |
+|-
+| ambiguous | =read-classification-state-choices-ambiguous-direct=, =read-classification-state-choices-ambiguous-ordinary= |
+| recovery | =read-classification-state-choices-damaged-recovery-missing-direct=, =read-classification-state-choices-damaged-recovery-missing-ordinary=, =read-classification-state-choices-damaged-recovery-malformed-direct=, =read-classification-state-choices-damaged-recovery-malformed-ordinary=, =read-classification-state-choices-conflict-recovery-missing-direct=, =read-classification-state-choices-conflict-recovery-missing-ordinary=, =read-classification-state-choices-conflict-recovery-malformed-direct=, =read-classification-state-choices-conflict-recovery-malformed-ordinary= |
+| radio | =read-classification-radio-gains-keyword=, =read-classification-radio-loses-keyword=, =org-glance-config-test-shared-file-reloads-open-trees= |
+| comment | =read-classification-points=, =heading-priority-transition= |
+| override | =read-classification-points= |
+| priority | =heading-priority-transition= |
+| frame | =classified-lease-validates-dependency-and-receipts=, =read-classification-radio-gains-keyword=, =read-classification-radio-loses-keyword=, =read-classification-pre-receipt-cache= |
+| worker | =read-classification-refresh-worker=, =read-classification-reindex-worker= |
+| table-title | =stale-table-title-lose-state=, =stale-table-title-gain-state=, =stale-table-title-during-prompt= |
+| table-priority | =stale-table-priority-during-prompt= |
+| title-comment | =heading-priority-material-title-keeps-comment=, =heading-priority-material-file-local-crlf=, =heading-priority-material-file-local-lf=, =capture-template-preserves-heading-comment= |
+| edit-tags | =heading-priority-material-title-keeps-tag-only-heading= |
+| frame-key | =classified-picker-reuses-committed-receipts=, =classified-frame-isolates-nested-point-parser=, =read-classification-points=, =read-classification-filtered-pickers=, =read-classification-state-choices-after-graph-add=, =read-classification-state-choices-after-direct-event= |
+
+* Faults
+Use a fresh =git archive= of [[https://github.com/rails-to-cosmos/org-glance/commit/cecabfbb80e3d60ab85f01ad201ca34f0274f737][cecabfb]] for each row. Select ERTs introduced since [[https://github.com/rails-to-cosmos/org-glance/commit/83b679bdf86aa26616a79242085ed6cb795e97e1][83b679b]]. Disable native subroutine trampolines for the isolated source runs and keep the standard test isolation advice. The separate cold picker regression keeps native trampolines enabled.
+
+| Name | Single change |
+|-
+| ambiguous | Drop the logical query's unique-row guard. |
+| recovery | Exclude recovery rows from logical selection. |
+| radio | Mark all receipt sources as free of radio targets. |
+| comment | Drop COMMENT from the reparse result. |
+| override | Omit the title override from heading receipts. |
+| priority | Drop parsed priority during reclassification. |
+| frame | Drop the frame's generation dependency on reuse. |
+| worker | Force refresh worker classification off. |
+| table-title | Always save the title after input. |
+| table-priority | Always save after normalizing a changed priority input. |
+| title-comment | Drop a heading's COMMENT marker on title edit. |
+| edit-tags | Disable detection of a trailing tag block at title start. |
+| frame-key | Treat any populated frame setting as current. |
