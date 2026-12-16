@@ -438,6 +438,165 @@
       (org-glance-test:await-cache-worker graph)
       (should (org-glance-cache--configuration-current-p graph)))))
 
+(ert-deftest org-glance-config-test-shared-file-reloads-open-trees ()
+  "Publish valid revisions to observed peers and queue only affected caches."
+  (with-temp-directory root
+    (let ((process-environment (copy-sequence process-environment))
+          (org-glance-graph:list (make-hash-table :test #'equal))
+          (org-glance-cache-classify-on-read t)
+          (shared (expand-file-name "shared.json" root))
+          (separate (expand-file-name "separate.json" root))
+          (initial "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+          reloads requests)
+      (org-glance-test:write shared initial)
+      (org-glance-test:write separate initial)
+      (setenv "GLANCE_CONFIG_FILE" separate)
+      (org-glance-test:with-graph unrelated
+        (let ((unrelated-settings (org-glance-config:current unrelated)))
+          (setenv "GLANCE_CONFIG_FILE" shared)
+          (org-glance-test:with-graph left
+            (org-glance-test:with-graph right
+              (dolist (graph (list left right))
+                (dolist (id '("plain" "radio"))
+                  (org-glance-version:write-snapshot
+                   (org-glance-graph:headline-data-path graph id) id nil "test"
+                   (org-glance-test:org-with-id
+                    "* PLAN Entry" id (if (equal id "radio") "<<<PLAN>>>" "body")) 0))
+                (org-glance-cache:reconcile-inventory graph t))
+              (let ((held (append (org-glance-cache:headlines left)
+                                  (org-glance-cache:headlines right)))
+                    (org-glance-config-after-reload-functions
+                     (list (lambda (graph) (push graph reloads)))))
+                (should (= 4 (length held)))
+                (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                           (lambda (graph &optional initial) (when initial (push graph requests)))))
+                  (org-glance-test:write shared
+                   "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}],\"template\":\"* New\"}")
+                  (org-glance-config:refresh left)
+                  (should (equal (org-glance-config:presentation-key left)
+                                 (org-glance-config:presentation-key right)))
+                  (should (= 2 (length reloads)))
+                  (should-not requests)
+                  (cl-letf (((symbol-function 'org-glance-config--publish-peers)
+                             (lambda (&rest _) (ert-fail "An unchanged revision visited peers"))))
+                    (org-glance-config:refresh left))
+                  (should (= 2 (length reloads)))
+                  (should-not requests)
+                  (org-glance-test:write shared "{broken")
+                  (org-glance-config:refresh left)
+                  (should (org-glance-graph:-config-error left))
+                  (should-not (org-glance-graph:-config-error right))
+                  (should (= 2 (length reloads)))
+                  (should-not requests)
+                  (org-glance-test:write shared "{\"format\":1}")
+                  (org-glance-config:refresh left)
+                  (should (= 4 (length reloads)))
+                  (should (= 2 (length requests)))
+                  (should (memq left requests))
+                  (should (memq right requests))
+                  (should (eq unrelated-settings (org-glance-config:current unrelated)))
+                  (should-not (eq (org-glance-graph:-config left) (org-glance-graph:-config right)))
+                  (cl-letf (((symbol-function 'org-glance-config-file:read)
+                             (lambda (&rest _) (ert-fail "A warm point read opened settings"))))
+                    (dolist (graph (list left right))
+                      (should (equal "PLAN Entry" (org-glance-graph:title-or-id graph "plain")))
+                      (should (equal "PLAN" (org-glance-headline-metadata:state
+                                              (org-glance-graph:live-meta graph "radio"))))))
+                  (dolist (metadata held)
+                    (should (equal "PLAN" (org-glance-headline-metadata:state metadata)))))))))))))
+
+(ert-deftest org-glance-config-test-shared-reload-retries-and-retains-nested-results ()
+  "Retry a failed peer and retain the result of a reload from a hook."
+  (dolist (scenario '(worker-failure later-revision later-error))
+    (with-temp-directory root
+      (let ((process-environment (copy-sequence process-environment))
+            (org-glance-graph:list (make-hash-table :test #'equal))
+            (shared (expand-file-name "shared.json" root))
+            (failed (eq scenario 'worker-failure)) fired requests)
+        (setenv "GLANCE_CONFIG_FILE" shared)
+        (org-glance-test:write shared "{\"format\":1}")
+        (org-glance-test:with-graph left
+          (org-glance-test:with-graph right
+            (dolist (graph (list left right))
+              (org-glance-cache:reconcile-inventory graph t))
+            (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                       (lambda (graph &optional initial)
+                         (when initial
+                           (when (and failed (eq graph right)) (error "Peer scheduling failed"))
+                           (push graph requests)))))
+              (let ((org-glance-config-after-reload-functions
+                     (list (lambda (graph)
+                             (when (and (not fired)
+                                        (or (and (eq scenario 'later-revision) (eq graph left))
+                                            (and (eq scenario 'later-error) (eq graph right))))
+                               (setq fired t)
+                               (org-glance-test:write shared
+                                (if (eq scenario 'later-error) "{broken"
+                                  "{\"format\":1,\"template\":\"* Later\"}"))
+                               (org-glance-config:refresh right))))))
+                (org-glance-test:write shared
+                 "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+                (should (eq (org-glance-config:refresh left) (org-glance-config:current left)))
+                (pcase scenario
+                  ('worker-failure
+                   (should (org-glance-graph:-config-error right))
+                   (setq failed nil)
+                   (org-glance-config:refresh left)
+                   (should (= 2 (length requests)))
+                   (should-not (org-glance-graph:-config-error right)))
+                  ('later-error
+                   (should fired)
+                   (should (org-glance-graph:-config-error right)))
+                  ('later-revision
+                   (should fired)
+                   (should (equal "* Later"
+                                  (org-glance-settings:template (org-glance-config:current left))))))
+                (should (equal (org-glance-config-file:revision (org-glance-config:snapshot left))
+                               (org-glance-config-file:revision (org-glance-config:snapshot right))))))))))))
+
+(ert-deftest org-glance-config-test-shared-retry-reporting ()
+  "Deduplicate unchanged scheduling errors and clear them on valid recovery."
+  (dolist (scenario '(direct peer revert))
+    (with-temp-directory root
+      (let ((process-environment (copy-sequence process-environment))
+            (org-glance-graph:list (make-hash-table :test #'equal))
+            (shared (expand-file-name "shared.json" root))
+            (initial "{\"format\":1}")
+            (fail t) (attempts 0) warnings)
+        (setenv "GLANCE_CONFIG_FILE" shared)
+        (org-glance-test:write shared initial)
+        (org-glance-test:with-graph left
+          (org-glance-test:with-graph right
+            (dolist (graph (list left right))
+              (org-glance-cache:reconcile-inventory graph t))
+            (let* ((target (if (eq scenario 'direct) left right))
+                   (held (org-glance-graph:-config target)))
+              (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                         (lambda (graph &optional initial)
+                           (when (and initial (eq graph target))
+                             (cl-incf attempts)
+                             (when fail (error "Scheduling failed")))))
+                        ((symbol-function 'display-warning)
+                         (lambda (_ message &rest _) (push message warnings))))
+                (org-glance-test:write shared
+                 "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+                (org-glance-config:refresh left)
+                (should (org-glance-graph:-config-error target))
+                (should (= 1 (length warnings)))
+                (if (eq scenario 'revert)
+                    (org-glance-test:write shared initial)
+                  (org-glance-config:refresh left)
+                  (should (= 2 attempts))
+                  (should (= 1 (length warnings))))
+                (setq fail nil)
+                (org-glance-config:refresh left)
+                (should-not (org-glance-graph:-config-error target))
+                (when (eq scenario 'revert)
+                  (should (= 1 attempts))
+                  (should (eq held (org-glance-graph:-config target))))
+                (should (equal (org-glance-config:cache-key left)
+                               (org-glance-config:cache-key right)))))))))))
+
 (ert-deftest org-glance-config-test-publication-rejects-changed-json-revision ()
   (org-glance-test:with-graph graph
     (org-glance-test:publish-config graph "{\"format\":1}")

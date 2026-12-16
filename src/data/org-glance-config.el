@@ -578,10 +578,19 @@ TAGS may be a function reading the current buffer's tag names."
 
 (cl-defstruct (org-glance-config--observation
                (:constructor org-glance-config--observe))
-  snapshot settings key presentation)
+  snapshot settings key presentation path)
+
+(defun org-glance-config--observed-path (observation)
+  "Return OBSERVATION's settings path, including after a source upgrade."
+  (when (and (org-glance-config--observation-p observation)
+             (> (length observation) (cl-struct-slot-offset 'org-glance-config--observation 'path)))
+    (org-glance-config--observation-path observation)))
 
 (defvar org-glance-config-after-reload-functions nil
   "Functions called with GRAPH after a valid configuration replacement.")
+
+(defvar org-glance-config--peer-retries (make-hash-table :test #'eq :weakness 'key)
+  "Failed peer publications to retry on each graph's next validated refresh.")
 
 (define-inline org-glance-config--observation-value (graph observation accessor)
   "Read GRAPH's OBSERVATION with ACCESSOR, refreshing it if needed."
@@ -621,14 +630,14 @@ TAGS may be a function reading the current buffer's tag names."
   (org-glance-config--observation-value
    graph (org-glance-graph:-config graph) #'org-glance-config--observation-presentation))
 
-(defun org-glance-config--prepare (snapshot &optional validated)
-  "Prepare SNAPSHOT for publication, reusing compatible VALIDATED settings."
+(defun org-glance-config--prepare (snapshot path &optional validated)
+  "Prepare SNAPSHOT from PATH, reusing compatible VALIDATED settings."
   (let* ((settings (if (org-glance-config--compatible-settings-p validated)
                        validated
                      (org-glance-config:decode snapshot)))
          (fingerprints (org-glance-config:fingerprints settings)))
     (org-glance-config--observe
-     :snapshot snapshot :settings settings
+     :snapshot snapshot :settings settings :path path
      :presentation (nth 3 fingerprints)
      :key (secure-hash 'sha256 (prin1-to-string (cl-subseq fingerprints 0 2))))))
 
@@ -669,19 +678,25 @@ Warn and retain SNAPSHOT on decline or batch startup."
        'org-glance "Retired settings ignored; using config.json defaults")
       snapshot)))
 
-(cl-defun org-glance-config--publish (graph next previous &key reconcile)
+(cl-defun org-glance-config--publish (graph next previous &key validated)
   "Publish NEXT in place of PREVIOUS in GRAPH and return its settings.
-With RECONCILE, queue a worker if the parsing dependencies changed."
-  (let ((settings (org-glance-config--observation-settings next)))
+With VALIDATED, queue a worker when parsing dependencies change and clear
+any prior reload failure after scheduling succeeds."
+  (let ((settings (org-glance-config--observation-settings next))
+        (previous-error (org-glance-graph:-config-error graph)))
     (unless (eq next previous)
       (setf (org-glance-graph:-config graph) next)
-      (when (and reconcile previous
+      (when (and validated previous
                  (fboundp 'org-glance-cache:refresh-async)
                  (file-exists-p (org-glance-cache:path graph))
                  (not (equal (org-glance-config--observation-key previous)
                              (org-glance-config--observation-key next)))
                  (not (org-glance-cache--configuration-current-p graph)))
-        (org-glance-cache:refresh-async graph t))
+        (org-glance-cache:refresh-async graph t)))
+    (when (and validated (eq next (org-glance-graph:-config graph))
+               (eq previous-error (org-glance-graph:-config-error graph)))
+      (setf (org-glance-graph:-config-error graph) nil))
+    (when (and (not (eq next previous)) (eq next (org-glance-graph:-config graph)))
       (dolist (diagnostic (org-glance-settings:diagnostics settings))
         (display-warning 'org-glance diagnostic))
       (when previous
@@ -693,46 +708,92 @@ With RECONCILE, queue a worker if the parsing dependencies changed."
           (error (message "org-glance: configuration notification: %S" err) nil))))
     settings))
 
+(defun org-glance-config--warn-reload (graph err)
+  "Record ERR in GRAPH and warn when the reload failure changes."
+  (let ((previous (org-glance-graph:-config-error graph))
+        (failure (format "Configuration reload failed; previous settings retained: %s"
+                         (error-message-string err))))
+    (setf (org-glance-graph:-config-error graph) failure)
+    (unless (equal failure previous)
+      (display-warning 'org-glance failure))
+    failure))
+
+(defun org-glance-config--publish-peers (graph next)
+  "Publish GRAPH's validated observation NEXT to peers of the same file."
+  (let ((failed (gethash graph org-glance-config--peer-retries))
+        (path (org-glance-config--observation-path next))
+        (revision (org-glance-config-file:revision
+                   (org-glance-config--observation-snapshot next))))
+    (remhash graph org-glance-config--peer-retries)
+    (dolist (entry failed)
+      (let* ((peer (car entry)) (previous (org-glance-graph:-config peer)))
+        (when (and (eq (cdr entry) (org-glance-graph:-config-error peer))
+                   (eq peer (gethash (org-glance-graph:directory peer) org-glance-graph:list))
+                   (equal path (org-glance-config--observed-path previous))
+                   (equal revision (org-glance-config-file:revision
+                                    (org-glance-config--observation-snapshot previous))))
+          (setf (org-glance-graph:-config-error peer) nil))))
+    (dolist (peer (hash-table-values org-glance-graph:list))
+      (let ((previous (org-glance-graph:-config peer)))
+        (when (and (not (eq graph peer)) (eq next (org-glance-graph:-config graph))
+                   (equal path (org-glance-config--observed-path previous))
+                   (not (equal revision (org-glance-config-file:revision
+                                         (org-glance-config--observation-snapshot previous)))))
+          (let ((candidate (copy-org-glance-config--observation next)))
+            (condition-case err
+                (org-glance-config--publish peer candidate previous :validated t)
+              (error
+               (when (eq candidate (org-glance-graph:-config peer))
+                 (setf (org-glance-graph:-config peer) previous)
+                 (let ((failure (org-glance-config--warn-reload peer err)))
+                   (when (eq failure (org-glance-graph:-config-error peer))
+                     (push (cons peer failure)
+                           (gethash graph org-glance-config--peer-retries)))))))))))))
+
 (defun org-glance-config:refresh (graph &optional saved)
-  "Observe GRAPH's JSON configuration and publish a valid coherent reload.
+  "Observe GRAPH's JSON configuration and return its current settings.
 Reload errors retain usable previous settings and warn, or signal.
 SAVED is a private (snapshot . validated-settings) receipt, reused only with
 a compatible layout and a matching exact byte revision."
   (let* ((held (org-glance-graph:-config graph))
          (previous (unless (eq held :unread) held))
          (previous-snapshot (and previous (org-glance-config--observation-snapshot previous)))
+         (previous-path (org-glance-config--observed-path previous))
          (compatible (and previous (org-glance-config--compatible-settings-p
-                                    (org-glance-config--observation-settings previous)))))
+                                    (org-glance-config--observation-settings previous))))
+         candidate)
     (condition-case err
         (let* ((root (org-glance-graph:directory graph))
+               (path (file-truename (org-glance-config-file:path root)))
                (snapshot (org-glance-config-file:read root (car saved)))
-               (snapshot (org-glance-config--offer-migration
-                          root snapshot))
-               (revision (org-glance-config-file:revision snapshot))
-               (next (if (and compatible
-                              (equal revision (org-glance-config-file:revision previous-snapshot)))
-                         previous
-                       (org-glance-config--prepare
-                        snapshot (and saved
+               (snapshot (org-glance-config--offer-migration root snapshot))
+               (revision (org-glance-config-file:revision snapshot)))
+          (setq candidate
+                (if (and compatible (equal path previous-path)
+                         (equal revision (org-glance-config-file:revision previous-snapshot)))
+                    previous
+                  (org-glance-config--prepare
+                   snapshot path (and saved
                                       (equal revision (org-glance-config-file:revision (car saved)))
                                       (cdr saved)))))
-               (settings (org-glance-config--publish graph next previous :reconcile t)))
-          (setf (org-glance-graph:-config-error graph) nil)
-          settings)
+          (org-glance-config--publish graph candidate previous :validated t)
+          (when (and (or (not (eq candidate previous))
+                         (gethash graph org-glance-config--peer-retries))
+                     (eq candidate (org-glance-graph:-config graph)))
+            (org-glance-config--publish-peers graph candidate)))
       (error
-       (setf (org-glance-graph:-config graph) held)
-       (let ((fallback (if compatible previous
-                         (when previous-snapshot
-                           (condition-case nil
-                               (org-glance-config--prepare previous-snapshot)
-                             (org-glance-config-error nil))))))
-         (unless fallback (signal (car err) (cdr err)))
-         (let ((message (format "Configuration reload failed; previous settings retained: %s"
-                                (error-message-string err))))
-           (unless (equal message (org-glance-graph:-config-error graph))
-             (display-warning 'org-glance message))
-           (setf (org-glance-graph:-config-error graph) message))
-         (org-glance-config--publish graph fallback previous))))))
+       (let ((active (org-glance-graph:-config graph)))
+         (when (or (eq active held) (eq active candidate))
+           (setf (org-glance-graph:-config graph) held)
+           (let ((fallback (if compatible previous
+                             (when previous-snapshot
+                               (condition-case nil
+                                   (org-glance-config--prepare previous-snapshot previous-path)
+                                 (org-glance-config-error nil))))))
+             (unless fallback (signal (car err) (cdr err)))
+             (org-glance-config--warn-reload graph err)
+             (org-glance-config--publish graph fallback previous))))))
+    (org-glance-config--observation-settings (org-glance-graph:-config graph))))
 
 (cl-defun org-glance-config:set-tree-setting (graph key value &key expected)
   "Write known tree setting KEY to VALUE in GRAPH at revision EXPECTED."

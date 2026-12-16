@@ -94,6 +94,7 @@ argument in [[file:proposals][docs/proposals/]].
    current-byte digest match and a compatible record layout; saved receipts survive failed application.
    Live settings layout changes rebuild the observation and its dependency keys from current JSON, or restore a usable last-good snapshot on reload failure.
    Typed settings records append slots. Invalidating changes that preserve record length require an explicit compatibility marker.
+   A validated revision refreshes open trees observing the same settings file. Each tree queues reconciliation only when its parsing dependencies change. The initiating tree retries a failed peer on the next validated refresh.
    Other legacy configuration writers await
    the coordinated JSON cutover; see
    [[file:proposals/2026-10-18-json-settings-share-one-file.partial.org][the partial migration]].
