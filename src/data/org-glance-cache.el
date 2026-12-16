@@ -1653,9 +1653,16 @@ ATTEST records a verified writer's override of HEADLINE's parsed facts."
     (json-serialize record)))
 
 (defun org-glance-cache--record-declarations (record)
-  "Return RECORD's source declaration spans, or :missing for older records."
+  "Return RECORD's source declaration spans, or :missing when unusable."
   (let ((declarations (plist-get record :_orgTodo)))
-    (if (vectorp declarations) (mapcar (lambda (entry) (append entry nil)) declarations)
+    (if (and (vectorp declarations)
+             (cl-every (lambda (entry)
+                         (and (vectorp entry) (= (length entry) 3)
+                              (natnump (aref entry 0)) (natnump (aref entry 1))
+                              (<= (aref entry 0) (aref entry 1))
+                              (stringp (aref entry 2))))
+                       declarations))
+        (mapcar (lambda (entry) (append entry nil)) declarations)
       :missing)))
 
 (cl-defstruct (org-glance-cache--receipt-entry
@@ -1726,19 +1733,6 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
                                                         (org-glance-cache--todo-heading-boundary))))
                    org-glance-cache--classification-contexts)))))
 
-(defun org-glance-cache--classified-declarations (record)
-  "Validate RECORD's declaration spans before using them for classification."
-  (let ((declarations (plist-get record :_orgTodo)))
-    (if (and (vectorp declarations)
-             (cl-every (lambda (entry)
-                         (and (vectorp entry) (= (length entry) 3)
-                              (natnump (aref entry 0)) (natnump (aref entry 1))
-                              (<= (aref entry 0) (aref entry 1))
-                              (stringp (aref entry 2))))
-                       declarations))
-        (mapcar (lambda (entry) (append entry nil)) declarations)
-      :missing)))
-
 (defun org-glance-cache--usable-heading-receipt-p (heading)
   "Return non-nil if HEADING has the source receipt's validated shape."
   (and (vectorp heading) (memq (length heading) '(4 5))
@@ -1765,7 +1759,7 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
              (ignore-errors
                (let* ((record (json-parse-string payload :object-type 'plist))
                       (base (org-glance-headline-metadata:deserialize record))
-                      (declarations (org-glance-cache--classified-declarations record))
+                      (declarations (org-glance-cache--record-declarations record))
                       (heading (and (listp declarations) (plist-get record :_orgHeading)))
                       (usable (org-glance-cache--usable-heading-receipt-p heading))
                       (source (and usable (= (length heading) 5) (aref heading 4))))
