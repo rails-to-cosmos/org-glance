@@ -5,6 +5,12 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.67.0.0.20261216.0
+
+** Changed
+
+- =org-glance-cache-classify-on-read= defaults to =t=. Run =M-x org-glance-rebuild-cache= to populate receipts on existing trees or set the option to =nil= to keep committed classifications until reconciliation.
+
 * 1.66.1.0.20261216.0
 
 ** Fixed

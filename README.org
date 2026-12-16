@@ -84,21 +84,21 @@ org-glance indexes the link as a typed edge and can show it as a table column.
 - =org-glance-filter-spec= sets the filter applied to every view.
 - =org-glance-repeat-history-depth= controls retained occurrence snapshots.
 
-** Try immediate workflow updates
+** Immediate workflow updates
 
-By default, readers keep the last committed classification while a settings
-change is being indexed. To see eligible headings change as soon as Emacs
-reads the new settings, put this in your configuration.
+When Emacs reads new settings, it reinterprets eligible cached headings
+by default. Older rows and possible radio links still rely on background
+reconciliation. Run =M-x org-glance-rebuild-cache= once per existing tree
+to populate heading receipts, then check =M-x org-glance-cache-status=.
+
+The first change affecting many headings can pause Emacs. To keep the last
+committed interpretation until reconciliation completes, set
 
 #+begin_src emacs-lisp
-(setq org-glance-cache-classify-on-read t)
+(setq org-glance-cache-classify-on-read nil)
 #+end_src
 
-Run =M-x org-glance-rebuild-cache= once per existing tree to populate its
-private cache. =M-x org-glance-cache-status= reports the current state. Older rows and
-headings with possible radio links still rely on background reconciliation.
-The first change affecting many headings can pause Emacs. See
-[[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][measurements and storage costs]].
+See the [[file:docs/system-design/2026-12-16-o4-system-design.md][workflow walkthrough]] for eligibility, recovery and measured costs.
 
 * Plugins
 

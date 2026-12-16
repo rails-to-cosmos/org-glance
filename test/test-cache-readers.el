@@ -290,6 +290,21 @@
             (should (= 2 scans)))
         (sqlite-close writer)))))
 
+(ert-deftest org-glance-test:cache-classifies-by-default ()
+  "A workflow edit affects default reads before the committed rows refresh."
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test:publish-config graph "{\"format\":1}")
+      (org-glance-graph:add graph (org-glance-test:headline "a" "* PLAN Alpha"))
+      (org-glance-test:publish-config graph
+       "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+      (cl-flet ((state ()
+                  (org-glance-headline-metadata:state
+                   (org-glance-graph:live-meta graph "a"))))
+        (should (equal "PLAN" (state)))
+        (let ((org-glance-cache-classify-on-read nil))
+          (should (equal "" (state))))))))
+
 (ert-deftest org-glance-test:classified-picker-reuses-committed-receipts ()
   "Reuse decoded rows and parse only newly recognized heading forms."
   (org-glance-test:with-graph graph
