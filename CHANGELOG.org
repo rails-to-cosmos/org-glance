@@ -5,6 +5,8 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.66.0.0.20261216.0
+
 ** Added
 
 - =org-glance-cache-classify-on-read= lets eligible cached headings follow workflow changes immediately after settings refresh. Enable it before running =M-x org-glance-rebuild-cache= on an existing tree.

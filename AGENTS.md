@@ -1,7 +1,5 @@
 # org-glance — working conventions
 
-`CLAUDE.md` is a symlink to this file.
-
 ## Commit gate
 
 Before every commit, run focused correctness tests and all applicable performance checks for each changed behavior.
