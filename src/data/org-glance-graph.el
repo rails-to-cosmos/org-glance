@@ -13,6 +13,7 @@
 (require 'org-glance-storage)
 
 (declare-function org-glance-cache:headline "org-glance-cache")
+(declare-function org-glance-cache:live-headlines "org-glance-cache")
 (declare-function org-glance-cache:material-state "org-glance-cache")
 (declare-function org-glance-cache:material-content "org-glance-cache" (graph id))
 
@@ -149,7 +150,7 @@ Lists become vectors, the only shape `json-serialize' writes as an array."
                                   value)))
     (_ value)))
 
-(cl-defun org-glance-headline-metadata--decode (kind value)
+(defsubst org-glance-headline-metadata--decode (kind value)
   "Coerce deserialized VALUE per DECODE kind KIND.
 Edge kinds canonicalize to dash-slugs here (invariant 13)."
   (let ((value (unless (eq value :null) value)))
@@ -202,6 +203,11 @@ Total over fresh symbol tags and deserialized strings, even in a vector."
            for value = (cl-struct-slot-value 'org-glance-headline-metadata slot metadata)
            append (list json (org-glance-headline-metadata--encode encode value))))
 
+(defconst org-glance-headline-metadata--decode-fields
+  (cl-loop for (slot json _from _encode decode) in org-glance-headline-metadata:fields
+           collect (list (intern (concat ":" (symbol-name slot))) json decode))
+  "Constructor keywords and decode kinds derived from the metadata schema.")
+
 (cl-defun org-glance-headline-metadata:deserialize (data)
   "Decode DATA, treating stored `glance:' links as relations on read.
 Older records classified those links as plain links; this leaves the WAL
@@ -217,14 +223,14 @@ untouched while making their relation view current (invariant 5)."
     (setq edges (nreverse edges)
           plain (nreverse plain))
     (apply #'make-org-glance-headline-metadata
-           (cl-loop for (slot json _from _encode decode) in org-glance-headline-metadata:fields
-                    for value = (org-glance-headline-metadata--decode
-                                 decode (plist-get data json))
-                    append (list (intern (concat ":" (symbol-name slot)))
-                                 (pcase slot
-                                   ('relations (delete-dups (append value edges)))
-                                   ('links plain)
-                                   (_ value)))))))
+           (cl-loop for (keyword json decode) in org-glance-headline-metadata--decode-fields
+                    collect keyword
+                    collect (if (eq keyword :links) plain
+                              (let ((value (org-glance-headline-metadata--decode
+                                            decode (plist-get data json))))
+                                (if (eq keyword :relations)
+                                    (delete-dups (append value edges))
+                                  value)))))))
 
 (cl-defun org-glance-headline-metadata:done? (metadata)
   "Non-nil if METADATA's state is a done keyword (per `org-done-keywords')."
@@ -451,17 +457,19 @@ a seal or a compaction on any clock (invariant 7)."
 
 (cl-defun org-glance-graph--cache-records (graph records)
   "Install GRAPH's read cache from latest WAL RECORDS."
-  (let ((by-id (make-hash-table :test 'equal)))
+  (let ((by-id (make-hash-table :test 'equal))
+        (live-by-id (make-hash-table :test 'equal))
+        live)
     (dolist (record records)
-      (puthash (plist-get record :id) record by-id))
+      (let ((id (plist-get record :id)))
+        (puthash id record by-id)
+        (unless (plist-get record :tombstone)
+          (let ((metadata (org-glance-headline-metadata:deserialize record)))
+            (puthash id metadata live-by-id)
+            (push metadata live)))))
     (setf (org-glance-graph:-meta-cache graph)
           (list :snapshot (org-glance-graph--store-snapshot graph)
-                :by-id by-id
-                :live (nreverse
-                       (cl-loop for record in records
-                                unless (plist-get record :tombstone)
-                                collect (org-glance-headline-metadata:deserialize
-                                         record)))))))
+                :by-id by-id :live-by-id live-by-id :live live))))
 
 (cl-defun org-glance-graph--patch-cache (graph records)
   "Fold just-appended RECORDS into GRAPH's read cache, then re-stamp its snapshot.
@@ -470,7 +478,8 @@ cold.  An unknown id is pushed onto LIVE, which is newest-first; a live id is
 replaced in place; a tombstone leaves LIVE and stays in BY-ID (invariant 30).
 A re-added tombstoned id, its first-sighting slot gone, or any other doubt
 invalidates the cache instead."
-  (when-let* ((cache (org-glance-graph:-meta-cache graph)))
+  (when-let* ((cache (org-glance-graph:-meta-cache graph))
+              (live-by-id (plist-get cache :live-by-id)))
     (let ((by-id (plist-get cache :by-id))
           (live (plist-get cache :live))
           (bail nil))
@@ -484,34 +493,32 @@ invalidates the cache instead."
                     (setq bail t))
                    (t
                     (puthash id record by-id)
-                    (cond
-                     ((plist-get record :tombstone)
-                      (setq live (cl-remove-if
-                                  (lambda (m) (equal id (org-glance-headline-metadata:id m)))
-                                  live)))
-                     ((null prev)
-                      (push (org-glance-headline-metadata:deserialize record) live))
-                     (t
-                      (let ((cell (cl-member id live :key #'org-glance-headline-metadata:id
-                                             :test #'equal)))
-                        (if cell
-                            (setcar cell (org-glance-headline-metadata:deserialize record))
-                          (setq bail t))))))))
+                    (if (plist-get record :tombstone)
+                        (progn
+                          (remhash id live-by-id)
+                          (setq live (cl-remove-if
+                                      (lambda (m) (equal id (org-glance-headline-metadata:id m)))
+                                      live)))
+                      (let ((metadata (org-glance-headline-metadata:deserialize record)))
+                        (puthash id metadata live-by-id)
+                        (if (null prev)
+                            (push metadata live)
+                          (let ((cell (cl-member id live :key #'org-glance-headline-metadata:id
+                                                 :test #'equal)))
+                            (if cell (setcar cell metadata) (setq bail t)))))))))
       (if bail
           (org-glance-graph--invalidate-cache graph)
         (setf (org-glance-graph:-meta-cache graph)
               (list :snapshot (org-glance-graph--store-snapshot graph)
-                    :by-id by-id
-                    :live live))))))
+                    :by-id by-id :live-by-id live-by-id :live live))))))
 
 (cl-defun org-glance-graph--ensure-cache (graph)
   "Return GRAPH's read cache, rebuilding it iff the store snapshot changed.
-The cache is (:snapshot S :by-id HASH :live LIVE): BY-ID maps each id to its
-latest record, tombstones included; LIVE is the deserialized live metadata,
-newest first. External event reconciliation is owned by the isolated worker."
+BY-ID includes tombstones.  LIVE-BY-ID and the newest-first LIVE list share
+read-only metadata.  The isolated worker reconciles external events."
   (let ((snap (org-glance-graph--store-snapshot graph))
         (cache (org-glance-graph:-meta-cache graph)))
-    (unless (and cache (equal (plist-get cache :snapshot) snap))
+    (unless (and (plist-get cache :live-by-id) (equal (plist-get cache :snapshot) snap))
       (org-glance-graph--cache-records
        graph (car (org-glance-graph--latest-records graph)))
       (setq cache (org-glance-graph:-meta-cache graph)))
@@ -1104,16 +1111,19 @@ Full headlines also persist their contents (invariant 5)."
         (org-glance-graph:insert graph specs)))
     graph))
 
-(declare-function org-glance-cache:family-headline "org-glance-cache" (graph id))
+(declare-function org-glance-cache:family-headline "org-glance-cache" (graph id &optional compatibility))
 
 (cl-defun org-glance-graph:get-headline (graph id)
   "Return the most recent metadata for ID in GRAPH, from the committed cache.
 Return `tombstone' if ID was deleted, or nil if unknown (invariant 30)."
   (cl-check-type graph org-glance-graph)
   (cl-check-type id string)
-  (let* ((record (gethash id (plist-get (org-glance-graph--ensure-cache graph) :by-id)))
+  (let* ((cache (org-glance-graph--ensure-cache graph))
+         (wal (gethash id (plist-get cache :live-by-id)))
+         (record (unless wal (gethash id (plist-get cache :by-id))))
+         (hash (if wal (org-glance-headline-metadata:hash wal) (plist-get record :hash)))
          (family (and (fboundp 'org-glance-cache:family-headline)
-                      (org-glance-cache:family-headline graph id)))
+                      (org-glance-cache:family-headline graph id (stringp hash))))
          (projected (nth 2 family)))
     (cond
      ((and record (plist-get record :tombstone) (not (nth 1 family))) 'tombstone)
@@ -1121,13 +1131,11 @@ Return `tombstone' if ID was deleted, or nil if unknown (invariant 30)."
       (cond
        ((equal "deleted" (car family)) 'tombstone)
        (projected
-        (org-glance-graph--prefer-family-metadata
-         projected
-         (and record (not (plist-get record :tombstone))
-              (org-glance-headline-metadata:deserialize record))))
+        (if (car family)
+            (org-glance-graph--prefer-family-metadata projected wal (nth 3 family))
+          (org-glance-graph--prefer-legacy-heading projected wal)))
        (t nil)))
-     ((null record) nil)
-     (t (org-glance-headline-metadata:deserialize record)))))
+     (t wal))))
 
 (cl-defun org-glance-graph:live-meta (graph id)
   "Return GRAPH's metadata for ID, or nil when unknown or tombstoned.
@@ -1182,14 +1190,61 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
   "Return GRAPH's compatibility-WAL metadata projection."
   (reverse (plist-get (org-glance-graph--ensure-cache graph) :live)))
 
-(cl-defun org-glance-graph--prefer-family-metadata (family wal)
-  "Choose FAMILY unless WAL is a compatible update of the same payload."
-  (if (and wal
-           (or (null (org-glance-headline-metadata:hash wal))
-               (equal (org-glance-headline-metadata:hash family)
-                      (org-glance-headline-metadata:hash wal))))
-      wal
-    family))
+(cl-defun org-glance-graph--repair-heading-facts
+    (metadata &key state title priority commented)
+  "Use reobserved STATE, TITLE, PRIORITY and COMMENTED values in METADATA."
+  (if (and (equal state (org-glance-headline-metadata:state metadata))
+           (equal title (org-glance-headline-metadata:title metadata))
+           (eql priority (org-glance-headline-metadata:priority metadata))
+           (eq commented (org-glance-headline-metadata:commented? metadata)))
+      metadata
+    (let ((record (org-glance-headline-metadata:serialize metadata)))
+      (setq record (plist-put record :state state)
+            record (plist-put record :title title)
+            record (plist-put record :priority priority)
+            record (plist-put record :commented (if commented t :false)))
+      (org-glance-headline-metadata:deserialize record))))
+
+(defun org-glance-graph--with-projected-heading (metadata projection)
+  "Use PROJECTION's heading fields in METADATA."
+  (if (equal metadata projection) metadata
+    (org-glance-graph--repair-heading-facts
+     metadata :state (org-glance-headline-metadata:state projection)
+     :title (org-glance-headline-metadata:title projection)
+     :priority (org-glance-headline-metadata:priority projection)
+     :commented (org-glance-headline-metadata:commented? projection))))
+
+(cl-defun org-glance-graph--prefer-family-metadata (family wal &optional raw-wal)
+  "Choose FAMILY unless WAL is compatible.
+RAW-WAL repairs heading facts in an unprojected, content-hash-matched record."
+  (cond
+   ((null wal) family)
+   ((null (org-glance-headline-metadata:hash wal)) wal)
+   ((equal (org-glance-headline-metadata:hash family)
+           (org-glance-headline-metadata:hash wal))
+    (if raw-wal
+        (org-glance-graph--with-projected-heading wal family)
+      wal))
+   (t family)))
+
+(defun org-glance-graph--prefer-legacy-heading (legacy wal)
+  "Use LEGACY's heading fields when WAL describes the same legacy payload."
+  (if (and legacy wal
+           (org-glance-headline-metadata:hash wal)
+           (equal (org-glance-headline-metadata:hash legacy)
+                  (org-glance-headline-metadata:hash wal)))
+      (org-glance-graph--with-projected-heading wal legacy)
+    wal))
+
+(defun org-glance-graph--compatibility-metadata (family ordinary wal)
+  "Choose FAMILY or enrich compatible WAL heading fields from ORDINARY."
+  (let ((hash (org-glance-headline-metadata:hash wal)))
+    (cond
+     ((null hash) wal)
+     ((not (equal hash (org-glance-headline-metadata:hash family))) family)
+     ((and ordinary (equal hash (org-glance-headline-metadata:hash ordinary)))
+      (org-glance-graph--with-projected-heading wal ordinary))
+     (t wal))))
 
 (cl-defun org-glance-graph:headlines (graph)
   "Return all live headline metadata in GRAPH, latest record per id.
@@ -1201,29 +1256,34 @@ destructively; the read-only structs are shared with the cache."
                          (org-glance-cache:authority graph)))
          (families (plist-get authority :families))
          (projected (plist-get authority :headlines))
-         (states (make-hash-table :test #'equal :size (length families)))
+         (ordinary-rows (plist-get authority :ordinary))
+         (ordinary (when ordinary-rows
+                     (let ((by-id (make-hash-table :test #'equal :size (length ordinary-rows))))
+                       (dolist (meta ordinary-rows by-id)
+                         (puthash (org-glance-headline-metadata:id meta) meta by-id)))))
+         (deleted (make-hash-table :test #'equal))
          (family-rows
           (make-hash-table :test #'equal :size (length projected)))
          (wal-ids (make-hash-table :test #'equal :size (length wal))))
     (dolist (family families)
-      (puthash (car family) (cadr family) states))
+      (when (equal (cadr family) "deleted")
+        (puthash (car family) t deleted)))
     (dolist (meta projected)
       (let ((id (org-glance-headline-metadata:id meta)))
         (unless (gethash id family-rows)
           (puthash id meta family-rows))))
-    (dolist (meta wal)
-      (puthash (org-glance-headline-metadata:id meta) t wal-ids))
     (append
      (delq nil
            (mapcar
             (lambda (meta)
               (let* ((id (org-glance-headline-metadata:id meta))
-                     (state (gethash id states))
-                     (family (gethash id family-rows)))
+                     (family (gethash id family-rows))
+                     (compatible (and ordinary (gethash id ordinary))))
+                (puthash id t wal-ids)
                 (cond
-                 ((equal state "deleted") nil)
-                 (family
-                  (org-glance-graph--prefer-family-metadata family meta))
+                 ((gethash id deleted) nil)
+                 (family (org-glance-graph--compatibility-metadata family compatible meta))
+                 (compatible (org-glance-graph--prefer-legacy-heading compatible meta))
                  (t meta))))
             wal))
      (cl-remove-if
@@ -1249,11 +1309,17 @@ Use precomputed METAS when supplied."
     (org-glance-graph--distinct graph #'org-glance-headline-metadata:tag-strings)))
 
 (cl-defun org-glance-graph:states (graph)
-  "Return the sorted distinct non-empty todo states of GRAPH's live headlines."
-  (org-glance-graph--distinct
-   graph (lambda (meta)
-           (let ((state (org-glance-headline-metadata:state meta)))
-             (when (org-glance--present-string? state) (list state))))))
+  "Return the sorted distinct non-empty todo states of GRAPH's live headlines.
+Use the cache's committed logical rows when its reader is available."
+  (if (fboundp 'org-glance-cache:live-headlines)
+      (org-glance--sorted-distinct
+       (cl-loop for meta in (org-glance-cache:live-headlines graph)
+                for state = (org-glance-headline-metadata:state meta)
+                when (org-glance--present-string? state) collect state))
+    (org-glance-graph--distinct
+     graph (lambda (meta)
+             (let ((state (org-glance-headline-metadata:state meta)))
+               (when (org-glance--present-string? state) (list state)))))))
 
 (defconst org-glance--org-repeater-re "[.+]\\+?0*[1-9][0-9]*[hdwmy]"
   "Matches a nonzero org repeater cookie, such as +1d, ++1w or .+2m.")
@@ -2060,8 +2126,11 @@ Return the live record count."
   "Return a list of `org-glance-headline' parsed from BUFFER."
   (cl-check-type buffer buffer)
   (with-current-buffer buffer
-    (cl-loop for element in (org-element-map (org-element-parse-buffer 'headline) 'headline #'identity)
-             collect (org-glance-headline--from-element element))))
+    (let ((org-priority-regexp org-glance-headline--priority-regexp)
+          (org-element-use-cache nil))
+      (cl-loop for element in (org-element-map (org-element-parse-buffer 'headline)
+                                               'headline #'identity)
+               collect (org-glance-headline--from-element element)))))
 
 (defun org-glance-graph--creation-stamp ()
   "Return now as an inactive org timestamp, glance's `[YYYY-MM-DD Dow HH:MM]'."

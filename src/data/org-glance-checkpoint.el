@@ -271,6 +271,26 @@ Reuse validated TRANSLATIONS.  LOCALIZE translates a path back into GRAPH."
                                   :end (plist-get entry :bytes)
                                   :digest (plist-get entry :sha256)))))
 
+(cl-defun org-glance-checkpoint--legacy-heading-current-p
+    (graph files ordinary wal)
+  "Verify ORDINARY's repaired heading fields against GRAPH's FILES and WAL."
+  (when-let* ((hash (org-glance-headline-metadata:hash wal))
+              ((equal hash (org-glance-headline-metadata:hash ordinary)))
+              (id (org-glance-headline-metadata:id ordinary))
+              (path (f-join (org-glance-graph:headline-data-path graph id) "data.org"))
+              (file (gethash (file-relative-name path (org-glance-graph:directory graph)) files))
+              (payload (org-glance-version--read-payload path))
+              ((equal (org-glance-version--payload-digest payload) (plist-get file :sha256)))
+              (headline (org-glance-graph--parse-blob
+                         graph (org-glance-version--payload-contents payload)))
+              ((equal hash (org-glance-headline:hash headline))))
+    (equal ordinary
+           (org-glance-graph--repair-heading-facts
+            wal :state (org-glance-headline:state headline)
+            :title (org-glance-headline:title headline)
+            :priority (org-glance-headline:priority headline)
+            :commented (org-glance-headline:commented? headline)))))
+
 (defun org-glance-checkpoint--check-wal (graph tables files current)
   "Check TABLES' compatibility rows against GRAPH's WAL in FILES.
 CURRENT maps logical IDs to their immutable current rows."
@@ -298,9 +318,12 @@ CURRENT maps logical IDs to their immutable current rows."
                                     (org-glance-headline-metadata:deserialize
                                      (plist-put (copy-sequence record) :hash hash))))
                         (and projected (equal ordinary projected)
-                             (eq projected
-                                 (org-glance-graph--prefer-family-metadata
-                                  projected wal))))
+                             (equal projected
+                                    (org-glance-graph--prefer-family-metadata
+                                     projected wal t)))
+                        (and (null projected) ordinary wal
+                             (org-glance-checkpoint--legacy-heading-current-p
+                              graph files ordinary wal)))
               (error "Org-glance: checkpoint compatibility WAL changed: %s" id))))))))
 
 (defun org-glance-checkpoint--recovery-payload-current-p
@@ -312,6 +335,10 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
            (contents (org-glance-version--payload-contents payload))
            (version (make-org-glance-version
                      :kind 'snapshot :valid (equal digest source-digest)))
+           (org-glance-cache-classify-on-read
+            (and projection
+                 (plist-member (json-parse-string (cadr projection) :object-type 'plist)
+                               :_orgHeading)))
            (observation
             (org-glance-cache--payload-observation graph id version (cons t contents))))
       (and (equal digest (org-glance-version--payload-digest payload))
@@ -331,7 +358,8 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
          (projections (make-hash-table :test #'equal))
          (current (make-hash-table :test #'equal))
          (events (make-hash-table :test #'equal)))
-    (unless (equal (list (list 1 1 (or (org-glance-config:cache-key graph) "")))
+    (unless (equal (list (list 1 org-glance-cache--configuration-format
+                               (or (org-glance-config:cache-key graph) "")))
                    (org-glance-checkpoint--table-rows
                     tables "configuration_dependency" "singleton" "format" "fingerprint"))
       (error "Org-glance: refresh configuration before using this checkpoint"))

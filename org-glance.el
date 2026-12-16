@@ -309,9 +309,10 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
     count))
 
 (cl-defun org-glance--reindex-batch
-    (directory &optional (worker #'org-glance--reindex-now))
-  "Run WORKER on DIRECTORY in this batch Emacs and report its headline count."
-  (let ((org-glance-graph-after-open-functions nil))
+    (directory &optional (worker #'org-glance--reindex-now) classify)
+  "Run WORKER on DIRECTORY, recording heading receipts with CLASSIFY."
+  (let ((org-glance-graph-after-open-functions nil)
+        (org-glance-cache-classify-on-read classify))
     (let ((n (funcall worker directory)))
       (princ (format "org-glance: re-indexed %d headline(s).\n" n))
       n)))
@@ -366,20 +367,22 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
                            (sxhash-equal directory))))
                  (_ (with-current-buffer buffer
                       (let ((inhibit-read-only t)) (erase-buffer))))
+                 (classify org-glance-cache-classify-on-read)
                  (process
                   (make-process
                    :name "org-glance-reindex"
                    :buffer buffer
                    :command
                    (org-glance--batch-worker-command
-                    'org-glance--reindex-batch (list directory worker))
+                    'org-glance--reindex-batch
+                    (list directory worker classify))
                    :connection-type 'pipe
                    :coding 'utf-8-unix
                    :noquery t
                    :sentinel
                    (lambda (process event)
-                     (org-glance--reindex-finished
-                      directory graph process event)))))
+                     (let ((org-glance-cache-classify-on-read classify))
+                       (org-glance--reindex-finished directory graph process event))))))
             (puthash directory process org-glance--reindex-processes)
             (process-put process 'org-glance-index-worker worker)
             (message "org-glance: index rebuild started")

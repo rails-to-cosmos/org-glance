@@ -300,13 +300,13 @@ Signal a `user-error' when CONFIG has no capture entry."
         (goto-char (point-min))
         (org-entry-delete nil property))
       (goto-char (point-min))
-      ;; `org-edit-headline' overwrites a `%?' in the heading, so only a
-      ;; capture point BELOW it counts.
+      ;; A capture point in the title is replaced with the title.
       (let ((skeleton-has-point (save-excursion
                                   (end-of-line)
                                   (s-contains? "%?" (buffer-substring-no-properties
                                                      (point) (point-max))))))
-        (org-edit-headline (concat title (if skeleton-has-point "" "%?")))
+        (org-glance-headline--edit-title
+         (org-glance-headline:at-point) (concat title (if skeleton-has-point "" "%?")))
         (goto-char (point-min))
         (org-set-tags (mapcar #'org-glance-tag:to-string tags)))
       (s-trim-right (buffer-substring-no-properties (point-min) (point-max))))))

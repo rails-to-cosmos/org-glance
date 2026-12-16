@@ -1079,3 +1079,36 @@ the rest, and drops it once deleted or no longer matching the filter."
 
 (provide 'test-table)
 ;;; test-table.el ends here
+
+(defun org-glance-test--stale-table-settings (graph recognized)
+  (org-glance-test:publish-config
+   graph (if recognized "{\"format\":1,\"todoCycles\":[{\"active\":[\"GAINS\"]}]}"
+           "{\"format\":1}")))
+(defun org-glance-test--stale-table-unchanged (column recognized during)
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+      (org-glance-test--stale-table-settings graph recognized)
+      (org-glance-graph:add graph (org-glance-graph--parse-blob graph
+                                  "* GAINS [#B] Sample :work:\n:PROPERTIES:\n:ORG_GLANCE_ID: item\n:END:\nBody stays\n"))
+      (org-glance-cache:reconcile-inventory graph t)
+      (org-glance-test:with-table (graph 'work)
+        (org-glance-test:goto-cell "item" column)
+        (let ((before (org-glance-graph:get-content graph "item"))
+              (offered 'unasked))
+          (unless during (org-glance-test--stale-table-settings graph (not recognized)))
+          (cl-letf (((symbol-function 'read-string)
+                     (lambda (_prompt &optional initial &rest _)
+                       (setq offered initial)
+                       (when during (org-glance-test--stale-table-settings graph (not recognized)))
+                       (or initial ""))))
+            (condition-case err
+                (org-glance-table--act-edit graph "item")
+              (user-error (message "Refusal: %s" (error-message-string err)))))
+          (should-not (eq offered 'unasked))
+          (should (equal before (org-glance-graph:get-content graph "item"))))))))
+(ert-deftest org-glance-test:stale-table-title-lose-state () (org-glance-test--stale-table-unchanged "title" t nil))
+(ert-deftest org-glance-test:stale-table-title-gain-state () (org-glance-test--stale-table-unchanged "title" nil nil))
+(ert-deftest org-glance-test:stale-table-priority-lose-state () (org-glance-test--stale-table-unchanged "priority" t nil))
+(ert-deftest org-glance-test:stale-table-priority-gain-state () (org-glance-test--stale-table-unchanged "priority" nil nil))
+(ert-deftest org-glance-test:stale-table-title-during-prompt () (org-glance-test--stale-table-unchanged "title" t t))
+(ert-deftest org-glance-test:stale-table-priority-during-prompt () (org-glance-test--stale-table-unchanged "priority" t t))

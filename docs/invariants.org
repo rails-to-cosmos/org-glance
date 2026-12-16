@@ -1060,7 +1060,8 @@ three saves per fixture. Baseline:
 
 * Indexed point-read performance contracts
 
-- =graph-point-read-work-contract= bounds 100 warm logical IDs to 100 family queries and 100 projection decodes, with zero full-authority reads; WAL tombstones, revival and metadata precedence remain invariant 30.
+- =graph-point-read-work-contract= bounds 100 warm logical IDs to 100 joined family/projection queries and 100 projection decodes, with zero repeat WAL deserializations or full-authority reads; WAL tombstones, revival and metadata precedence remain invariant 30.
+- =authority-reuses-pinned-reader= covers reuse within the committed SQLite generation and invalidation on a peer commit.
 - =cache-point-addresses-use-indexes= checks the logical/role index and query plans for logical IDs, exact versions, logical address resolution and rejected-version paths.
 - At N=1,000, three alternating process pairs from =python3 tools/bench.py graph --baseline 530d439 --quick --samples 3 --pairs 3= compile both revisions and measure 100 compatibility lookups at 1,607.66 → 15.96 ms and 100 SQLite UI lookups at 21.27 → 10.92 ms; baseline [[https://github.com/rails-to-cosmos/org-glance/commit/530d439][530d439]].
 
@@ -1148,6 +1149,16 @@ three saves per fixture. Baseline:
 49. Canonical layout versions use =meta/SCHEMA=; private cache versions use SQLite =user_version=; ordered migrations commit after success, preserve immutable event bytes and admitted evidence, and refuse unsupported future schemas.
 50. Empty searchable projections with current configuration await pending reconciliation and verify canonical inventory before reporting emptiness; stale indexes repair automatically, while empty graphs, filter misses and failed repairs have distinct messages.
     A configuration-stale committed empty projection returns immediately and reports its status.
+    With =org-glance-cache-classify-on-read=, heading receipts derive state, fallback title, priority and COMMENT from current settings. Older receipts and possible radio links retain their committed classification.
+    Heading receipts are written only in the opt-in mode, including by refresh, reindex and rebuild workers.
+    State choices use committed logical rows and verify or repair a missing logical projection.
+    A priority cookie occupies the heading prefix immediately after stars and any recognized TODO state. A later cookie remains title text.
+    Ordinary publications preserve the writer's heading fields. Compatibility reads consult the ordinary shadow of the current event when its SHA-256 digest matches.
+    The parser dependency format invalidates stale heading interpretations for staged background publication. Settings and parser reconciliation correct heading fields for content-hash-matched WAL rows and preserve legacy tombstones.
+    A cold projection reobserves content-hash-matched WAL headings before certifying current settings.
+    Opt-in reads use the current event's exact ordinary shadow when its projection and digest are valid.
+    Opt-in maintenance retains writer heading overrides only with a prior exact-source receipt and unchanged parsed heading facts.
+    Checkpoint recovery verifies exact projected payload bytes under the recorded heading receipt mode.
 
 - =storage-adoption-is-idempotent-and-preserves-canonical-bytes= verifies layout 0→1, missing-step refusal, retry and unchanged MANIFEST/event bytes.
 - =storage-refuses-future-canonical-formats= refuses newer store markers, MANIFESTs and event envelopes before canonical publication.
@@ -1161,6 +1172,20 @@ three saves per fixture. Baseline:
 - =storage-format-checks-are-per-operation= requires one preflight per batched mutation; =cache-current-schema-skips-creation-work= forbids DDL in healthy writes and restores missing derived tables.
 - =cache-read-migrates-schema-and-configuration-together= requires schema migration before metadata returns and eventual configuration publication.
 - =org-glance-config-test-stale-empty-projection-serves-committed-rows= requires an immediate empty result while a worker is gated.
+- =read-classification-points= and =read-classification-filtered-pickers= compare classification before and after the same snapshots reconcile.
+- =bulk-heading-classification-family= and =bulk-heading-classification-legacy= require point and bulk compatibility readers to agree before reconciliation.
+- =cold-heading-recovery-family= and =cold-heading-recovery-legacy= compare reopened compatibility reads after a settings change.
+- =writer-heading-opt-in= and =writer-heading-reclassifies-after-source-recognition-changes= exercise writer overrides with unchanged and changed source recognition.
+- =read-classification-current-event-owns-override= distinguishes overrides on successive identical snapshot bodies.
+- =read-classification-preserves-picker-order= pins ordinary row order across filtered and unfiltered reads in both receipt modes.
+- =read-classification-preserves-override-on-reconcile= and =read-classification-preserves-override-on-refresh= retain exact writer overrides after unrelated settings edits.
+- =read-classification-does-not-attest-carried-wal= verifies a partial write and settings reversal through a forced census.
+- =read-classification-receipts-opt-in= and the refresh, reindex and rebuild worker cases verify heading receipt presence in both modes.
+- =read-classification-state-choices-after-graph-add= and =read-classification-state-choices-after-direct-event= verify committed state choices without exact-only rows.
+- =heading-priority-transition= compares state, title, priority and COMMENT across hot and reconciled recognition changes.
+- =heading-priority-old-family-generation= and =heading-priority-old-legacy-generation= cover stale private projections and unchanged WAL bytes.
+- =heading-priority-material-file-local-lf= and =heading-priority-material-file-local-crlf= preserve source declarations, COMMENT, tags and line endings during Material edits.
+- The stale Table prompt cases preserve source bytes when title or priority input matches the offered field.
 - Final correctness validation runs 783 ERT tests: 777 passes, six fixture/platform skips, zero failures; 33 production files compile warning-free.
 - Five alternating compiled process pairs against =113814b= at N=100 and five samples retain equal fingerprints and semantic work; compatibility lookups measure 20.006→17.777 ms per 100 and materialize measures 5.149→5.151 ms.
 - The same comparison measures compaction 2.677→2.814 ms (paired 95% delta interval +0.032…+0.244 ms) and plain editor open 2.078→2.150 ms (+0.008…+0.101 ms); warm editor lookups increase below one microsecond; the user accepted these latency costs on 2026-11-09.

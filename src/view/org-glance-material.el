@@ -349,6 +349,7 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
         (when seal (org-glance-headline--crypt-upgrade-legacy))
         (goto-char (point-min))
         (when reserved
+          (org-glance-material--goto-first-heading)
           (let ((splice (org-glance-material--drawer-splice
                          (apply #'concat reserved))))
             (goto-char (car splice))
@@ -1445,10 +1446,8 @@ Its `org-add-log-note' would run after the kill and error on the dead marker;
     (set-marker org-log-note-marker nil)
     (message "org-glance: pending log note dropped (its buffer was killed)")))
 
-(cl-defun org-glance-material--goto-first-heading ()
-  "Move point to the first heading of the current buffer."
-  (goto-char (point-min))
-  (unless (org-at-heading-p) (outline-next-heading)))
+(defalias 'org-glance-material--goto-first-heading
+  #'org-glance-headline--goto-first-heading)
 
 (defun org-glance-material--require-logical (id)
   "Refuse a version Row ID where a logical mutation is required."
@@ -1620,11 +1619,24 @@ has unsaved edits (invariant 11).  Return non-nil when the tags changed."
           (user-error "org-glance: %s has unsaved edits or pending work" id))))
     existing))
 
-(cl-defun org-glance-material--replace-headline (graph id transform &key sealed)
+(defun org-glance-material--edit-heading (source headline transform)
+  "Apply TRANSFORM to SOURCE's first heading using parsed HEADLINE."
+  (org-glance-headline:with-contents source
+    (org-glance-material--goto-first-heading)
+    (let ((end (line-end-position)))
+      (save-restriction
+        (when (and (eq (char-before end) ?\r) (eq (char-after end) ?\n))
+          (setq end (1- end)))
+        (narrow-to-region (line-beginning-position) end)
+        (funcall transform headline)))
+    (buffer-string)))
+
+(cl-defun org-glance-material--replace-headline (graph id transform &key sealed heading)
   "Apply TRANSFORM to GRAPH's clean headline ID and save its logical editor.
 Return the transformed headline.  SEALED supplies ciphertext to crypt
-transforms.  Preserve existing editors and refuse unsaved edits; retain any
-draft whose publication fails."
+transforms.  With HEADING, TRANSFORM edits just the first heading line in a
+scratch buffer.  Preserve existing editors and refuse unsaved edits; retain
+any draft whose publication fails."
   (let* ((existing (org-glance-material--assert-clean graph id))
          (buffer (org-glance-material:open graph id)))
     (unwind-protect
@@ -1633,9 +1645,16 @@ draft whose publication fails."
             (widen)
             (let* ((encrypted org-glance-material--encrypted)
                    (serialized (org-glance-material--serialize :seal sealed))
-                   (headline (org-glance-headline--from-string (car serialized)))
-                   (new (funcall transform headline))
-                   (content (org-glance-headline:contents new))
+                   (org-glance-config--pending-context org-glance-config--org-context)
+                   (org-todo-keywords (org-glance-tag-config:cycle->keywords-or
+                                       org-glance-material--cycle org-todo-keywords))
+                   (source (car serialized))
+                   (headline (org-glance-headline--from-string source))
+                   (edited (when heading
+                             (org-glance-material--edit-heading source headline transform)))
+                   (new (if edited (org-glance-headline--from-string edited)
+                          (funcall transform headline)))
+                   (content (or edited (org-glance-headline:contents new)))
                    (managed org-glance-material--managed-keys)
                    reserved drawer endings mixed)
               (with-temp-buffer
@@ -1723,20 +1742,42 @@ The blob is copied verbatim minus ORG_GLANCE_HASH; snapshots stay behind."
     new-id))
 
 (cl-defun org-glance-material:set-title (graph id title)
-  "Set headline ID's heading TITLE in GRAPH; state, priority and tags stay."
+  "Set ID's heading TITLE in GRAPH, preserving its metadata prefix and tags."
   (org-glance-material--replace-headline
    graph id
-   (lambda (headline)
-     (org-glance-headline--map-contents headline
-       (org-edit-headline title)))))
+   (lambda (headline) (org-glance-headline--edit-title headline title))
+   :heading t))
 
 (cl-defun org-glance-material:set-priority (graph id priority)
-  "Set headline ID's PRIORITY cookie (a character) in GRAPH; nil clears it."
+  "Set ID's prefix PRIORITY cookie in GRAPH; nil clears that cookie."
   (org-glance-material--replace-headline
    graph id
    (lambda (headline)
-     (org-glance-headline--map-contents headline
-       (org-priority (or priority 'remove))))))
+     (unless org-priority-enable-commands
+       (user-error "Priority commands are disabled"))
+     (let* ((value (if (and (integerp priority) (<= ?a priority ?z))
+                       (upcase priority)
+                     priority))
+            (cookie (when value
+                      (unless (and (integerp value)
+                                   (<= org-priority-highest value org-priority-lowest)
+                                   (or (<= 0 value 64) (<= ?A value ?Z)))
+                        (user-error "Invalid priority: %s" priority))
+                      (if (<= value 64)
+                          (number-to-string value)
+                        (char-to-string value)))))
+       (org-glance-headline--goto-priority headline)
+       (cond
+        ((looking-at org-glance-headline--priority-regexp)
+         (if cookie
+             (replace-match cookie t t nil 2)
+           (replace-match "" t t)))
+        (cookie
+         (unless (memq (char-before) '(?\s ?\t))
+           (insert " "))
+         (insert (concat "[#" cookie "]"))
+         (unless (eolp) (insert " "))))))
+   :heading t))
 
 (cl-defun org-glance-material:set-property (graph id property value)
   "Set headline ID's drawer PROPERTY to VALUE in GRAPH; blank VALUE deletes it.

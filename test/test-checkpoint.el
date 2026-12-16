@@ -545,3 +545,14 @@
         (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))))))
 
 ;;; test-checkpoint.el ends here
+
+(defun org-glance-test--checkpoint-recovery-receipt (enabled)
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "abc" "* Original"))
+    (let ((file (org-glance-graph:content-path graph "abc")))
+      (org-glance--atomic-write file (org-glance-test:org-with-id "* Recovery" "abc"))
+      (let ((org-glance-cache-classify-on-read enabled)) (org-glance-cache:rebuild graph))
+      (let ((org-glance-cache-classify-on-read (not enabled)))
+        (should (org-glance-checkpoint:seal graph "test-writer"))))))
+(ert-deftest org-glance-test:checkpoint-recovery-seals-stored-heading-receipt () (org-glance-test--checkpoint-recovery-receipt t))
+(ert-deftest org-glance-test:checkpoint-recovery-seals-without-heading-receipt () (org-glance-test--checkpoint-recovery-receipt nil))
