@@ -2,7 +2,7 @@
 #+DATE: 2026-12-06
 #+STATUS: blocked
 
-The [[file:../tasks/macos-clipboard-2026-12-07/probes/protocol.org][generation-scoped protocol controls]] and [[file:../tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][server method inspection]]
+The [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/probes/protocol.org][generation-scoped protocol controls]] and [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][server method inspection]]
 leave owner-death cleanup unresolved. The approved [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability proposal]]
 refuses macOS confidential copy before changing the pasteboard or sending text
 to a helper. Restoring publication remains blocked.
@@ -31,7 +31,7 @@ termination. The independent probes use named pasteboards and synthetic text.
 
 * Evidence
 
-- [[file:../tasks/review-until-clean-2026-12-06/conversation/mac-native-ownership.org][Independent native probes and API references]].
+- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/review-until-clean-2026-12-06/conversation/mac-native-ownership.org][Independent native probes and API references]].
 - Publisher and guardian at =src/view/org-glance-clipboard-osx.el:36=
   ([[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/view/org-glance-clipboard-osx.el#L36][baseline source]]).
 - Native expiry and termination assertions at =test/test-clipboard.el:259=
@@ -51,7 +51,7 @@ contract.
 
 * Follow-up, 2026-12-07
 
-The [[file:../tasks/macos-clipboard-2026-12-07/task.org][native follow-up]] confirms that private AppKit server expiration survives
+The [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/task.org][native follow-up]] confirms that private AppKit server expiration survives
 publisher death and preserves replacements at the configured deadline. It
 refuses shortening or renewal after publication and does not satisfy prompt
 cleanup after an early death. Core Pasteboard rejects guardian writes with

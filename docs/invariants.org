@@ -1075,7 +1075,7 @@ three saves per fixture. Baseline:
 - The graph harness prepares one superseded WAL record before compaction; its fixture oracle verifies N+1 input records reduce to N live records.
 - Three compiled process pairs against =530d439= measure real N=1,000 compaction at 8.694 → 8.328 ms with equal input/live work; the prior post-reindex no-op row is retired.
 
-- Review candidate =8199d7d6= against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]: three alternating five-sample pairs retain equal work across twenty quick workloads and all fourteen supplied result fingerprints; N=1,000 insertion measures 14,728.53→14,639.10 ms, paired 95% interval −89.43…+90.36 ms ([[file:tasks/review-until-clean-2026-12-06/conversation/performance.org][measurements]]).
+- Review candidate =8199d7d6= against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]: three alternating five-sample pairs retain equal work across twenty quick workloads and all fourteen supplied result fingerprints; N=1,000 insertion measures 14,728.53→14,639.10 ms, paired 95% interval −89.43…+90.36 ms ([[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/review-until-clean-2026-12-06/conversation/performance.org][measurements]]).
 
 * Timing instrumentation contracts
 
@@ -1288,8 +1288,8 @@ three saves per fixture. Baseline:
 - Reloading =org-glance-cache= retires pooled readers and closes active connections after their leases end.
 - =classified-frame-isolates-nested-point-parser= preserves held, nested and later rows across parser reentry.
 - =classified-picker-reuses-committed-receipts= requires one scratch buffer on first reclassification, zero metadata conversions and zero repeat parses.
-- [[file:tasks/o4-classification/results.org][10000-family measurements]] show 60.507 ms median for alternating workflow picker reads, 423.2–479.1 ms on first recognition and 13.974 ms for warm tag selection.
-- [[file:tasks/o4-classification/inventory.org][Cross-client checks]] cover shared settings, file-local declarations, priority, COMMENT and state filters before and after restart.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][10000-family measurements]] show 60.507 ms median for alternating workflow picker reads, 423.2–479.1 ms on first recognition and 13.974 ms for warm tag selection.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/inventory.org][Cross-client checks]] cover shared settings, file-local declarations, priority, COMMENT and state filters before and after restart.
 - =graph-write-analysis-work-contract= resolves one native workflow for eight same-scope writes. Ordered tag changes, settings replacement and file-local declarations retain their own semantics.
 - =source-context-returns-caller-owned-cycles= protects later parses from caller mutations of workflow lists and tokens.
-- [[file:tasks/o4-classification/results.org::*Final writer and reader verification][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.

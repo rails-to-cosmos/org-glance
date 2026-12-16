@@ -9,4 +9,4 @@ claim after verifying the deterministic root. Interrupted claims remain
 recoverable. Editor and Message-seal checks can restore a claim without
 overwriting an occupied legacy name. The regressions cover peer replacement,
 interruption, a stale save and interrupted restoration.
-See [[file:../../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][frozen evidence]].
+See [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/checkpoint-and-legacy-races-2026-12-08/task.org][frozen evidence]].

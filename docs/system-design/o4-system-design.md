@@ -267,8 +267,8 @@ The next decision is whether more configuration-dependent facts can be safely de
 
 ## Further reading
 
-- [Classification inventory](../tasks/o4-classification/inventory.org)
-- [Implementation and decisions](../tasks/o4-classification/task.org)
-- [Performance measurements](../tasks/o4-classification/results.org)
-- [Benchmark reproduction](../tasks/o4-classification/bench/run.org)
+- [Classification inventory](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/inventory.org)
+- [Implementation and decisions](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org)
+- [Performance measurements](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org)
+- [Benchmark reproduction](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/bench/run.org)
 - [System invariants](../invariants.org)

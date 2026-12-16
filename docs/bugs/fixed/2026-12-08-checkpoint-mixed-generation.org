@@ -9,4 +9,4 @@ against independent source bytes, then checks source stability before
 publishing. Hydration applies the same witness to existing archives.
 The focused regressions cover a later SQLite generation, a same-name payload
 replacement, a WAL-only change and a previously sealed mismatched archive.
-See [[file:../../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][frozen evidence]].
+See [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/checkpoint-and-legacy-races-2026-12-08/task.org][frozen evidence]].
