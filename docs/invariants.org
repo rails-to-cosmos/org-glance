@@ -1151,7 +1151,7 @@ three saves per fixture. Baseline:
 50. Empty searchable projections with current configuration await pending reconciliation and verify canonical inventory before reporting emptiness; stale indexes repair automatically, while empty graphs, filter misses and failed repairs have distinct messages.
     A configuration-stale committed empty projection returns immediately and reports its status.
     With =org-glance-cache-classify-on-read=, heading receipts derive state, fallback title, priority and COMMENT from current settings. Older receipts and possible radio links retain their committed classification.
-    Classified readers reuse decoded receipts and ordered selections within a committed SQLite generation. A different recognition of the source TODO keyword reparses heading facts without changing handed-out rows.
+    Classified readers reuse decoded receipts and ordered selections within a committed SQLite generation. A different recognition of the source TODO keyword reparses heading facts without changing handed-out rows. The classified picker copies decoded metadata without wire conversions and uses one scratch buffer per frame that reparses headings.
     Classified readers validate the pinned dependency once per generation. Invalid dependency proofs request repair. Unusable source receipts preserve committed metadata and require a matching dependency.
     Overview requires valid source TODO declaration spans for every row in its selection. Missing or malformed declarations leave ordinary metadata readable.
     Heading receipts are written only in the opt-in mode, including by refresh, reindex and rebuild workers.

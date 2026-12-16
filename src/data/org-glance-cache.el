@@ -1785,26 +1785,36 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
           (match-string 1 text)
         ""))))
 
+(defvar org-glance-cache--classification-buffer nil
+  "Scratch heading buffer owned by the current classified frame.")
+
 (defun org-glance-cache--reparse-heading (base heading regexp)
   "Return BASE with HEADING's facts under Org's TODO REGEXP."
-  (with-temp-buffer
-    (insert (aref heading 0) "\n")
-    (goto-char (point-min))
-    (let* ((org-element-use-cache nil)
-           (org-todo-regexp regexp)
-           (org-priority-regexp org-glance-headline--priority-regexp)
-           (element (org-element-headline-parser nil t))
-           (state (or (org-element-property :todo-keyword element) ""))
-           (title (or (unless (eq (aref heading 1) :null) (aref heading 1))
-                      (org-element-property :raw-value element) ""))
-           (priority (org-element-property :priority element))
-           (commented (and (org-element-property :commentedp element) t)))
-      (if (and (> (length heading) 4)
-               (equal (aref heading 4) (vector state title (or priority :null)
-                                              (if commented t :false))))
-          base
-        (org-glance-graph--repair-heading-facts
-         base :state state :title title :priority priority :commented commented)))))
+  (let* ((shared org-glance-cache--classification-buffer)
+         (buffer (if (bufferp shared) shared (generate-new-buffer " *org-glance heading*" t))))
+    (when shared (setq org-glance-cache--classification-buffer buffer))
+    (unwind-protect
+        (let ((org-glance-cache--classification-buffer nil))
+          (with-current-buffer buffer
+            (erase-buffer)
+            (insert (aref heading 0) "\n")
+            (goto-char (point-min))
+            (let* ((org-element-use-cache nil)
+                   (org-todo-regexp regexp)
+                   (org-priority-regexp org-glance-headline--priority-regexp)
+                   (element (org-element-headline-parser nil t))
+                   (state (or (org-element-property :todo-keyword element) ""))
+                   (title (or (unless (eq (aref heading 1) :null) (aref heading 1))
+                              (org-element-property :raw-value element) ""))
+                   (priority (org-element-property :priority element))
+                   (commented (and (org-element-property :commentedp element) t)))
+              (if (and (> (length heading) 4)
+                       (equal (aref heading 4) (vector state title (or priority :null)
+                                                      (if commented t :false))))
+                  base
+                (org-glance-headline-metadata--copy-heading
+                 base :state state :title title :priority priority :commented commented)))))
+      (unless shared (kill-buffer buffer)))))
 
 (defun org-glance-cache--classify-entry (entry)
   "Return ENTRY's immutable metadata in the current settings lease."
@@ -2407,6 +2417,14 @@ Keep the first stored row, matching the ordinary point-read policy."
      unless (gethash (car row) seen)
      collect (progn (puthash (car row) t seen) row))))
 
+(defun org-glance-cache--classify-frame-entries (entries)
+  "Return classified ENTRIES using one scratch buffer if needed."
+  (let ((org-glance-cache--classification-buffer t))
+    (unwind-protect
+        (mapcar #'org-glance-cache--classify-entry entries)
+      (when (buffer-live-p org-glance-cache--classification-buffer)
+        (kill-buffer org-glance-cache--classification-buffer)))))
+
 (defun org-glance-cache--classified-frame (db key select)
   "Reuse DB's ordered base rows for KEY, using SELECT on a cache miss."
   (let* ((reader org-glance-cache--current-reader)
@@ -2421,10 +2439,10 @@ Keep the first stored row, matching the ordinary point-read policy."
         (when (>= (hash-table-count frames) 8) (clrhash frames))
         (puthash key frame frames)))
     (if org-glance-cache--context-receipts
-        (mapcar #'org-glance-cache--classify-entry (car frame))
+        (org-glance-cache--classify-frame-entries (car frame))
       (unless (eq settings (cadr frame))
         (let ((org-glance-cache--generation-dependent-read nil))
-          (setcdr frame (list settings (mapcar #'org-glance-cache--classify-entry (car frame))
+          (setcdr frame (list settings (org-glance-cache--classify-frame-entries (car frame))
                               org-glance-cache--generation-dependent-read))))
       (when (nth 3 frame) (setq org-glance-cache--generation-dependent-read t))
       (copy-sequence (nth 2 frame)))))
