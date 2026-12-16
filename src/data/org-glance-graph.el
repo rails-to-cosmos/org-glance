@@ -1190,6 +1190,20 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
   "Return GRAPH's compatibility-WAL metadata projection."
   (reverse (plist-get (org-glance-graph--ensure-cache graph) :live)))
 
+(cl-defun org-glance-headline-metadata--copy-heading
+    (metadata &key state title priority commented)
+  "Copy decoded METADATA with STATE, TITLE, PRIORITY and COMMENTED."
+  (apply #'make-org-glance-headline-metadata
+         (cl-loop for (slot) in org-glance-headline-metadata:fields
+                  for (keyword) in org-glance-headline-metadata--decode-fields
+                  collect keyword
+                  collect (pcase slot
+                            ('state state)
+                            ('title title)
+                            ('priority priority)
+                            ('commented? commented)
+                            (_ (cl-struct-slot-value 'org-glance-headline-metadata slot metadata))))))
+
 (cl-defun org-glance-graph--repair-heading-facts
     (metadata &key state title priority commented)
   "Use reobserved STATE, TITLE, PRIORITY and COMMENTED values in METADATA."
