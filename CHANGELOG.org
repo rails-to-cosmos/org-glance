@@ -11,6 +11,7 @@ Notable user-facing changes.  Versions date-based
 - Material title and priority edits preserve priority-like title text. Material and capture title edits preserve the heading's COMMENT marker.
 - Unchanged Table title and priority prompts skip saving across a settings change.
 - Overview reports missing or malformed source TODO declarations instead of omitting affected headlines.
+- Reloading =org-glance-cache.el= retires pooled SQLite readers from the previous package version.
 - =org-glance-config:refresh= applies a validated shared settings revision to every open tree using that file.
 - =org-glance-cache:recover= restores current immutable headline metadata and relations when the WAL still describes an older snapshot.
 
