@@ -1,11 +1,9 @@
 ;;; classification-peer.el --- Cross-client classification fixture -*- lexical-binding: t -*-
 (require 'cl-lib)
-(defvar org-glance-cache-classify-on-read)
 
 (defun org-glance-test:classification-peer ()
   "Emit three fixture observations for the classification-peer.py driver."
   (let* ((root (getenv "IROOT"))
-         (org-glance-cache-classify-on-read t)
          (graph (org-glance-graph root))
          (sources '("* PLAN [#A] Zulu :book:"
                     "* DROP Cold :misc:"

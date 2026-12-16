@@ -22,8 +22,8 @@ A workflow edit can change the state, priority and title of thousands of headlin
 ```
 
 Both clients own their private caches. The diagram shows their independent
-opt-in paths. The Emacs reader uses the settings visible to its read. Glance
-0.7.35.1 reads `GLANCE_CLASSIFY_ON_READ=1` when the service starts. A settings
+default paths. The Emacs reader uses the settings visible to its read. Glance
+0.7.36.0 enables live workflow changes unless disabled at startup with `GLANCE_CLASSIFY_ON_READ=0`. A settings
 save or watcher notification can prepare a replacement Store. Each request
 reads a single published Store.
 
@@ -56,7 +56,7 @@ Its interpretation depends on whether the effective workflow recognizes `PLAN` a
 
 A priority cookie counts as metadata only at the start of the heading or immediately after a recognized state. If `PLAN` becomes ordinary title text, the cookie following it becomes title text too.
 
-The default reader serves the last committed interpretation until reconciliation completes. The opt-in reader can derive the new interpretation from information already in SQLite.
+By default the reader can derive the new interpretation from information already in SQLite. With classification disabled it serves the last committed interpretation until reconciliation completes.
 
 ## 3. What SQLite stores
 
@@ -271,33 +271,48 @@ edit, after the running service observes it and after restarting Glance and
 reconciling org-glance. Source digests must stay unchanged. Glance includes
 COMMENT in the displayed title. org-glance returns a separate flag.
 
-The fixture enables the Emacs classifier and inherits the Glance switch from
-the invoking environment. The release ran it with Glance opt-in off and on.
+The fixture uses the Emacs default and inherits the Glance switch from
+the invoking environment. Glance and Emacs have independent opt-outs.
 It includes tag workflows, local declarations and letter priorities and
 checks agreement on the five state queries. Per-tag done membership has
 separate Emacs coverage, and the twelve-headline fixture measures neither
 client's performance. See the [Emacs assertions](../../test/classification-peer.el)
 and [pinned release checks](https://gitlab.com/rails-to-cosmos/glance/-/blob/e71adb252954619cdbf6f8c4e6aa341cdf34baa0/docs/tasks/todo/one-change-log/conversation/07-release.md).
 
-## 10. How to enable the classifier
+## 10. Upgrading and opting out
 
-| Behavior | Default | Opt-in |
+The [default-on comparison](../performance-evidence/2026-12-16-o4-default.tar.gz) used 100 headlines on Emacs 29.2. The two runs reversed the order of the builds. The reader can reuse metadata, while writers now prepare heading receipts. A hundred warm point reads went from 100 deserializations to zero. Reindexing still read 100 blobs in both modes.
+
+| Operation | Previous default (ms) | New default (ms) |
+|---|---:|---:|
+| Batched insert | 1005–1012 | 1189–1199 |
+| Reindex | 433–434 | 528–533 |
+| Full Overview refresh | 5.94–6.23 | 4.10–4.24 |
+| One-row refresh | 2.75–2.78 | 3.60–3.62 |
+| Fetch 100 headlines individually | 10.45–10.52 | 12.76–13.02 |
+
+These timings cover ordinary use. The earlier workflow measurements used a different fixture and measured the cost of changing settings.
+
+
+Starting with 1.67.0.0.20261216.0, classification is enabled by default.
+Run `M-x org-glance-rebuild-cache` once per existing tree to populate its
+private cache. Use `M-x org-glance-cache-status` to check its state.
+Older rows keep their committed interpretation until refreshed.
+
+| Behavior | Default | With classification disabled |
 |---|---|---|
 | Shared settings propagation | Yes | Yes |
-| Recovery and package reload fixes | Yes | Yes |
-| Write new heading receipts | No | Yes |
-| Immediate reclassification of eligible headings | No | Yes |
+| Write new heading receipts | Yes | No |
+| Immediate reclassification of eligible headings | Yes | No |
 | Background reconciliation | Yes | Yes |
 
-After loading this implementation, add the following to your Emacs configuration.
+First-time classification can pause Emacs. Receipts added about 1.4 MB across two private metadata columns in the 10,000-headline fixture. To opt out, add this to your Emacs configuration.
 
 ```emacs-lisp
-(setq org-glance-cache-classify-on-read t)
+(setq org-glance-cache-classify-on-read nil)
 ```
 
-Run `M-x org-glance-rebuild-cache` once for each existing tree to populate its private cache. Use `M-x org-glance-cache-status` to check its state.
-
-The classifier remains opt-in because first-time classification can pause Emacs and receipts added about 1.4 MB across two private metadata columns in the 10,000-headline fixture.
+Set the variable to `t` to re-enable classification. Refresh, reindex and rebuild workers inherit the caller's setting when launched.
 
 ## Where the design leads
 

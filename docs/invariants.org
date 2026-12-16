@@ -1157,15 +1157,15 @@ three saves per fixture. Baseline:
     Classified readers reuse decoded receipts and ordered selections within a committed SQLite generation. A different recognition of the source TODO keyword reparses heading facts without changing handed-out rows. The classified picker copies decoded metadata without wire conversions and uses one scratch buffer per frame that reparses headings.
     Classified readers validate the pinned dependency once per generation. Invalid dependency proofs request repair. Unusable source receipts preserve committed metadata and require a matching dependency.
     Overview requires valid source TODO declaration spans for every row in its selection. Missing or malformed declarations leave ordinary metadata readable.
-    Heading receipts are written only in the opt-in mode, including by refresh, reindex and rebuild workers.
+    Heading receipts are written by default. Refresh, reindex and rebuild workers inherit the caller’s setting, including an explicit =nil=.
     State choices use committed logical rows and verify or repair a missing logical projection.
     A priority cookie occupies the heading prefix immediately after stars and any recognized TODO state. A later cookie remains title text.
     Ordinary publications preserve the writer's heading fields. Compatibility reads consult the ordinary shadow of the current event when its SHA-256 digest matches.
     The parser dependency format invalidates stale heading interpretations for staged background publication. Settings and parser reconciliation correct heading fields for content-hash-matched WAL rows and preserve legacy tombstones.
     A cold projection reobserves content-hash-matched WAL headings before certifying current settings.
     Recovery projects current immutable metadata and its edges when the WAL carries a different content hash.
-    Opt-in reads and reconciliation require the cached payload ID to be a string matching the logical headline before accepting an override. A displaced shadow leaves the valid family row readable. An invalid sole logical row follows empty-index verification.
-    Opt-in maintenance retains writer heading overrides only with a prior exact-source receipt and unchanged parsed heading facts.
+    Classified reads and reconciliation require the cached payload ID to be a string matching the logical headline before accepting an override. A displaced shadow leaves the valid family row readable. An invalid sole logical row follows empty-index verification.
+    Classification-enabled maintenance retains writer heading overrides only with a prior exact-source receipt and unchanged parsed heading facts.
     Checkpoint recovery verifies exact projected payload bytes under the recorded heading receipt mode.
 
 - =storage-adoption-is-idempotent-and-preserves-canonical-bytes= verifies layout 0→1, missing-step refusal, retry and unchanged MANIFEST/event bytes.
@@ -1188,6 +1188,8 @@ three saves per fixture. Baseline:
 - =read-classification-preserves-picker-order= pins ordinary row order across filtered and unfiltered reads in both receipt modes.
 - =read-classification-preserves-override-on-reconcile= and =read-classification-preserves-override-on-refresh= retain exact writer overrides after unrelated settings edits.
 - =read-classification-does-not-attest-carried-wal= verifies a partial write and settings reversal through a forced census.
+- =cache-classifies-by-default= verifies an eligible point read under changed settings before reconciliation and the explicit =nil= fallback.
+- The user accepted the [[file:performance-evidence/2026-12-16-o4-default.tar.gz][default-on costs]] on 2026-12-16 for 1.67.0.0.20261216.0. Across two Emacs 29.2 runs on 100 headlines, batched inserts rose from 1005–1012 to 1189–1199 ms, reindexing from 433–434 to 528–533 ms and one-row refresh from 2.75–2.78 to 3.60–3.62 ms. Full refresh fell from 5.94–6.23 to 4.10–4.24 ms.
 - =read-classification-receipts-opt-in= and the refresh, reindex and rebuild worker cases verify heading receipt presence in both modes.
 - =read-classification-state-choices-after-graph-add= and =read-classification-state-choices-after-direct-event= verify committed state choices without exact-only rows.
 - =heading-priority-transition= compares state, title, priority and COMMENT across hot and reconciled recognition changes.

@@ -97,7 +97,7 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
   :type 'natnum
   :group 'org-glance)
 
-(defvar org-glance-cache-classify-on-read nil
+(defvar org-glance-cache-classify-on-read t
   "When non-nil, classify committed heading receipts using current settings.")
 
 (defvar org-glance-cache--classification-settings nil
