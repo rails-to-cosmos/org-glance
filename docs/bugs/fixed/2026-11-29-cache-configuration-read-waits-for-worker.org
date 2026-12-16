@@ -18,8 +18,8 @@ session inventory timer can also run the entire census on the editor thread.
 The [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L281][read handler]]
 calls the [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L999][synchronous repair and unbounded wait]].
 The [[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-config.el#L668][settings reload]]
-also calls the census. The [[file:../../tasks/done/cache-configuration-read/conversation/01-red.org][regression handoff]]
+also calls the census. The [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/done/cache-configuration-read/conversation/01-red.org][regression handoff]]
 records the executable reproduction.
 
 * Resolution
-The configuration worker serves committed reads during refresh. Explicit rebuilds own refresh for their graph until publication. The [[file:../../tasks/done/cache-configuration-read/conversation/05-review.org][final review]] verified both regressions.
+The configuration worker serves committed reads during refresh. Explicit rebuilds own refresh for their graph until publication. The [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/done/cache-configuration-read/conversation/05-review.org][final review]] verified both regressions.

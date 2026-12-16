@@ -98,7 +98,7 @@ Run =M-x org-glance-rebuild-cache= once per existing tree to populate its
 private cache. =M-x org-glance-cache-status= reports the current state. Older rows and
 headings with possible radio links still rely on background reconciliation.
 The first change affecting many headings can pause Emacs. See
-[[file:docs/tasks/o4-classification/results.org][measurements and storage costs]].
+[[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][measurements and storage costs]].
 
 * Plugins
 

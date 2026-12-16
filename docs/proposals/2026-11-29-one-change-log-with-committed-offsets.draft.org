@@ -72,7 +72,7 @@ offsets.
 
 * Independent repair
 
-[[https://github.com/rails-to-cosmos/org-glance/commit/044df167d903be63442f69970a664bff2d7713b8][044df16]] shipped nonblocking configuration-stale reads and bounded explicit waits. See the [[file:../tasks/done/cache-configuration-read/conversation/05-review.org][independent review]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/044df167d903be63442f69970a664bff2d7713b8][044df16]] shipped nonblocking configuration-stale reads and bounded explicit waits. See the [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/done/cache-configuration-read/conversation/05-review.org][independent review]].
 
 * org-glance accepted implementation plan
 
@@ -88,7 +88,7 @@ The stages below revise the original design above. The first delivery covers man
 O2 and G2 can proceed independently after shared O1/G1 acceptance. O3 and G3 are prerequisites for the two-way pilot. O4 is a separate parser and query change. Retirement depends on cross-client pilot results, performance budgets and an accepted compatibility cutoff. Both plans were accepted for implementation.
 
 ** O4 result on 2026-12-16
-[[file:../tasks/o4-classification/task.org][Classification and cross-client verification]] delivered the opt-in reader and shared settings invalidation. The Glance service already observes the shared file. org-glance refreshes open trees using that file and publishes each dependent generation independently. The default keeps its existing receipt-free publication path. Admission, radio links, older rows and damaged projections still require generation verification. Retain the fingerprint. [[file:../tasks/o4-classification/results.org][First-change latency, memory and storage]] remain adoption gates. The change-log rollout stays separate.
+[[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org][Classification and cross-client verification]] delivered the opt-in reader and shared settings invalidation. The Glance service already observes the shared file. org-glance refreshes open trees using that file and publishes each dependent generation independently. The default keeps its existing receipt-free publication path. Admission, radio links, older rows and damaged projections still require generation verification. Retain the fingerprint. [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][First-change latency, memory and storage]] remain adoption gates. The change-log rollout stays separate.
 
 * Existing-store migration gate before O5/G4
 

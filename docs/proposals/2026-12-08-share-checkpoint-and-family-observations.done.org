@@ -21,4 +21,4 @@ each translate and validate distinct row paths once per operation.
 The checkpoint format and immutable migration root format are preserved.
 The verification cost moves from repeated scans to operation-local lookup
 tables. Fresh checks retain the guarantee across concurrent source changes.
-See [[file:../tasks/checkpoint-and-legacy-races-2026-12-08/task.org][the review and measurements]].
+See [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/checkpoint-and-legacy-races-2026-12-08/task.org][the review and measurements]].

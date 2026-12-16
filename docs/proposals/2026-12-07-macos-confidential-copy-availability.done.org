@@ -15,9 +15,9 @@ allows publication but exposes the independent owner-death defect: after a
 successful paste and publisher SIGKILL, a fresh reader obtains the secret
 beyond the three-second cleanup bound.
 
-[[file:../tasks/macos-clipboard-2026-12-07/probes/expiry.org][Native expiry controls]] establish a server deadline that survives helper
+[[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/probes/expiry.org][Native expiry controls]] establish a server deadline that survives helper
 death and preserves later copies. Published deadlines resist renewal and
-shortening. [[file:../tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][Server implementation controls]] identify process ownership,
+shortening. [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][Server implementation controls]] identify process ownership,
 generation and content guards. A third helper moves the unhandled owner-death
 case to that process. Forked Core Foundation use requires exec, which discards
 the inherited reference.
@@ -52,4 +52,4 @@ preservation of existing text on an isolated native pasteboard. The six former
 JXA and successful-publication tests remain in
 [[file:../../test/clipboard-osx-pending.el][the explicit restoration fixture]].
 The approved scope excludes successful macOS confidential publication from
-the current repository gate. [[file:../tasks/macos-clipboard-2026-12-07/task.org][Implementation and review evidence]].
+the current repository gate. [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/task.org][Implementation and review evidence]].

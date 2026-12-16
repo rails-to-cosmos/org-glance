@@ -23,6 +23,7 @@ Write analysis changes run `graph-write-analysis-work-contract`,
 
 ## Documentation
 
+- Keep `docs/tasks/` local. Link published docs to tracked evidence or a pinned revision.
 - Store system design walkthroughs in `docs/system-design/` and link them from
   the System design section of `docs/index.org`.
 - Docs are org-mode (`.org`); cross-references are org-links —
