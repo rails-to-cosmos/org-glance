@@ -19,6 +19,16 @@ census continue independently. A missing directory alone cannot prove deletion.
 Both clients now accept a segment supplied by a caller. The reader checks
 the affected families against History and commits each verified record’s
 rows and end offset together. The first unresolved record stops that segment.
+
+A full census of the same private cache keeps its committed positions.
+A position identifies a segment and byte offset. It cannot identify the
+family waiting on the next record. In a cache with committed positions,
+preserve prior verified evidence privately when a family loses a payload
+or an accepted event changes, even in the original directory. Continue
+publishing verified changes to other families.
+A new cache still needs its own starting positions. Importing another
+cache cannot supply them.
+
 Live discovery, cold bootstrap with concurrent writes, recovery after segment
 replacement and coalescing duplicate hints remain open. Ordinary startup
 continues to use existing source verification. No shared writer or background

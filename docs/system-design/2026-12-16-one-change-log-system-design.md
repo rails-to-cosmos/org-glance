@@ -49,11 +49,11 @@ must retry the whole operation. An error or interruption in the row callback
 rolls back both changes and leaves the connection ready to retry.
 [Interrupted publication regression](../bugs/fixed/2026-12-16-cache-interrupted-publication.org).
 
-Explicit cursor publication creates the private table. Staged replacements
-and legacy imports discard cursor progress, and portable checkpoints
-exclude the table. Hydration publishes portable rows without inheriting
-the previous private positions. A later consumer will need a source-verified
-frontier when it installs a replacement generation with offsets.
+Explicit cursor publication creates the private table. A local census of
+the same cache keeps the table in the live database under the generation
+fence. Generic staged replacements and legacy imports discard positions.
+Portable checkpoints exclude the table, and hydration inherits no previous
+private position.
 
 On macOS arm64 with Emacs 31.2 and SQLite 3.54, a cursor publication with one
 row update took 41.04 µs at the median. An ordinary immediate transaction
@@ -99,11 +99,34 @@ startup latency were outside the sample.
 
 The existing background worker continues to reconcile the private cache using
 its [inventory and generation checks](../invariants.org). The explicit
-consumer runs only when supplied segment bytes. A staged replacement clears
-private offsets. If a family has already moved, replay from zero can stop at
-an earlier `put` in its old scope. Cache integration needs a verified census
-frontier before it can resume segment consumption after a replacement.
-[Replacement and relocation gap](../bugs/2026-12-16-relocation-census-reset.org).
+consumer runs only when supplied segment bytes. The local census retains the
+last accepted immutable evidence for a previously live or conflicted family
+when the current family cannot be verified.
+It clears that family's current inventory proof and compatibility shadow, so
+the retained evidence stays private and cannot serve as current material or
+enter a portable checkpoint. Unrelated verified changes still publish.
+The clean Git path reads cached evidence for all accepted families but
+reopens only the touched families on disk. A retry resumes at the held record once History becomes
+verifiable.
+
+On macOS arm64 with Emacs 31.2 and SQLite 3.54, ten alternating samples
+per implementation over nine families measured ordinary forced census at
+42.559 ms before and 42.072 ms after, and ordinary idle reconciliation at
+20.345 ms and 20.497 ms. With a committed cursor, healthy forced census
+went from 42.549 ms to 45.819 ms and a partial relocation from 36.427 ms
+to 39.633 ms. Idle reconciliation with a cursor went from 20.953 ms to
+28.459 ms. Both idle paths prepared zero family projections and encoded
+zero envelopes. The new path made nine field comparisons against admitted
+History and rechecked payloads, with four additional SQLite selects. This
+work detects same-location changes that leave the event inventory unchanged.
+No GC collections occurred during the measured spans. The user accepted
+the measured idle verification cost for the explicit reader. A default
+rollout still needs its own measurements.
+
+A genuinely empty cache starts without positions. If a family has already
+moved, replay from zero can stop at an earlier `put` in its old scope. Cache
+integration needs a verified census frontier before replay after cache loss.
+[Same-cache relocation repair](../bugs/fixed/2026-12-16-relocation-census-reset.org).
 
 An offset records consumed bytes in one segment. A shrink can place it beyond
 the available bytes. A same-size replacement can preserve it, and an offline

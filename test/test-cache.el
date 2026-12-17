@@ -2199,6 +2199,7 @@
                                   (string-search "FROM headline_event" sql)))
                      (push (apply select db (concat "EXPLAIN QUERY PLAN " sql) args) plans))
                    (apply select db sql args))))
+        (should (org-glance-headline-metadata? (org-glance-cache:metadata graph "indexed")))
         (should (org-glance-headline-metadata? (org-glance-cache:headline graph "indexed")))
         (should (org-glance-headline-metadata? (org-glance-graph:get-headline graph "indexed")))
         (should (org-glance-headline-metadata? (org-glance-cache:headline graph address)))
@@ -2208,7 +2209,7 @@
       (should (>= (length plans) 4))
       (dolist (plan plans)
         (should (cl-some (lambda (row) (string-search "SEARCH" (nth 3 row))) plan))
-        (should-not (cl-some (lambda (row) (string-match-p "SCAN \\(headline_projection\\|projection\\|headline_event\\)" (nth 3 row))) plan))))))
+        (should-not (cl-some (lambda (row) (string-match-p "SCAN \\(headline_projection\\|projection\\|headline_event\\|headline_family\\)" (nth 3 row))) plan))))))
 
 (ert-deftest org-glance-test:logical-readers-agree-on-projection-roles ()
   "Use sole current/recovery logical rows and retain exact-version roles."

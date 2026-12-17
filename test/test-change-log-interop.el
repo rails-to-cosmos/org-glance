@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'org-glance-change-log)
 (require 'org-glance-cache)
+(require 'org-glance-checkpoint)
 (require 'test-helpers)
 (require 'org-glance-graph)
 (require 'org-glance-version)
@@ -371,6 +372,175 @@
                    (funcall encode-event event))))
         (should (equal (length bytes) (org-glance-cache:consume-log-segment graph key bytes))))
       (should (equal '("root" "sibling-a") (sort encoded #'string<))))))
+
+(defun org-glance-change-log-test--check-private (graph)
+  "The held Snapshot cannot serve as current material or travel in a checkpoint."
+  (should-not (org-glance-cache:headline graph "café-β"))
+  (should-not (cl-find "café-β" (org-glance-graph:headlines graph)
+                       :key #'org-glance-headline-metadata:id :test #'equal))
+  (should-not (plist-get (org-glance-cache:material-state graph "café-β") :available))
+  (should-not (org-glance-cache:material-path graph "café-β"))
+  (should-not (org-glance-cache:material-content graph "café-β"))
+  (org-glance-cache--with-db graph
+    (lambda (db)
+      (dolist (table (org-glance-checkpoint--export-tables graph db))
+        (let ((rows (prin1-to-string (plist-get table :rows))))
+          (should-not (string-match-p "café-β" rows))
+          (should-not (string-match-p "/ca/fé-β/" rows)))))))
+
+(ert-deftest org-glance-change-log-wire-census-retains-held-move ()
+  "Publish unrelated changes without losing a held delete or verified Snapshot."
+  (org-glance-test:with-graph graph
+    (let* ((key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (other "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000001.jsonl")
+           (root (org-glance-graph:directory graph))
+           (notice '("put" "café-β" "root"))
+           (put (apply #'org-glance-change-log:encode notice))
+           (source (org-glance-change-log-test--family root 'portable notice))
+           (dest (org-glance-change-log-test--family root 'local notice))
+           (neighbor (org-glance-change-log-test--family root 'portable '("put" "neighbor" "none"))))
+      (cl-labels
+          ((edit (title parents)
+             (org-glance-version:id
+              (org-glance-version:write-snapshot
+               neighbor "neighbor" parents "test"
+               (format "* %s\n:PROPERTIES:\n:ORG_GLANCE_ID: neighbor\n:END:\n" title))))
+           (consume (k b) (org-glance-cache:consume-log-segment graph k b))
+           (read-state ()
+             (let ((db (sqlite-open (org-glance-cache:path graph))))
+               (unwind-protect
+                   (list (org-glance-cache:log-cursor db key)
+                         (org-glance-cache:log-cursor db other)
+                         (sqlite-select db "SELECT logical_id,state,current_version_id,verified FROM headline_family ORDER BY logical_id")
+                         (sqlite-select db "SELECT path,payload_state FROM headline_payload_observation WHERE logical_id='café-β' AND event_id='root'"))
+                 (sqlite-close db)))))
+        (let* ((first (edit "Neighbor" nil))
+               (other-put (org-glance-change-log:encode "put" "neighbor" first))
+               (bytes (concat put (org-glance-change-log:encode "delete" "café-β" "root") other-put)))
+          (org-glance-change-log-test--deliver-snapshot root 'portable notice)
+          (org-glance-cache:reconcile-inventory graph t)
+          (should (= (length put) (consume key put)))
+          (make-directory (file-name-directory dest) t)
+          (rename-file source dest)
+          (delete-file (org-glance-version:data-file dest "root"))
+          (should (= (length put) (consume key bytes)))
+          (should (= (length other-put) (consume other other-put)))
+          (let* ((second (edit "Revised" (list first)))
+                 (families `(("café-β" "live" "root" 1) ("neighbor" "live" ,second 1)))
+                 (held (list (length put) (length other-put) families
+                             (list (list (org-glance-version:data-file source "root") "available")))))
+            (dolist (complete '(nil t))
+              (org-glance-cache:reconcile-inventory graph complete)
+              (org-glance-change-log-test--check-private graph))
+            (let* ((observed (read-state))
+                   (pending (consume key bytes)))
+              (org-glance-change-log-test--deliver-part root 'local notice "data.org")
+              (let ((retry (consume key bytes)))
+                (should (equal held observed))
+                (should (equal (length put) pending))
+                (should (equal (length bytes) retry))
+                (should (equal (list retry (length other-put) families
+                                     (list (list (org-glance-version:data-file dest "root") "available")))
+                               (read-state)))))))))))
+
+(ert-deftest org-glance-change-log-wire-census-awaits-missing-destination ()
+  "A missing source alone cannot invalidate a verified pending move."
+  (org-glance-test:with-graph graph
+    (let* ((key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (root (org-glance-graph:directory graph))
+           (notice '("put" "café-β" "root"))
+           (put (apply #'org-glance-change-log:encode notice))
+           (bytes (concat put (org-glance-change-log:encode "delete" "café-β" "root"))))
+      (let ((default-directory root)
+            (git (executable-find "git")))
+        (cl-labels ((commit (label)
+                      (when git
+                        (should (zerop (process-file git nil nil nil "add" "-A")))
+                        (should (zerop (process-file git nil nil nil "-c" "user.name=Test"
+                                                    "-c" "user.email=test@example.invalid"
+                                                    "commit" "-qm" label))))))
+          (org-glance-change-log-test--deliver-snapshot root 'portable notice)
+          (when git (should (zerop (process-file git nil nil nil "init" "-q"))))
+          (commit "Source")
+          (org-glance-cache:reconcile-inventory graph t)
+          (should (= (length put) (org-glance-cache:consume-log-segment graph key put)))
+          (delete-directory (org-glance-change-log-test--family root 'portable notice) t)
+          (commit "Source removed")
+          (should (= (length put) (org-glance-cache:consume-log-segment graph key bytes)))
+          (dolist (complete '(nil t))
+            (org-glance-cache:reconcile-inventory graph complete)
+            (org-glance-change-log-test--check-private graph)
+            (org-glance-cache--with-db graph
+              (lambda (db)
+                (should (equal (length put) (org-glance-cache:log-cursor db key)))
+                (should (equal '(("live" "root" 1))
+                               (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family"))))))))
+      (org-glance-change-log-test--deliver-snapshot root 'local notice)
+      (should (= (length bytes) (org-glance-cache:consume-log-segment graph key bytes))))))
+
+(defun org-glance-change-log-test--held-source (part)
+  "Keep admitted evidence when source PART changes during a pending move."
+  (org-glance-test:with-graph graph
+    (let* ((key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (root (org-glance-graph:directory graph))
+           (notice '("put" "café-β" "root"))
+           (source (org-glance-change-log-test--family root 'portable notice))
+           (dest (org-glance-change-log-test--family root 'local notice))
+           (file (expand-file-name part (org-glance-version:path source "root")))
+           (put (apply #'org-glance-change-log:encode notice))
+           (bytes (concat put (org-glance-change-log:encode "delete" "café-β" "root"))))
+      (org-glance-change-log-test--deliver-snapshot root 'portable notice)
+      (should (= (length put) (org-glance-cache:consume-log-segment graph key put)))
+      (should (= (length put) (org-glance-cache:consume-log-segment graph key bytes)))
+      (with-temp-buffer
+        (if (equal part "meta.json")
+            (progn (insert-file-contents file)
+                   (search-forward "fixture")
+                   (replace-match "different-writer"))
+          (insert "* Damaged payload\n"))
+        (write-region nil nil file nil 'silent))
+      (dolist (complete '(nil t))
+        (org-glance-cache:reconcile-inventory graph complete)
+        (org-glance-change-log-test--check-private graph)
+        (should-not (org-glance-cache:headlines graph))
+        (should-not (org-glance-cache:live-headlines graph))
+        (org-glance-cache--with-db graph
+          (lambda (db)
+            (should (equal (length put) (org-glance-cache:log-cursor db key)))
+            (should (equal '(("live" 1 "fixture" "available"))
+                           (sqlite-select db "SELECT f.state,f.verified,e.producer,p.payload_state FROM headline_family f JOIN headline_event e USING(logical_id) JOIN headline_payload_observation p USING(logical_id,event_id)"))))))
+      (copy-file (org-glance-change-log-test--fixture-path (concat "history/root/" part)) file t)
+      (make-directory (file-name-directory dest) t)
+      (rename-file source dest)
+      (should (= (length bytes) (org-glance-cache:consume-log-segment graph key bytes))))))
+
+(ert-deftest org-glance-change-log-wire-census-retains-source-identity ()
+  (org-glance-change-log-test--held-source "meta.json"))
+
+(ert-deftest org-glance-change-log-wire-census-retains-source-payload ()
+  (org-glance-change-log-test--held-source "data.org"))
+
+(ert-deftest org-glance-change-log-wire-census-generic-replacement-resets ()
+  "A generic replacement cannot import the staged cache's private position."
+  (org-glance-test:with-graph graph
+    (let* ((key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (root (org-glance-graph:directory graph))
+           (notice '("put" "café-β" "root"))
+           (put (apply #'org-glance-change-log:encode notice))
+           (stage (expand-file-name "replacement.sqlite" root)))
+      (org-glance-change-log-test--deliver-snapshot root 'portable notice)
+      (should (= (length put) (org-glance-cache:consume-log-segment graph key put)))
+      (org-glance-cache--with-db graph
+        (lambda (db) (sqlite-execute db "VACUUM INTO ?" (vector stage))))
+      (org-glance-cache:publish-staged (org-glance-cache:path graph) stage)
+      (let ((db (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (progn
+              (should-not (org-glance-cache:log-cursor db key))
+              (should (equal '(("live" "root" 1))
+                             (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family"))))
+          (sqlite-close db)))
+      (should (= (length put) (org-glance-cache:consume-log-segment graph key put))))))
 
 (provide 'test-change-log-interop)
 ;;; test-change-log-interop.el ends here
