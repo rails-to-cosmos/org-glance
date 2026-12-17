@@ -1,137 +1,164 @@
 # Managed-family change-log wire
 
-Glance and org-glance share a wire format for hints that identify managed
-Headline families for re-observation. The [codec](../../src/data/org-glance-change-log.el)
-works on unibyte strings. It accepts a segment and the byte offset where
-reading resumes, then returns complete notices and the next byte offset.
+History determines visible Headline versions. A hint tells a reader which
+family to check. Both clients currently consume only caller-supplied segments.
 
-For example, the UTF-8 JSON record `["1","put","café-β","root"]` plus LF
-occupies 30 bytes. Scanning the first record yields a `put` notice with offset
-30. If a second record is missing its final LF, the scanner retains offset 30.
-When the final LF arrives, a subsequent call can resume there. Duplicate
-notices remain in input order. History determines the visible family state.
+## You save a headline while a peer edits it
 
-The scanner reports malformed UTF-8, unsafe family or event identifiers and
-unknown effects. An unsupported version in a four-string array has its own
-result. Lines are bounded at 4,096 bytes including LF, and segments at
-65,536 bytes. Writer
-names use lowercase UUID spellings. Segment filenames use eight decimal
-digits and the `.jsonl` extension. Both clients read the same golden files
-through Glance's `make interop-change-log-wire OG_HOME=…` target.
-The standard org-glance suite runs codec checks with inline cases.
+Press `RET` on “Book train”, change the title to “Book night train” and
+press `C-x C-s`. A successful [editor save](../guide.org) publishes an
+immutable child and advances the editor’s base. If a peer independently
+saved “Book morning train” from the same parent while offline, both children
+are Leaves after sync. Receiving the night train hint last cannot choose it
+as the winner. If the frontier changes before you save a dirty draft,
+the editor preserves the draft and refuses an unsafe save.
+
+## Trace a segment
+
+The [codec](../../src/data/org-glance-change-log.el) scans unibyte strings.
+In UTF-8 JSONL, `["1","put","café-β","root"]` including LF occupies 30 bytes.
+From byte 0 the scanner returns the hint and byte 30. A torn second line
+leaves the reader at 30 until its LF arrives. Preserve duplicates in order.
+
+| Input | Scanner result |
+| --- | --- |
+| Complete v1 `put` or `delete` | Return the hint and next byte offset |
+| Invalid UTF-8, unsafe family or event ID, unknown effect | Stop at that record |
+| Unsupported version in a four-string array | Report unsupported version separately |
+| Offset beyond EOF or inside a record | Report invalid offset |
+| Line over 4,096 bytes including LF or segment over 65,536 bytes | Report the exceeded limit |
+
+Use lowercase UUIDs for writer directories and eight decimal digits plus
+`.jsonl` for segments. Glance’s
+`make interop-change-log-wire OG_HOME=…` runs both clients on shared byte
+fixtures. The ordinary org-glance suite also tests the codec inline.
 
 ## Observe authoritative History
 
-The shared v2 fixture supplies a root Snapshot, two sibling Snapshots and
-a Tombstone that names both siblings as parents. The interop tests scan
-the v1 hints and call the production History reader as each fixture file
-arrives. The child Leaf is identifiable as invalid before its content bytes
-arrive. Re-observation then validates the same Leaf. Both delivery orders
-produce the same siblings, and duplicate or early delete hints preserve the
-observed conflict. After the Tombstone arrives, a stale child hint observes
-the deleted family.
-
-The relocation fixture supplies a local `put` and a portable `delete`
-for the same Snapshot. The tests observe each storage authority before
-and after a fixture rename. The live Snapshot is visible in the portable
-directory before relocation and in the local directory afterward. The tests
-control the filesystem delivery and use the same direct History observation
-for both paths.
-
-## Commit rows and position together
-
-The [private cache publisher](../../src/data/org-glance-cache.el) uses the
-same immediate SQLite transaction for the row callback and the offset. It
-keys the offset by storage scope, writer incarnation and segment name. An
-absent position and a committed zero are distinct. When an observer reads
-an offset that another publisher subsequently advances, the stale observer
-must retry the whole operation. An error or interruption in the row callback
-rolls back both changes and leaves the connection ready to retry.
-[Interrupted publication regression](../bugs/fixed/2026-12-16-cache-interrupted-publication.org).
-
-Explicit cursor publication creates the private table. A local census of
-the same cache keeps the table in the live database under the generation
-fence. Generic staged replacements and legacy imports discard positions.
-Portable checkpoints exclude the table, and hydration inherits no previous
-private position.
-
-On macOS arm64 with Emacs 31.2 and SQLite 3.54, a cursor publication with one
-row update took 41.04 µs at the median. An ordinary immediate transaction
-performing the same update took 11.58 µs. Each path ran seven batches of
-100 operations. The measurement exercises the private publication transaction
-used by the explicit segment reader.
+The shared v2 fixture delivers a root Snapshot, two children in either
+order and a Tombstone naming both children as parents. Both production
+readers check History after each delivery. A child with metadata alone
+is damaged until its payload arrives. Both complete siblings remain Leaves
+through early or duplicate delete hints. Once the Tombstone arrives,
+even a stale child hint observes deletion.
 
 ## Consume a verified prefix
 
-The [explicit segment consumer](../../src/data/org-glance-cache.el) accepts
-bounded unibyte input and a scoped segment key. It scans from the committed
-position and checks each notice against the production History observations.
-A `put` needs the named Snapshot and its verified payload in that scope. A
-`delete` needs the named Tombstone there or the same verified Snapshot in the
-opposite scope after the source has disappeared. Previously accepted immutable
-events must agree, and all current candidates must verify. The consumer holds its
-position if an authority is unreadable or aliased, or the family is present
-in both scopes.
+The [reader](../../src/data/org-glance-cache.el) scans bounded input from the committed
+offset. For each hint, verify History before advancing.
 
-The consumer applies the prepared family projection and record end offset in
-one transaction. If a record is unresolved, later records in that segment
-wait. A different segment can advance independently. An interrupted write
-rolls back both changes and the next call can retry. The tests read the SQLite
-rows and cursor across both relocation directions and arrival orders.
+| Hint | Required evidence |
+| --- | --- |
+| `put` | Named Snapshot and verified payload in the named scope |
+| `delete` | Named Tombstone there, or source absent and the same verified Snapshot in the opposite scope |
+
+For a move, verify every current candidate and match all previously accepted
+immutable events. Hold the record if authority is unreadable, aliased or
+occupied in both scopes. Later records in this segment wait. Other segments
+can advance.
+
+## You move a Headline from portable to local storage
+
+The fixture moves `café-β` from the portable directory to the empty local
+directory. The example supplies the proposed hints directly. The portable
+segment already contains the 30-byte `put` above.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant P as Portable segment
+    participant R as Reader
+    participant H as History
+    participant C as Private cache
+    U->>H: Move the Headline to local storage
+    P->>R: Read delete hint at byte 30
+    R->>H: Check both scopes
+    H-->>R: Source gone, local payload missing
+    R->>C: Keep prior evidence and offset 30
+    Note over R,C: Other verified changes can publish
+    Note over H: Local payload arrives
+    P->>R: Retry the same delete
+    R->>H: Verify restored local Snapshot and ancestry
+    H-->>R: Local root verified, portable source absent
+    R->>C: Commit local projection and portable offset 63 together
+```
+
+The 33-byte `["1","delete","café-β","root"]` line ends at byte 63.
+The local segment has its own cursor. Both move directions and both arrival
+orders must yield the same authoritative family. While the move waits,
+Overview hides the disputed Headline and portable checkpoints omit it.
+After recovery the Headline opens from local storage.
+
 [Arrival race](../bugs/fixed/2026-12-16-relocation-arrival.org),
 [immutable event identity](../bugs/fixed/2026-12-16-relocation-event-identity.org),
 [missing current Snapshot](../bugs/fixed/2026-12-16-relocation-partial-leaf.org),
 [linked authority](../bugs/fixed/2026-12-16-relocation-symlink.org),
 [occupied legacy path](../bugs/fixed/2026-12-16-relocation-legacy-source.org).
 
-On macOS arm64 with Emacs 31.2 and SQLite 3.54, one prepared family and
-one 30-byte `put` took 6.705 ms median across fourteen fresh processes.
-Sixteen appended duplicate `put` notices in one call took 44.610 ms and
-prepared the family sixteen times. An already drained segment took
-1.122 ms, and a missing named event took 2.591 ms. Neither prepared a
-projection. In an interleaved comparison with 24 samples per function,
-sixteen ordinary family reconciliations took 58.984 ms before and
-59.269 ms after, with identical preparation and SQLite call counts.
-These measurements cover the explicit cache paths. Per-pause GC and full
-startup latency were outside the sample.
+## Commit rows and position together
+
+The [publisher](../../src/data/org-glance-cache.el) keys each private offset by
+scope, writer incarnation and segment, for example
+`portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl`.
+An absent cursor differs from committed zero.
+
+1. In one immediate SQLite transaction, check the expected offset.
+   Reject a stale expectation, rewind or out-of-range position.
+   A stale reader must retry the whole operation.
+2. Publish the prepared rows and record end offset atomically.
+   On error or interruption, roll back both and retry the same bytes
+   on a subsequent call. The connection remains usable.
+
+[Interrupted publication regression](../bugs/fixed/2026-12-16-cache-interrupted-publication.org).
+
+Explicit publication creates the private cursor table. A same-cache census
+preserves positions under the generation fence. Generic staged replacements and legacy
+imports clear them. Portable checkpoints exclude cursors.
+Hydration inherits no private position.
 
 ## Cache startup
 
-The existing background worker continues to reconcile the private cache using
-its [inventory and generation checks](../invariants.org). The explicit
-consumer runs only when supplied segment bytes. The local census retains the
-last accepted immutable evidence for a previously live or conflicted family
-when the current family cannot be verified.
-It clears that family's current inventory proof and compatibility shadow, so
-the retained evidence stays private and cannot serve as current material or
-enter a portable checkpoint. Unrelated verified changes still publish.
-The clean Git path reads cached evidence for all accepted families but
-reopens only the touched families on disk. A retry resumes at the held record once History becomes
-verifiable.
+The worker uses [inventory and generation checks](../invariants.org).
+While Glance waits for verification before showing Main, org-glance
+serves committed rows during reconciliation. A clean Git delta reads all
+accepted families’ cached evidence and reopens only touched families.
+If a previously live or conflicted family fails verification, the census
+retains immutable evidence privately, clears its inventory proof and
+compatibility shadow, and publishes unrelated verified changes.
 
-On macOS arm64 with Emacs 31.2 and SQLite 3.54, ten alternating samples
-per implementation over nine families measured ordinary forced census at
-42.559 ms before and 42.072 ms after, and ordinary idle reconciliation at
-20.345 ms and 20.497 ms. With a committed cursor, healthy forced census
-went from 42.549 ms to 45.819 ms and a partial relocation from 36.427 ms
-to 39.633 ms. Idle reconciliation with a cursor went from 20.953 ms to
-28.459 ms. Both idle paths prepared zero family projections and encoded
-zero envelopes. The new path made nine field comparisons against admitted
-History and rechecked payloads, with four additional SQLite selects. This
-work detects same-location changes that leave the event inventory unchanged.
-No GC collections occurred during the measured spans. The user accepted
-the measured idle verification cost for the explicit reader. A default
-rollout still needs its own measurements.
-
-A genuinely empty cache starts without positions. If a family has already
-moved, replay from zero can stop at an earlier `put` in its old scope. Cache
-integration needs a verified census frontier before replay after cache loss.
 [Same-cache relocation repair](../bugs/fixed/2026-12-16-relocation-census-reset.org).
 
-An offset records consumed bytes in one segment. A shrink can place it beyond
-the available bytes. A same-size replacement can preserve it, and an offline
-edit can occur without a hint. The [rollout proposal](../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org)
-keeps source reconciliation responsible for these cases.
+A new cache has no positions. Replay from zero can stall on an old `put`
+after a move. Bootstrap needs starting positions verified against source.
+Size checks can detect shrinkage. Source reconciliation must catch missed
+hints and same-size replacements that preserve line boundaries. See the
+[rollout proposal](../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org).
 
-Glance leaves Main empty until its startup rows are verified. org-glance
-serves its committed rows while reconciliation runs.
+## Measurements
+
+macOS arm64, Emacs 31.2, SQLite 3.54. Median timings cover explicit cache
+operations. Startup latency and individual GC pauses were outside the sample.
+
+| Operation | Median | Work |
+| --- | --- | --- |
+| One row update, 7 batches of 100 per path | 11.58 µs ordinary, 41.04 µs with cursor | Immediate transaction |
+| One 30-byte `put`, 14 fresh processes | 6.705 ms | One family preparation |
+| 16 duplicate puts in one call | 44.610 ms | 16 preparations |
+| Drained segment / missing event | 1.122 / 2.591 ms | Zero preparations |
+| 16 ordinary reconciliations, 24 interleaved samples per function | 58.984 → 59.269 ms | Equal preparation and SQLite counts |
+
+Nine families, ten alternating samples per build, no GC during measurement.
+
+| Census | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Ordinary forced | 42.559 | 42.072 |
+| Ordinary idle | 20.345 | 20.497 |
+| Saved position, healthy forced | 42.549 | 45.819 |
+| Saved position, partial move | 36.427 | 39.633 |
+| Saved position, idle | 20.953 | 28.459 |
+
+Neither idle path prepared projections or encoded envelopes. With a saved
+position the reader made four extra SQLite selects, compared nine sets of
+fields and rechecked payloads to detect changes under unchanged event IDs.
+The user accepted this idle cost for the explicit reader. Measure again
+before default rollout.

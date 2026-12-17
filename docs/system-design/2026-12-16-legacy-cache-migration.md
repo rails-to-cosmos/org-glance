@@ -1,40 +1,44 @@
 # Read-only migration of legacy SQLite caches
 
-On graph opening, org-glance may find a shared `glance.sqlite3` from an earlier
-cache format and no private `org-glance.sqlite3`. The
-[migration](../../src/data/org-glance-cache.el) reads the old SQLite schema from a
-read-only attachment and copies the committed snapshot into a staged database.
-The staged transaction retains org-glance-owned Rows and checks the schema
-version. Publication creates the private cache only if another process has
-not already created it.
+## You open a graph after upgrading
+
+The graph has a shared `glance.sqlite3` and no private `org-glance.sqlite3`.
+You saved a headline before closing the old client. If a peer still has a
+live WAL, the [migration](../../src/data/org-glance-cache.el) reads the
+committed save through SQLite’s read-only attachment. The peer’s uncommitted
+edits stay out of the private cache.
+
+1. Attach the legacy database read-only. Use the fallback below only if
+   SQLite refuses a WAL-mode database without sidecars.
+2. Stage the committed snapshot, retain org-glance-owned Rows and check
+   the schema version in the staged transaction.
+3. Publish only if no other process has created the private cache.
+4. Remove staging on success or failure.
 
 ## A legacy WAL database without sidecars
 
-SQLite may refuse a read-only attachment if the file header declares WAL mode
-and the matching WAL and shared-memory sidecars are absent. When that happens,
-org-glance can use the main file if both sidecars and any rollback journal are
-absent and the resolved path, identity, size and timestamps stay stable across
-a copy. The copy lives in the private migration directory. SQLite attaches
-that copy as immutable for this migration. If source evidence changes during
-the copy, the migration reports the original attachment failure and leaves
-the legacy cache available for a retry.
-[SQLite read-only WAL databases](https://sqlite.org/wal.html#read_only_databases),
-[SQLite URI options](https://sqlite.org/uri.html#recognized_query_parameters).
+If the main file still declares WAL mode, SQLite may refuse attachment
+after the WAL and shared-memory files disappear.
 
-On macOS with Emacs 31.2 and SQLite 3.54, migration without sidecars took
-6.541 ms at the median of seven attempts. The original implementation failed
-all seven attempts. The fallback copied 106,496 bytes of the main file and
-used 266,392 bytes of sampled staging space. Importing the fixture with a live
-WAL copied no main-file bytes and used 159,896 bytes of sampled staging space.
-The space figures are observations at SQLite close boundaries. The timings
-measure the migration call.
+| Evidence | Action |
+| --- | --- |
+| Either sidecar or a rollback journal exists | Leave legacy files intact on attachment failure. |
+| All three absent | Copy the main file into private staging. Check resolved path, identity, size and timestamps across the copy. |
+| Evidence changed | Report the original attachment failure. Preserve the legacy cache for retry. |
+| Evidence stable | Attach only the private copy as immutable for this migration. |
 
-When a peer has an active WAL, SQLite reads the live legacy attachment in
-read-only mode. SQLite's snapshot includes committed WAL transactions and
-excludes uncommitted changes. A failed attachment with existing sidecars leaves
-all legacy files in place. The staging directory is removed on success or
-failure.
+See [SQLite WAL](https://sqlite.org/wal.html#read_only_databases),
+[URI options](https://sqlite.org/uri.html#recognized_query_parameters),
+[version differences](../bugs/2026-12-16-legacy-cache-read-only-wal.org)
+and [graph cache tests](../../test/test-cache.el).
 
-The [bug report](../bugs/2026-12-16-legacy-cache-read-only-wal.org) records the
-Emacs and SQLite version difference. The [migration tests](../../test/test-cache.el)
-exercise read-only attachment and the imported Rows through the graph cache.
+## Measurements
+
+On macOS, Emacs 31.2 and SQLite 3.54, all seven original sidecar-free
+attempts failed. Median migration time with fallback was 6.541 ms over
+seven attempts. Space samples were taken at SQLite close boundaries.
+
+| Fixture | Main bytes copied | Staging bytes |
+| --- | ---: | ---: |
+| No sidecars | 106,496 | 266,392 |
+| Live WAL | 0 | 159,896 |
