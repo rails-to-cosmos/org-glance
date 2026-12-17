@@ -39,7 +39,8 @@
    #'car
    (sqlite-select
     db
-    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('inventory_directory','cache_migration') ORDER BY name")))
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('inventory_directory','cache_migration',?) ORDER BY name"
+    (vector org-glance-cache--log-cursor-table))))
 
 (cl-defun org-glance-checkpoint--columns (db table)
   "Return TABLE's columns in schema order."
@@ -81,14 +82,18 @@ Reuse validated TRANSLATIONS.  LOCALIZE translates a path back into GRAPH."
                              translations))))))
     result))
 
-(defun org-glance-checkpoint--scope (graph db)
-  "Return GRAPH's local data prefix and local family IDs observed in DB."
+(defun org-glance-checkpoint--scope (graph db &optional omit-held)
+  "Return GRAPH's local prefix and family IDs excluded from portable data.
+OMIT-HELD excludes retained families without a current inventory proof."
   (let* ((local (file-name-as-directory (org-glance-graph:local-data-path graph)))
          (ids (org-glance-cache--family-ids graph t (list local))))
     (dolist (row (sqlite-select
                   db "SELECT DISTINCT logical_id FROM headline_payload_observation WHERE substr(path,1,length(?))=?"
                   (vector local local)))
       (push (car row) ids))
+    (when omit-held
+      (dolist (row (sqlite-select db "SELECT logical_id FROM headline_family WHERE verified=1 AND reconciled_epoch IS NULL"))
+        (push (car row) ids)))
     (cons local (json-serialize (vconcat (delete-dups ids))))))
 
 (defun org-glance-checkpoint--portable-where (table scope)
@@ -110,7 +115,7 @@ Reuse validated TRANSLATIONS.  LOCALIZE translates a path back into GRAPH."
 
 (defun org-glance-checkpoint--export-tables (graph db)
   "Read GRAPH's sorted portable tables from pinned DB."
-  (let ((scope (org-glance-checkpoint--scope graph db))
+  (let ((scope (org-glance-checkpoint--scope graph db t))
         (translations (make-hash-table :test #'equal)))
     (mapcar
      (lambda (name)

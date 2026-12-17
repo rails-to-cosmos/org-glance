@@ -40,11 +40,11 @@
       (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
       (funcall run test))))
 
-(defun org-glance-test:run-suite ()
-  "Run the batch ERT suite with isolated application defaults."
+(defun org-glance-test:run-suite (&optional selector)
+  "Run batch ERT for optional SELECTOR with isolated application defaults."
   (advice-add 'ert-run-test :around #'org-glance-test--run-isolated)
   (unwind-protect
-      (ert-run-tests-batch-and-exit)
+      (ert-run-tests-batch-and-exit selector)
     (advice-remove 'ert-run-test #'org-glance-test--run-isolated)))
 
 (defun org-glance-test:await-cache-worker (graph)

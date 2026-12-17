@@ -12,6 +12,8 @@ Current priority and progress are tracked in [[file:roadmap.org][the roadmap]].
 
 - [[file:system-design/2026-12-16-o4-system-design.md][O4 — How org-glance interprets headlines when settings change]] covers
   heading classification, cache reuse, reconciliation and Glance compatibility.
+- [[file:system-design/2026-12-16-legacy-cache-migration.md][Read-only migration of legacy SQLite caches]]
+- [[file:system-design/2026-12-16-one-change-log-system-design.md][Managed-family change-log wire]]
 
 * Rules of the codebase
 

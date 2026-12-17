@@ -1,0 +1,21 @@
+#+TITLE: Legacy cache migration fails when a WAL database lacks matching sidecars
+#+DATE: 2026-12-16
+#+STATUS: fixed
+
+On macOS arm64 with Emacs 31.2 and SQLite 3.54.0, opening a graph can fail to import committed Rows from a legacy cache. The read-only attachment raises =sqlite-error "unable to open database file"= before migration can inspect the schema. [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L175][src/data/org-glance-cache.el:175]] performs this attachment during [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L2416][graph opening at src/data/org-glance-cache.el:2416]].
+
+* Reproduction
+
+1. On [[https://github.com/rails-to-cosmos/org-glance/commit/10de14cfc9d3c5d1cb36e43460896531c382a42e][10de14c]], run =eask recompile= and =eask run command test= with Emacs 31.2 and SQLite 3.54.0.
+2. [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/test/test-cache.el#L1471][test/test-cache.el:1471]] and [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/test/test-cache.el#L1522][test/test-cache.el:1522]] rename the main SQLite file to =glance.sqlite3= without moving WAL sidecars. Both fail at attachment. The same cases pass with Emacs 29.2 and SQLite 3.40.1.
+3. To isolate the dependency, create a disposable SQLite database, enable WAL, set user_version to 6, close the handle and rename the main file alone. Attach the renamed file to another database with a percent-encoded =file:= URI ending in =?mode=ro=. The failure occurs on plain paths and paths containing spaces, a question mark and accented text. The same probe succeeds with the DELETE journal or with matching WAL and shared-memory files present. Successful attachments reject writes.
+
+* Repair constraints
+
+Preserve the read-only migration contract and committed peer data, including any transactions still in the WAL. Verify both missing and live sidecars before adopting a fallback. Retain recovery evidence if migration fails.
+
+* Resolution
+
+The [[file:../system-design/2026-12-16-legacy-cache-migration.md][migration walkthrough]] covers the guarded private copy and its cost. The live read-only path includes committed WAL data. A journal or changed source during the copy leaves the migration retryable.
+
+All six migration checks passed on macOS with Emacs 29.2 and 31.2 and on Debian arm64 with Emacs 30.1. The full macOS suite passed 943 checks with one Linux-only case exercised separately on Debian.

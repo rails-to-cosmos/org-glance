@@ -2,6 +2,28 @@
 
 (require 'org-glance-checkpoint)
 
+(ert-deftest org-glance-test:change-log-cursor-is-excluded-from-checkpoint-hydration ()
+  "Seal portable rows and reset the machine-local cursor on hydration."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "portable" "* Portable"))
+    (org-glance-cache:refresh graph)
+    (let ((segment "local/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+          (before (org-glance-cache:authority graph)))
+      (org-glance-cache--with-db
+       graph
+       (lambda (db)
+         (org-glance-cache:with-log-cursor db segment :next 30 :publish #'ignore)
+         (should (equal 30 (org-glance-cache:log-cursor db segment)))
+         (should-not (member "org_glance_change_log_cursor_v1"
+                             (org-glance-checkpoint--tables db)))))
+      (should (org-glance-checkpoint:seal graph "test-writer"))
+      (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+      (should (equal before (org-glance-cache:authority graph)))
+      (let ((reader (sqlite-open (org-glance-cache:path graph))))
+        (unwind-protect
+            (should-not (org-glance-cache:log-cursor reader segment))
+          (sqlite-close reader))))))
+
 (ert-deftest org-glance-test:checkpoint-gzip-fallback-without-emacs-zlib ()
   "Decode exact checkpoint bytes through gzip when Emacs has no zlib."
   (let* ((bytes (encode-coding-string "Checkpoint 文\n" 'utf-8 t))
