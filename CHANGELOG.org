@@ -5,6 +5,17 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.68.0.0.20261216.0
+
+** Added
+
+- =org-glance-cache:consume-log-segment= checks supplied notices against History and commits verified rows with their offset. Automatic delivery remains disabled.
+
+** Fixed
+
+- Graph opening imports committed Rows from a legacy =glance.sqlite3= cache whose WAL sidecars are absent.
+- Interrupting a cache publication rolls back the transaction so the same connection can retry.
+
 * 1.67.0.0.20261216.0
 
 ** Changed

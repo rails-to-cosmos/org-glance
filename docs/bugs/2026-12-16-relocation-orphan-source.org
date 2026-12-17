@@ -1,0 +1,18 @@
+#+TITLE: A completed move leaves the old portable source in checkpoint table selection
+#+DATE: 2026-12-16
+#+STATUS: open
+
+* Symptom
+
+After a verified portable Snapshot moves intact to local storage, the checkpoint table selector returns the old portable path and digest in =source= even though no selected headline references it. The selected family and headline tables are empty. This reproduces on 1.68.0.0.20261216.0. The reproduction observes table selection only. Whether sealing completes or another machine receives the orphan remains unverified.
+
+* Reproduction
+
+1. In a disposable graph, use the shared change-log fixture to deliver the portable =café-β= root Snapshot. Run =(org-glance-cache:reconcile-inventory graph t)= so the compatibility projection references its portable payload.
+2. Consume the portable root put on a fresh segment. Move the entire family directory into local storage, preserving =meta.json= and =data.org=. Run another complete inventory reconciliation.
+3. On the resulting database, inspect =(org-glance-checkpoint--export-tables graph db)=. The =headline=, =org_headline= and immutable family tables have no rows. The =source= table still contains =.org-glance/data/ca/fé-β/versions/root/data.org=, the original digest and producer.
+4. A corrected export should omit the orphan while retaining every source referenced by a portable headline. Verify a separate portable family survives the move.
+
+* Evidence
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/83b18a372d2a102860ccf8f7da18aa2679e675ed/src/data/org-glance-cache.el#L815-L833][compatibility writes at src/data/org-glance-cache.el:815]] insert the new source and update the headline path. The [[https://github.com/rails-to-cosmos/org-glance/blob/83b18a372d2a102860ccf8f7da18aa2679e675ed/src/data/org-glance-cache.el#L2443-L2447][inventory publisher at src/data/org-glance-cache.el:2443]] projects changed families without the orphan cleanup used by [[https://github.com/rails-to-cosmos/org-glance/blob/83b18a372d2a102860ccf8f7da18aa2679e675ed/src/data/org-glance-cache.el#L2321][refresh at src/data/org-glance-cache.el:2321]]. The [[https://github.com/rails-to-cosmos/org-glance/blob/83b18a372d2a102860ccf8f7da18aa2679e675ed/src/data/org-glance-checkpoint.el#L95-L106][portable filter at src/data/org-glance-checkpoint.el:95]] accepts the old portable path.

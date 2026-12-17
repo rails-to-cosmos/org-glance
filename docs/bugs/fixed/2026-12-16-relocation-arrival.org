@@ -1,0 +1,9 @@
+#+TITLE: A reappearing source can escape relocation validation
+#+DATE: 2026-12-16
+#+STATUS: fixed
+
+The explicit segment reader can commit a source delete while the family exists under both storage authorities. The first implementation enumerated event directories before recording the directory stamp. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-version.el#L431-L458][History observer at src/data/org-glance-version.el:431]] accepts a supplied inventory, so the resulting proof could describe a newer directory than the list.
+
+Run =org-glance-change-log-wire-source-reappears-during-relocation= through =change-log-wire-test=. Publish a root and a child, then move them to local storage. Restore the portable root immediately after the source inventory returns empty. The faulty reader advanced from 65 to 98. Hold at 65 while both authorities exist. Retry after removing the duplicate source.
+
+Capture the versions directory stamp before inventory and revalidate both scopes under the publication transaction.

@@ -70,6 +70,7 @@
   (load "test/test-version.el")
   (load "test/test-storage.el")
   (load "test/test-cache.el")
+  (load "test/test-change-log.el")
   (load "test/test-cache-readers.el")
   (load "test/test-checkpoint.el")
   (load "test/test-external.el")
@@ -96,3 +97,13 @@
   (load "test/test-bench.el")
   (load "test/test-plugins.el")
   (org-glance-test:run-suite))
+
+(eask-defcommand change-log-wire-test
+  "Check the shared change-log wire and cursor contracts."
+  (load "test/test-helpers.el")
+  (load "test/test-cache.el")
+  (load "test/test-checkpoint.el")
+  (load "test/test-change-log.el")
+  (load "test/test-change-log-interop.el")
+  (org-glance-test:run-suite
+   '(or "^org-glance-change-log-wire-" "^org-glance-test:change-log-cursor-")))

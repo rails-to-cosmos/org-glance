@@ -1,0 +1,115 @@
+;;; org-glance-change-log.el --- Shared managed-family notice framing -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'json)
+(require 'subr-x)
+
+(defconst org-glance-change-log:line-limit 4096)
+(defconst org-glance-change-log:segment-limit 65536)
+
+(defun org-glance-change-log:writer-id-p (id)
+  "Return non-nil when ID is a canonical writer directory name."
+  (let ((case-fold-search nil))
+    (and (stringp id)
+         (string-match-p
+          "\\`[0-9a-f]\\{8\\}\\(?:-[0-9a-f]\\{4\\}\\)\\{3\\}-[0-9a-f]\\{12\\}\\'" id))))
+
+(defun org-glance-change-log:segment-number (name)
+  "Read the canonical segment number from NAME, or return nil."
+  (let ((case-fold-search nil))
+    (when (string-match "\\`\\([0-9]\\{8\\}\\)\\.jsonl\\'" name)
+      (string-to-number (match-string 1 name)))))
+
+(defun org-glance-change-log:rollover-p (held next)
+  "Return non-nil if adding NEXT bytes to HELD exceeds the segment limit."
+  (> (+ held next) org-glance-change-log:segment-limit))
+
+(defun org-glance-change-log--non-scalar-p (char)
+  "Return non-nil when CHAR is outside the Unicode scalar range."
+  (or (<= #xd800 char #xdfff) (> char #x10ffff)))
+
+(defun org-glance-change-log--id-p (id)
+  "Return non-nil when ID is safe as a wire path component."
+  (and (not (string-empty-p id))
+       (not (equal id "."))
+       (not (string-prefix-p "~" id))
+       (not (string-search ".." id))
+       (not (cl-some
+             (lambda (char)
+               (or (= char ?/) (= char ?\\)
+                   (< char 32) (<= 127 char 159)
+                   (org-glance-change-log--non-scalar-p char)))
+             id))))
+
+(defun org-glance-change-log--valid-notice-p (effect family event)
+  "Return non-nil when EFFECT, FAMILY and EVENT form a v1 notice."
+  (and (member effect '("put" "delete"))
+       (org-glance-change-log--id-p family)
+       (org-glance-change-log--id-p event)
+       (or (<= (length family) 2)
+           (let ((suffix (substring family 2)))
+             (and (not (equal suffix "."))
+                  (not (string-prefix-p "~" suffix)))))))
+
+(defun org-glance-change-log:encode (effect family event)
+  "Encode EFFECT, FAMILY and EVENT as one UTF-8 notice ending in LF."
+  (unless (org-glance-change-log--valid-notice-p effect family event)
+    (error "Invalid change-log notice"))
+  (let ((raw (encode-coding-string
+              (concat (json-serialize (vector "1" effect family event)) "\n")
+              'utf-8-unix)))
+    (when (> (length raw) org-glance-change-log:line-limit)
+      (error "Change-log notice exceeds the line limit"))
+    raw))
+
+(defun org-glance-change-log--decode (raw)
+  "Decode the unibyte line RAW, returning a notice or a failure symbol."
+  (let ((text (decode-coding-string raw 'utf-8-unix)))
+    (if (or (string-prefix-p (unibyte-string #xef #xbb #xbf) raw)
+            (string-search "\r" text)
+            (cl-some #'org-glance-change-log--non-scalar-p text))
+        'malformed
+      (condition-case nil
+          (let ((fields (json-parse-string text :object-type 'hash-table
+                                           :array-type 'array :null-object :null)))
+            (cond
+             ((not (and (vectorp fields) (= (length fields) 4)
+                        (cl-every #'stringp fields))) 'malformed)
+             ((not (equal (aref fields 0) "1")) 'unsupported)
+             ((org-glance-change-log--valid-notice-p
+               (aref fields 1) (aref fields 2) (aref fields 3))
+              (list (aref fields 1) (aref fields 2) (aref fields 3)))
+             (t 'malformed)))
+        (json-error 'malformed)))))
+
+(defun org-glance-change-log:scan (raw offset)
+  "Scan unibyte segment RAW from byte OFFSET.
+Return a plist with :offset, :records and :blocked.  Each record starts
+with its ending byte offset.  Stop at the first unreadable record."
+  (when (multibyte-string-p raw)
+    (error "Change-log input must be unibyte"))
+  (let ((size (length raw))
+        records blocked)
+    (cond
+     ((> size org-glance-change-log:segment-limit)
+      (setq blocked 'segment-too-large))
+     ((or (< offset 0) (> offset size)
+          (and (> offset 0) (/= (aref raw (1- offset)) ?\n)))
+      (setq blocked 'invalid-offset))
+     (t
+      (while (and (< offset size) (not blocked))
+        (let ((lf (string-search "\n" raw offset)))
+          (cond
+           ((>= (- (or lf size) offset) org-glance-change-log:line-limit)
+            (setq blocked 'line-too-large))
+           ((not lf) (setq blocked 'torn-tail))
+           (t
+            (let ((notice (org-glance-change-log--decode (substring raw offset lf))))
+              (if (symbolp notice)
+                  (setq blocked notice)
+                (setq offset (1+ lf))
+                (push (cons offset notice) records)))))))))
+    (list :offset offset :records (nreverse records) :blocked blocked)))
+
+(provide 'org-glance-change-log)
+;;; org-glance-change-log.el ends here
