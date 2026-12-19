@@ -12,6 +12,8 @@
 (declare-function org-glance-config:refresh "org-glance-config")
 (declare-function org-glance-config:snapshot "org-glance-config")
 (declare-function org-glance-config:cache-key "org-glance-config")
+(declare-function org-glance-tag-config:declaration-keywords "org-glance-tag-config" (declarations))
+(declare-function org-glance-tag-config:todo-declarations "org-glance-tag-config" (text))
 (require 'org-glance-change-log)
 
 (defvar org-glance--reindex-processes)
@@ -1490,6 +1492,10 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
   :type 'number
   :group 'org-glance)
 
+(defvar org-glance-cache--refresh-processes
+  (make-hash-table :test #'eq :weakness 'key)
+  "Active cache-refresh subprocess for each live graph.")
+
 (defun org-glance-cache--wait-for-refresh (graph)
   "Wait for GRAPH's worker to exit or signal a timeout."
   (let ((active (gethash graph org-glance-cache--refresh-processes)))
@@ -2763,10 +2769,6 @@ Return the number of families folded."
 
 (defvar org-glance-cache--inventory-timer nil
   "Timer that reconciles immutable inventories for open graphs.")
-
-(defvar org-glance-cache--refresh-processes
-  (make-hash-table :test #'eq :weakness 'key)
-  "Active cache-refresh subprocess for each live graph.")
 
 (defvar org-glance-cache--refresh-observations
   (make-hash-table :test #'eq :weakness 'key)

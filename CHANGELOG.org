@@ -5,6 +5,10 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+- Keep change-log delivery opt-in for org-glance. The paired Linux gate
+  covers ordinary sessions and selected graphs with Glance on its defaults.
+
+
 * 1.69.0.0.20261219.0
 
 ** Added

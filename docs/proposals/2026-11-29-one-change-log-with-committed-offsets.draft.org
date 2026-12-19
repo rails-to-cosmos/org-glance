@@ -44,7 +44,9 @@ On December 18 the user kept ordinary puts strictly scoped. After a
 move, only a fresh source census can cover a historical put by verifying
 the named Snapshot under the new authority.
 
-The paired title experiment is limited to disposable graphs. Before
+Glance now publishes title hints alongside legacy notices by default.
+org-glance still requires explicit selection to read and publish hints.
+The isolated experiment is limited to disposable graphs. Before
 launching both clients, set =GLANCE_CHANGE_LOG_PILOT= to the graph’s
 canonical absolute path. Edit an existing managed title with Glance’s
 =set-title= command or save it from Material. A post-commit put names
@@ -55,10 +57,10 @@ stale. A modified Material buffer retains its draft.
 The experiment replaces the usual background refresh paths for that
 graph. Use a fresh launch without the variable to return to ordinary
 delivery. A missed append can leave a peer stale until reconciliation.
-Normal launches and other graphs keep the existing delivery paths.
+An unset selector restores dual delivery in Glance and legacy delivery in org-glance.
 
 The full rollout still requires missed-notice and segment replacement
-recovery, migration, mixed-client tests and broader writer coverage. See the [[file:../system-design/2026-12-16-one-change-log-system-design.md][wire and publication walkthrough]].
+recovery, migration, mixed-version client tests and broader writer coverage. See the [[file:../system-design/2026-12-16-one-change-log-system-design.md][wire and publication walkthrough]].
 
 O4 comes first. See the [[file:../system-design/2026-12-16-o4-system-design.md][O4 walkthrough]] for reader eligibility, fallback
 and remaining adoption gates.
