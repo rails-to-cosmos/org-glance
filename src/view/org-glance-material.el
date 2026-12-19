@@ -1140,6 +1140,19 @@ NOCONFIRM permits discarding a dirty draft."
           (goto-char (min position (point-max)))))
       (org-glance-view:mark-fresh))))
 
+(defun org-glance-material--change-log-committed (graph ids)
+  "Reload clean Material editors for GRAPH's committed IDS."
+  (dolist (id ids)
+    (when-let* ((buffer (org-glance-material:buffer graph id)))
+      (with-current-buffer buffer
+        (unless (or org-glance-material--busy
+                    (org-glance-material--outstanding-p))
+          (org-glance--with-demoted-errors "org-glance: change-log Material refresh: %S"
+            (org-glance-material--revert nil nil)))))))
+
+(add-hook 'org-glance-cache-change-log-commit-functions
+          #'org-glance-material--change-log-committed)
+
 (defun org-glance-material:revert ()
   "Refresh this editor from its current verified snapshot with draft protection."
   (interactive)

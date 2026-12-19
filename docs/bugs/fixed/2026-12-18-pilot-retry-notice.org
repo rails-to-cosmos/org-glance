@@ -1,0 +1,18 @@
+#+TITLE: A successful Material retry can omit the title notice
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+On an opted-in disposable graph, change a Material title. Interrupt the
+save after the final Snapshot rename and retry the pending publication.
+The retry completes the same receipt. No put appears in the pilot log,
+so a waiting peer can miss the edit.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-graph.el#L985-L1005][recovery branch at src/data/org-glance-graph.el:985–1005]] verifies
+the published child and skips the rename on retry. An append restricted
+to the new-child branch can miss this successful publication. A retry
+after the projection stage must preserve the earlier single notice.
+
+The publication owner now attempts the put when the prepared receipt
+first reaches a verified Snapshot, including recovery after rename.
+The =org-glance-change-log-wire-pilot-retry-after-rename= ERT regression
+interrupts both rename and projection and checks the exact notice count.

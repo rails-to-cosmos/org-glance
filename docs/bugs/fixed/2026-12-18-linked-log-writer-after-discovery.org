@@ -1,0 +1,20 @@
+#+TITLE: A linked directory can replace a discovered pilot writer
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+On a disposable graph append one portable put. During capture, after
+segment discovery, move the writer directory out of the log and create a
+symlink to it at its old path. Capture returns the put, although direct
+discovery now rejects the writer.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-change-log.el#L10-L23][name checks at src/data/org-glance-change-log.el:10–23]] accept the
+same valid writer and segment names before and after the move. In the
+initial pilot =org-glance-change-log:segments= checked the directory
+during discovery. =org-glance-change-log:read-segment= read the saved file
+path without checking ancestors again. Moving the directory preserves
+the segment’s identity.
+
+The reader now checks the direct ancestors and segment stamp before
+and after reading. Capture skips a failed read independently. The ERT
+case =org-glance-change-log-wire-pilot-linked-after-discovery= checks
+both rejection and delivery from an independent local writer.

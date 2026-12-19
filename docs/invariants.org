@@ -1298,3 +1298,17 @@ three saves per fixture. Baseline:
 - =graph-write-analysis-work-contract= resolves one native workflow for eight same-scope writes. Ordered tag changes, settings replacement and file-local declarations retain their own semantics.
 - =source-context-returns-caller-owned-cycles= protects later parses from caller mutations of workflow lists and tokens.
 - [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.
+
+* Two-way title experiment — 2026-12-18
+- Select one disposable graph through =GLANCE_CHANGE_LOG_PILOT= in both clients as described in the [[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]].
+- A failed first open must release the registration so a retry can verify the graph and start its reader, as exercised by =org-glance-change-log-wire-pilot-reopen=.
+- At both one and 100 families, ten idle polls across two settled segments listed 30 directories and read 20 file attribute sets with no segment reads or SQL.
+- An ordinary Material save still observes the family twice, while the pilot adds one write and one file attribute lookup in the measured fixture.
+- The default-path comparison used the verified bootstrap and title builds on macOS arm64 with Emacs 31.2, three paired processes and five requested samples using =tools/bench.py= with =OG_BENCH_QUICK=1= and =OG_BENCH_SIZES=100=.
+- Material used its own 10-entry fixture and interactive selection used 100 entries.
+- Default-path medians in ms for round 116 were 4.724 → 4.958 for plain save, 4.953 → 5.202 for encrypted save and 1.270 → 1.362 for automatic selection.
+- Default-path medians in ms for round 123 were 4.684 → 4.472 for plain save, 5.035 → 4.864 for encrypted save and 1.332 → 1.296 for automatic selection.
+- Median graph reindex took 167.507 → 168.638 ms and 100 point reads took 6.515 → 6.492 ms.
+- Across 30 title edits per direction on 100 families, p95 from Snapshot metadata timestamp to Material buffer refresh fell from 898.42 to 108.26 ms and to Main HTTP from 182.33 to 95.65 ms.
+- The Emacs parent used 1,490 → 2,490 ms of sampled CPU and 112.92 → 118.14 MiB peak sampled RSS, with 33 → 0 observed Emacs workers accounting for at least 17,930 → 0 ms of additional sampled CPU.
+- The display loop checked the Material buffer every 20 ms, while Main used a 12 ms HTTP probe and process statistics were sampled every 200 ms.

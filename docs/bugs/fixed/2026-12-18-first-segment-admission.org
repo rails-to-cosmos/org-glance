@@ -1,0 +1,29 @@
+#+TITLE: A first segment can replace accepted History after a census with no segments
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+Bootstrap a disposable cache from =café-β= History without supplying any
+segments. Change the producer in the accepted Tombstone from =fixture=
+to =another=. Supply its delete as the first segment in an explicit rescan.
+The rescan replaces the producer and acknowledges 38 bytes. It should keep
+the accepted envelope and hold at zero.
+
+For a live Snapshot, temporarily remove the family before an ordinary
+complete census. Restore it with the changed producer. A first segment
+can also replace this previously accepted Snapshot under the original ID.
+
+To reproduce on a legacy cache, run an ordinary complete census before
+and during the disappearance. Supply the changed producer to an explicit
+rescan and verify the first cursor stays at zero. Repeat the ordinary
+census. The changed producer can replace the original on this later pass
+unless it checks the retained, previously unverified admission too.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L1598-L1602][progress check at src/data/org-glance-cache.el:1598–1602]] required
+a nonempty cursor table before considering prior evidence. The
+[[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L2377-L2389][evidence query at src/data/org-glance-cache.el:2382]] also excluded
+retained admissions whose verification was lost on disappearance.
+
+An empty capture installs the private cursor table. Ordinary censuses
+now retain accepted evidence before the first segment. An explicit
+rescan checks previously admitted events even in older caches with no
+table. The prior-admission case in [[file:../../../test/test-change-log-interop.el][the wire suite]] covers both paths.
