@@ -19,6 +19,12 @@ For completion, compare Overview, Materialize and Open through entry to `complet
 
 ## Build / test
 
+- Before merging, run `make pre-merge GLANCE_HOME=/path/to/glance` on the
+  exact candidate pair. Retain the two source hashes. Missing Podman, a
+  missing peer or a skipped check blocks the merge. See the
+  [paired walkthrough](docs/system-design/2026-12-16-one-change-log-system-design.md#paired-linux-gate).
+
+
 - `eask recompile` must compile without warnings.
 - `eask run command test` runs ERT including work-counter contracts.
 - `OG_BENCH_QUICK=1` selects quick production benchmarks for the Make targets above.
