@@ -7,6 +7,7 @@
 (require 'org-id)
 
 (require 'org-glance-core)
+(require 'org-glance-change-log)
 (require 'org-glance-utils)
 (require 'org-glance-headline)
 (require 'org-glance-version)
@@ -266,6 +267,9 @@ Store paths depend only on the read-only `directory' slot."
               (plist-put (org-glance-graph:-paths graph) key v))
         v)))
 
+(defvar org-glance-graph-required-open-functions nil
+  "Run required GRAPH initialization before a new graph becomes usable.")
+
 (defvar org-glance-graph-after-open-functions nil
   "Abnormal hook run with GRAPH once it is freshly constructed and WAL-healed.
 Runs at the end of `org-glance-graph', after caching the instance; side indexes
@@ -302,6 +306,13 @@ heal their own git conflicts here.  Errors are demoted (invariant 9).")
       (org-glance-graph--heal graph)               ; recover seal, derive seq, reap orphans
       (org-glance-storage:migrate (org-glance-graph:meta-path graph))
       (puthash directory graph org-glance-graph:list)
+      (let (initialised)
+        (unwind-protect
+            (progn
+              (run-hook-with-args 'org-glance-graph-required-open-functions graph)
+              (setq initialised t))
+          (unless initialised
+            (remhash directory org-glance-graph:list))))
       (org-glance--with-demoted-errors "org-glance: after-open hook: %S"
         (run-hook-with-args 'org-glance-graph-after-open-functions graph)))
     graph))
@@ -1002,6 +1013,13 @@ Errors and quits leave RECEIPT retryable, including after event rename."
             (org-glance-version--publish
              version (org-glance-publication:contents receipt) observation
              (apply-partially #'org-glance-graph--message-digest graph))))
+        (when (and (eq 'prepared (org-glance-publication:phase receipt))
+                   (org-glance-change-log:pilot-p (org-glance-graph:directory graph)))
+          (org-glance--with-demoted-errors "org-glance: change-log append: %S"
+            (org-glance-change-log:append-put
+             (org-glance-graph:directory graph)
+             (file-in-directory-p dir (org-glance-graph:local-data-path graph))
+             id (org-glance-version:id version))))
         (setf (org-glance-publication:phase receipt) 'event-published)
         (let ((org-glance-graph--edit-publication receipt))
           (org-glance-graph:insert graph (list (org-glance-publication:metadata receipt))))

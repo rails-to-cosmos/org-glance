@@ -5,6 +5,14 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.69.0.0.20261219.0
+
+** Added
+
+- Set =GLANCE_CHANGE_LOG_PILOT= to a disposable graph’s canonical absolute path in both clients to try two-way title edits between Glance Main and Material. Unsaved drafts remain in the editor.
+
+- =org-glance-cache:bootstrap-log-cache= seeds a cold cache from History and caller-supplied segments, and =org-glance-cache:reconcile-log-cache= retries held positions through a fresh census.
+
 * 1.68.0.0.20261216.0
 
 ** Added
