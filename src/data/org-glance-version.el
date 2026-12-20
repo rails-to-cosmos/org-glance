@@ -489,6 +489,18 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                 (f-directories root)))
        #'string<))))
 
+(defun org-glance-version--read-candidate (dir headline payload)
+  "Read DIR's event envelope for HEADLINE and verify it against PAYLOAD."
+  (let* ((meta (f-join dir "meta.json"))
+         (raw (condition-case nil
+                  (json-parse-string
+                   (org-glance-version--payload-text
+                    (org-glance-version--read-payload meta))
+                   :object-type 'plist :array-type 'list
+                   :null-object nil :false-object nil)
+                (error nil))))
+    (when raw (org-glance-version--candidate dir headline raw payload))))
+
 (cl-defun org-glance-version--observe-directories
     (headline-dir headline inventory directories)
   (let* ((root (f-join headline-dir "versions"))
@@ -508,16 +520,7 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                                      (error (cons t nil)))
                      do (puthash (file-name-nondirectory dir) payload payloads)
                      when (f-exists? meta)
-                     for raw = (condition-case nil
-                                   (json-parse-string
-                                    (org-glance-version--payload-text
-                                     (org-glance-version--read-payload meta))
-                                    :object-type 'plist :array-type 'list
-                                    :null-object nil :false-object nil)
-                                 (error nil))
-                     for candidate = (and raw
-                                          (org-glance-version--candidate
-                                           dir headline raw payload))
+                     for candidate = (org-glance-version--read-candidate dir headline payload)
                      when candidate collect candidate)))
          (versions (cl-remove-if-not #'org-glance-version--version-event-p
                                      candidates))

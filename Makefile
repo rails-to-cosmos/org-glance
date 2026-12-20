@@ -120,3 +120,9 @@ podman-clean:
 
 ELPA_TOOLS ?= $(abspath ../elpa)
 -include $(ELPA_TOOLS)/package.mk
+
+# Both projects use the same paired Linux gate.
+GLANCE_HOME ?= $(CURDIR)/../glance
+.PHONY: pre-merge
+pre-merge:
+	$(MAKE) -C "$(GLANCE_HOME)" pre-merge OG_HOME="$(CURDIR)"
