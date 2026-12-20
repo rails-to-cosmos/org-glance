@@ -6,6 +6,8 @@ when implemented (older ones are =.md=; new ones are =.org=).
 
 Current priority and progress are tracked in [[file:roadmap.org][the roadmap]].
 
+[[file:settings.org][Settings sources and precedence in org-glance and Glance]]
+
 * System design
 
 [[file:system-design/][System design walkthroughs]] explain how implemented features work.

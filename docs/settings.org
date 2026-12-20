@@ -1,0 +1,141 @@
+#+TITLE: Which setting wins in org-glance and Glance?
+#+OPTIONS: toc:2
+
+If the clients disagree, check the graph, then the settings file, then the
+operation. Changing =org-todo-keywords= in Emacs leaves shared JSON unchanged.
+
+* Check a running Emacs
+
+After initialization, evaluate this read-only expression with =M-:=.
+
+#+begin_src emacs-lisp
+(list :graph (and org-glance-graph
+                  (org-glance-graph:directory org-glance-graph))
+      :configured-directory org-glance-directory
+      :settings (getenv "GLANCE_CONFIG_FILE")
+      :plugins org-glance-plugins
+      :library (symbol-file 'org-glance-init))
+#+end_src
+
+Compare both paths with Glance's launch arguments and environment. The
+loaded library can differ from your checkout. In the affected buffer,
+use =C-h v= to compare =org-todo-keywords= and =org-done-keywords= with
+=(default-value 'org-todo-keywords)=.
+
+* Startup and file selection
+
+Read each row from left to right. The first applicable source wins.
+
+| Selection | Priority |
+|-----------+----------|
+| Emacs graph | Explicit directory passed to =org-glance-init= → =org-glance-directory= (initially =org-directory=) |
+| Glance serve or desktop graph | =--dir= → nonempty =GLANCE_DIR= → saved directory in XDG =glance/launcher.json= → =~/.org= |
+| Emacs settings | Nonempty =GLANCE_CONFIG_FILE= → XDG user file |
+| Glance settings | =--config FILE= → nonempty =GLANCE_CONFIG_FILE= → XDG user file |
+
+An absolute =XDG_CONFIG_HOME= selects =$XDG_CONFIG_HOME/glance/config.json=.
+Otherwise the user file is =~/.config/glance/config.json=. Syncing the graph
+alone leaves the default user file on its host.
+
+Set both paths before [[file:../org-glance.el][org-glance-init]]. For example, to use a private file,
+start Glance with =--dir ~/sync/views --config ~/.config/glance/personal.json=
+and put these forms in your Emacs initialization sequence.
+
+#+begin_src emacs-lisp
+(setenv "GLANCE_CONFIG_FILE" (expand-file-name "~/.config/glance/personal.json"))
+(setq org-glance-directory (expand-file-name "~/sync/views"))
+(org-glance-init)
+#+end_src
+
+Each client sets =GLANCE_CONFIG_FILE= in its own process. Later shell changes
+leave a running Emacs server unchanged. Assigning =org-glance-directory=
+leaves the open graph in place. Switching graphs keeps the selected file.
+
+[[file:../src/data/org-glance-config-file.el][Emacs initialization]] ensures the settings file exists before loading plugins
+and opening the graph. It creates missing directories and starts a missing
+file with ={"format":1}=. Glance writes more explicit defaults on creation.
+Both preserve existing files and use decoder defaults for missing fields.
+
+* What belongs where?
+
+In Emacs, the last assignment in init forms, =use-package= or the Custom
+file wins unless a buffer or command binds its own value. A later init form
+can override saved Customize values. See [[file:guide.org::*Customize][Customize]].
+
+| Concern | Effective source |
+|---------+------------------|
+| Plugins | =org-glance-plugins= at startup. Interactive changes persist through Customize. Disabled plugins stay loaded for this session. |
+| Overview | =org-glance-overview-default-view= selects table or Org text. View filters supplement =org-glance-filter-spec=. |
+| [[file:../src/view/org-glance-table.el][Table]] badge color | =org-glance-table-state-colors= → foreground from =org-todo-keyword-faces= → =org-glance-table-default-state-color=. Glance JSON colors apply only in Glance. |
+| [[file:guide.org::*Shared JSON table layouts][Table layouts]] | Under =clients.orgGlance=, =tableColumns= by tag, =tableViews= by filter and =tableRefs= by reference scope. Title stays visible. |
+| Glance UI | =clients.glance= for preferences, =application= for launch choices and =views= for saved queries. |
+| Immutable Headline history | =tree.headlineHistoryDepth= → 10. |
+| [[file:../src/view/org-glance-material.el][Completed repeats]] | Drawer property =ORG_GLANCE_REPEAT_HISTORY_DEPTH= → =org-glance-repeat-history-depth= → 0. |
+| [[file:../src/data/org-glance-graph.el][Storage on creation]] | The exact =notification= tag or any matching tag with =storage= set to =local= requires local storage. Policy changes leave existing families in place. |
+
+* Workflow and Org context
+
+The [[file:../src/data/org-glance-config.el][shared decoder]] reads =todoCycles=, =tags= and =workflowGraphTags=.
+For a recognized keyword, the [[file:../src/data/org-glance-tag-config.el][resolver]] uses the first scope that defines
+its meaning.
+
+1. Built-in active =TODO= and inactive =DONE=.
+2. System cycles.
+3. Matching tag cycles in resolver input order.
+4. Authored =#+TODO:=, =#+SEQ_TODO:= or =#+TYP_TODO:= declarations.
+
+A tag can make a keyword recognizable outside its scope. A recognized
+keyword defaults to active when no scope applies. For example, system
+=REVIEW= active overrides a tag's or file's done classification.
+
+org-glance can bind =org-todo-keywords= for the current Headline. Saving
+excludes generated editor declarations from authored text. Ordinary Org
+buffers and fallback paths can use Emacs defaults. See the [[file:system-design/2026-12-16-o4-system-design.md][O4 walkthrough]].
+
+* Capture with one tag or several
+
+| Operation | Template selection |
+|-----------+--------------------|
+| [[file:../src/view/org-glance-capture.el][org-glance capture]] with one tag | Tag template → system =template= → generated heading |
+| org-glance capture with several tags | System =template= → generated heading |
+| Glance tagged text capture | Filing tag template → system =template= → bare heading. Extra tags contribute no template. |
+| Structured MCP capture with =title= | Supplied fields build the entry. The template supplies only line endings. Include project directory, links and body explicitly. |
+
+For example, links in =tags.repository.template= apply to Emacs capture
+with =repository= alone. Adding =stuff= selects the system fallback.
+Emacs binds =org-capture-templates= locally. If an explicit empty template
+fails to render, reset the override to restore fallback. See the
+[[https://gitlab.com/rails-to-cosmos/glance/-/blob/master/docs/settings.md][Glance settings guide]] for server behavior.
+
+* Save, refresh and recover
+
+Use =M-x org-glance-settings= for system settings or
+=M-x org-glance-tag-config-edit= for one tag. =R= removes an override.
+An explicit empty collection can have a different meaning. Save with
+=C-c C-c= or =C-x C-s=.
+
+Both clients check the observed revision under a lock directory beside the
+file (the filename plus =.lock=) and publish atomically.
+
+- For stale [[file:guide.org::*Shared JSON Settings tables][Settings]], press =g=, resolve overlapping fields and save again.
+- For a stale [[file:guide.org::*Shared JSON table layouts][layout]], reopen the table before reapplying the edit.
+- If graph refresh cannot reload changed settings, it warns and keeps the
+  previous usable settings or signals an error if none exist. Check
+  =*Messages*= and the selected path. Retry live application if needed.
+
+* Older trees and migration
+
+Without a selected user file, embedded callers can use
+=<root>/.org-glance/config.json=. Startup selects one file and never merges
+the two. Legacy inputs under =.org-glance/config/= include =system.org=,
+=tags/*.org= and =table-{columns,views,refs}.eld=.
+
+The [[file:../src/data/org-glance-config-migrate.el][importer]] requires an absent JSON destination and refuses an unsaved
+destination draft. It preserves originals. If the old system file supplies
+no cycles, import can copy global =org-todo-keywords= once.
+
+Graph refresh can offer migration while JSON is absent. Normal startup
+creates the user file first, so compare and preserve existing settings
+before initialization if you plan to import.
+
+See the [[file:../test/test-config-file.el][file tests]] and [[file:../test/test-config.el][workflow tests]].
