@@ -57,13 +57,16 @@
                           format version (cdr (assq format org-glance-storage:formats))))))
   version)
 
+(defconst org-glance-storage--migration-locked-format
+  "Canonical storage migration is locked at %s")
+
 (defun org-glance-storage:check (meta-directory)
   "Validate META-DIRECTORY's SCHEMA marker and return its layout version.
 An absent marker denotes legacy layout zero; malformed markers refuse access."
   (let* ((path (expand-file-name "SCHEMA" meta-directory))
          (lock (concat path ".lock")))
     (when (and (file-exists-p lock) (not (equal lock org-glance-storage--migration-lock)))
-      (user-error "Canonical storage migration is locked at %s" lock))
+      (user-error org-glance-storage--migration-locked-format lock))
     (if (not (file-exists-p path)) 0
       (condition-case err
           (let ((record (org-glance-storage--read-record path)))
@@ -114,7 +117,7 @@ Commit versions atomically after success; repeating a completed step is inert."
         (condition-case nil
             (make-directory org-glance-storage--migration-lock)
           (file-already-exists
-           (user-error "Canonical storage migration is locked at %s"
+           (user-error org-glance-storage--migration-locked-format
                        org-glance-storage--migration-lock)))
         (unwind-protect
             (org-glance-storage--migrate-locked meta-directory)

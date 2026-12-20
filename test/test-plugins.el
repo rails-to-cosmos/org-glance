@@ -56,16 +56,19 @@ With none enabled it reports so and never prompts."
   "The System heading names enabled plugins and marks those that failed to load.
 It is the only place a demoted load failure shows (invariant 9)."
   (let ((org-glance-plugins nil))
-    (should (s-contains? "none" (org-glance-transient--plugins-description))))
+    (should (string-search org-glance-transient--no-plugins-label
+                           (org-glance-transient--plugins-description))))
   (let ((org-glance-plugins '(no-such-plugin-xyz)))
-    (should (s-contains? "no-such-plugin-xyz (not loaded)"
-                         (org-glance-transient--plugins-description))))
+    (should (string-search (format org-glance-transient--plugin-not-loaded-format
+                                   'no-such-plugin-xyz)
+                           (org-glance-transient--plugins-description))))
   (let ((org-glance-plugins '(fake)))
     (cl-letf (((symbol-function 'featurep)
                (lambda (f &rest _) (eq f 'org-glance-fake))))
       (let ((text (org-glance-transient--plugins-description)))
         (should (s-contains? "fake" text))
-        (should-not (s-contains? "not loaded" text))))))
+        (should-not (string-search (format org-glance-transient--plugin-not-loaded-format 'fake)
+                                   text))))))
 
 (provide 'test-plugins)
 ;;; test-plugins.el ends here

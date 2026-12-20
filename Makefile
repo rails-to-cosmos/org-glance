@@ -19,6 +19,7 @@ loc:
 init: bootstrap
 	eask install-deps
 	eask recompile
+	eask package ./dist
 	eask install
 	eask test activate
 
@@ -28,11 +29,7 @@ build:
 	eask package ./dist
 	eask reinstall
 
-test:
-	make clean
-	eask recompile
-	eask package ./dist
-	eask reinstall
+test: init
 	eask run command test
 
 # Gate: checkdoc (AGENTS.md docstring rules) + relint (store regexps).

@@ -635,6 +635,8 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
       (delete-file path)
       (delete-directory claim))))
 
+(defconst org-glance-version:save-refused-format "Headline %s changed; save refused")
+
 (cl-defun org-glance-version--publish-legacy-claim
     (directory headline claim &key expected-digest)
   "Publish HEADLINE's CLAIM in DIRECTORY, then retire it.
@@ -650,7 +652,7 @@ Refuse publication if CLAIM differs from EXPECTED-DIGEST when supplied."
       (when (and expected-digest
                  (not (equal expected-digest (org-glance-version--payload-digest payload))))
         (org-glance-version--restore-legacy-claim directory claim)
-        (user-error "Headline %s changed; save refused" headline))
+        (user-error org-glance-version:save-refused-format headline))
       (setf (org-glance-version:producer version) "migration"
             (org-glance-version:directory version) final)
       (unless (equal (org-glance-version:content-sha256 version)
@@ -674,6 +676,9 @@ Refuse publication if CLAIM differs from EXPECTED-DIGEST when supplied."
       (org-glance-version--invalidate-observation directory headline)
       version)))
 
+(defconst org-glance-version--unsafe-migration-path-format
+  "Unsafe legacy migration path: %s")
+
 (cl-defun org-glance-version:migrate-legacy (headline-dir headline &key expected-digest)
   "Claim HEADLINE's legacy data atomically, then publish deterministic roots.
 EXPECTED-DIGEST restricts migration to one previously observed source.
@@ -690,7 +695,7 @@ Return the last root.  Interrupted claims remain recoverable in HEADLINE-DIR."
       (when (and claims expected-digest)
         (signal 'org-glance-version-migration-pending (list headline-dir)))
       (when (file-symlink-p root)
-        (error "Unsafe legacy migration path: %s" root))
+        (error org-glance-version--unsafe-migration-path-format root))
       (when (org-glance-version--message-family-seal
              (org-glance-version--migration-observation headline-dir headline))
         (dolist (claim claims)
@@ -698,7 +703,7 @@ Return the last root.  Interrupted claims remain recoverable in HEADLINE-DIR."
         (user-error "A sealed Message cannot migrate a legacy Snapshot"))
       (when (file-regular-p data)
         (when (file-symlink-p data)
-          (error "Unsafe legacy migration path: %s" data))
+          (error org-glance-version--unsafe-migration-path-format data))
         (push (org-glance-version--claim-legacy data root) claims))
       (dolist (claim claims)
         (setq version (org-glance-version--publish-legacy-claim

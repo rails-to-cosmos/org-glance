@@ -110,6 +110,7 @@ Reviewers must name the class and check for other instances. Treat recurrences a
 
 - Use `:` for public APIs and `--` for private helpers. Never use `:--`.
 - Use `cl-defun … &key` for multiple lambdas or same-typed arguments.
+- Leave a blank line between adjacent definitions when either spans multiple lines.
 - Keep comments near 3% of lines. Allow one line only for hidden hazards or ordering, invariant pointers, deliberate differences or reasons to reject an obvious approach.
 - Remove restatements of code or invariants. Keep `;;; Title` headings bare.
 - Write concise, complete, checkdoc-valid English docstrings within 80 columns. Start with an imperative sentence and capitalize argument names.

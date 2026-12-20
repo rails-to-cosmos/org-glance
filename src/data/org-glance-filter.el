@@ -218,6 +218,8 @@ Equal identities mean the same filter."
        org-glance-filter--canonical-pairs
        prin1-to-string))
 
+(defconst org-glance-filter:title-contains-prompt "Title contains: ")
+
 (cl-defun org-glance-filter:read-state (&optional graph)
   "Read a todo-state filter choice: `active', `done', `all' or a GRAPH state.
 Return the symbol or the state string; specials win a lowercase name clash.

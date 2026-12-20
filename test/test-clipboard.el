@@ -227,9 +227,6 @@
                     (concat "ObjC.import('AppKit'); var b = " board ";" expression))))
     (string-trim (buffer-string))))
 
-(defconst org-glance-test--mac-copy-error
-  "Confidential copying is unavailable on macOS: crash-safe clipboard cleanup is unsupported")
-
 (defun org-glance-test--check-mac-refusal (copy)
   "Check that COPY refuses before reaching an external transport."
   (let ((system-type 'darwin)
@@ -242,7 +239,7 @@
               ((symbol-function 'process-send-string) unexpected)
               ((symbol-function 'gui-set-selection) unexpected)
               ((symbol-function 'kill-new) unexpected))
-      (should (equal (list 'user-error org-glance-test--mac-copy-error)
+      (should (equal (list 'user-error org-glance-clipboard-osx--copy-error)
                      (should-error (funcall copy "synthetic credential")
                                    :type 'user-error))))))
 
@@ -279,5 +276,5 @@
                                        :type 'user-error)))
               (should (equal "prior value" (org-glance-test:mac-eval
                                             board "ObjC.unwrap(b.stringForType($.NSPasteboardTypeString))")))
-              (should (equal (list 'user-error org-glance-test--mac-copy-error) error)))))
+              (should (equal (list 'user-error org-glance-clipboard-osx--copy-error) error)))))
       (org-glance-test:mac-eval board "b.releaseGlobally; true"))))

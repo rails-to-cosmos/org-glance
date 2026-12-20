@@ -27,6 +27,9 @@
   "Terminate PROCESS if it still owns a live clipboard source."
   (when (process-live-p process) (delete-process process)))
 
+(defconst org-glance-clipboard--publication-failed-message
+  "Confidential clipboard publication failed")
+
 (cl-defun org-glance-clipboard--send
     (value command &key (ready "ready") (coding 'utf-8-unix))
   "Send VALUE to COMMAND using CODING; require its READY acknowledgment.
@@ -59,10 +62,11 @@ Discard helper diagnostics and refuse failed or unacknowledged publication."
                             (< (float-time) deadline))
                   (accept-process-output process 0.05)))
               (unless (and ack (process-live-p process))
-                (user-error "Confidential clipboard publication failed"))
+                (user-error "%s" org-glance-clipboard--publication-failed-message))
               (setq success t)
               process)
-          (error (user-error "Confidential clipboard publication failed")))
+          (error
+           (user-error "%s" org-glance-clipboard--publication-failed-message)))
       (unless success (org-glance-clipboard--stop process)))))
 
 (defconst org-glance-clipboard--directory

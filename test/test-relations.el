@@ -115,11 +115,12 @@ Self is never a candidate."
         (cl-letf (((symbol-function 'completing-read)
                    (lambda (prompt coll &rest _)
                      (push prompt prompts)
-                     (if (string-prefix-p "Reference kind" prompt)
+                     (if (equal org-glance-material--reference-kind-prompt prompt)
                          (progn (setq kind-coll coll) "roasted by")
                        (caar coll)))))
           (org-glance-material:refer '(4)))
-        (should (equal '("Reference kind (empty for none): " "Refer to: ")
+        (should (equal (list org-glance-material--reference-kind-prompt
+                             org-glance-material--refer-to-prompt)
                        (nreverse prompts)))
         (should (member "author" kind-coll)))    ; seeded above via me's own edge
       (should (s-contains?

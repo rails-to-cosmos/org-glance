@@ -12,6 +12,9 @@
 (declare-function org-glance-config:refresh "org-glance-config")
 (declare-function org-glance-config:snapshot "org-glance-config")
 (declare-function org-glance-config:cache-key "org-glance-config")
+(declare-function org-glance-tag-config:todo-declarations "org-glance-tag-config" (text))
+(declare-function org-glance-tag-config:declaration-keywords
+                  "org-glance-tag-config" (declarations))
 (declare-function org-glance-change-log:scan "org-glance-change-log")
 (declare-function org-glance-change-log:segment-number "org-glance-change-log")
 (declare-function org-glance-change-log:writer-id-p "org-glance-change-log")
@@ -527,6 +530,9 @@ Stop at the first unreadable record or unresolved family observation."
               (funcall fn db)))
         (when db (sqlite-close db))))))
 
+(defconst org-glance-cache--migration-failed-format
+  "Automatic cache schema migration failed: %s")
+
 (cl-defun org-glance-cache--read-db (graph fn &optional configuration-independent classify)
   "Call FN against GRAPH's committed cache, migrating an old schema once.
 CONFIGURATION-INDEPENDENT permits maintenance probes without queuing refresh.
@@ -545,7 +551,7 @@ CLASSIFY permits read-time heading classification when enabled."
              (org-glance-cache:upgrade graph))
            (org-glance-cache--read-db-once graph fn configuration-independent classify))
        (org-glance-storage-unsupported (signal (car err) (cdr err)))
-       (error (user-error "Automatic cache schema migration failed: %s"
+       (error (user-error org-glance-cache--migration-failed-format
                           (error-message-string err)))))))
 
 (defvar org-glance-cache--decoded-records nil
@@ -1357,13 +1363,20 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
   :type 'number
   :group 'org-glance)
 
+(defconst org-glance-cache--refresh-timeout-message
+  "Cache reconciliation timed out; see M-x org-glance-cache-status")
+
+(defvar org-glance-cache--refresh-processes
+  (make-hash-table :test #'eq :weakness 'key)
+  "Active cache-refresh subprocess for each live graph.")
+
 (defun org-glance-cache--wait-for-refresh (graph)
   "Wait for GRAPH's worker to exit or signal a timeout."
   (let ((active (gethash graph org-glance-cache--refresh-processes)))
     (when (processp active)
       (with-timeout
           (org-glance-cache-refresh-wait-timeout
-           (user-error "Cache reconciliation timed out; see M-x org-glance-cache-status"))
+           (user-error "%s" org-glance-cache--refresh-timeout-message))
         (while (process-live-p active)
           (accept-process-output active 0.1))))))
 
@@ -1488,13 +1501,16 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
           (sqlite-select db "PRAGMA wal_checkpoint(TRUNCATE)"))
       (sqlite-close db))))
 
+(defconst org-glance-cache--generation-changed-message
+  "org-glance: live generation changed before publication")
+
 (cl-defun org-glance-cache--publish-on-connection (db stage version hook &optional keep-log-progress)
   "Publish STAGE on DB if its observed VERSION is unchanged, calling HOOK."
   (org-glance-cache--require-supported-version db)
   (org-glance-cache--validate-stage stage)
   (when hook (funcall hook))
   (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
-    (error "org-glance: live generation changed before publication"))
+    (error "%s" org-glance-cache--generation-changed-message))
   (when org-glance-cache--publication-check
     (funcall org-glance-cache--publication-check))
   (sqlite-execute db "ATTACH DATABASE ? AS cache_stage" (vector stage))
@@ -1505,7 +1521,7 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
          db
          (lambda ()
            (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
-             (error "org-glance: live generation changed before publication"))
+             (error "%s" org-glance-cache--generation-changed-message))
            (let ((objects
                   (sqlite-select
                    db "SELECT type,name,sql FROM cache_stage.sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND tbl_name<>? ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END,name"
@@ -1733,11 +1749,14 @@ Return the number of searchable rows; leave the live cache intact on failure."
          db "SELECT logical_id FROM headline_family WHERE verified!=1 LIMIT 1")
     (error "org-glance: checkpoint requires every family to be verified")))
 
+(defconst org-glance-cache:checkpoint-inventory-required-message
+  "org-glance: checkpoint requires a current source inventory")
+
 (cl-defun org-glance-cache:checkpoint-source-paths (graph)
   "Return GRAPH's exact verified authority paths for checkpoint admission.
 Paths are sorted, distinct, relative to GRAPH, and exclude local cache state."
   (unless (org-glance-cache--inventory-proof-current-p graph)
-    (error "org-glance: checkpoint requires a current source inventory"))
+    (error "%s" org-glance-cache:checkpoint-inventory-required-message))
   (org-glance-cache--read-db
    graph
    (lambda (db)
@@ -1783,17 +1802,34 @@ Paths are sorted, distinct, relative to GRAPH, and exclude local cache state."
   "Format seconds elapsed since STARTED."
   (format "%.1fs" (- (float-time) started)))
 
+(defconst org-glance-cache--progress-format
+  "org-glance: cache rebuild: %s (%d/%d %s, %s)")
+
+(defconst org-glance-cache--complete-format
+  "org-glance: cache rebuild complete (%d/%d families rebuilt, %s)")
+
+(cl-defun org-glance-cache--progress-message
+    (&key phase completed total unit elapsed)
+  "Describe progress for PHASE with COMPLETED of TOTAL UNIT and ELAPSED time."
+  (format org-glance-cache--progress-format phase completed total unit elapsed))
+
+(cl-defun org-glance-cache--complete-message (&key rebuilt total elapsed)
+  "Describe completion with REBUILT of TOTAL families and ELAPSED time."
+  (format org-glance-cache--complete-format rebuilt total elapsed))
+
 (cl-defun org-glance-cache--report-progress
     (started phase completed total &optional (unit "families"))
   "Report cache rebuild PHASE and counts since STARTED.
 COMPLETED and TOTAL count UNIT values."
-  (message "org-glance: cache rebuild: %s (%d/%d %s, %s)"
-           phase completed total unit (org-glance-cache--elapsed started)))
+  (message "%s" (org-glance-cache--progress-message
+                 :phase phase :completed completed :total total :unit unit
+                 :elapsed (org-glance-cache--elapsed started))))
 
 (cl-defun org-glance-cache--report-complete (started rebuilt total)
   "Report REBUILT of TOTAL families completed since STARTED."
-  (message "org-glance: cache rebuild complete (%d/%d families rebuilt, %s)"
-           rebuilt total (org-glance-cache--elapsed started)))
+  (message "%s" (org-glance-cache--complete-message
+                 :rebuilt rebuilt :total total
+                 :elapsed (org-glance-cache--elapsed started))))
 
 (cl-defun org-glance-cache--progress-point-p (completed total)
   "Return non-nil when COMPLETED of TOTAL merits a progress message."
@@ -2216,13 +2252,16 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
               (nconc metadata (org-glance-cache--family-inbound-headlines db changed))))
       (org-glance-cache--project-edges db current))))
 
+(defconst org-glance-cache--proof-current-format
+  "org-glance: cache proof current (0 families rebuilt, %s)")
+
 (cl-defun org-glance-cache:refresh (graph)
   "Reconcile GRAPH's live headlines through a staged generation."
   (cond
    (org-glance-cache--staging-path
     (org-glance-cache--refresh-in-stage graph))
    ((org-glance-cache--inventory-proof-current-p graph)
-    (message "org-glance: cache proof current (0 families rebuilt, 0.0s)"))
+    (message org-glance-cache--proof-current-format "0.0s"))
    (t (org-glance-cache--with-staged-generation
        graph (lambda () (org-glance-cache--refresh-in-stage graph))))))
 
@@ -2231,7 +2270,7 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
   (org-glance-graph--with-source-context
     (let ((started (float-time)))
       (if (org-glance-cache--inventory-proof-current-p graph)
-          (message "org-glance: cache proof current (0 families rebuilt, %s)"
+          (message org-glance-cache--proof-current-format
                    (org-glance-cache--elapsed started))
         (message "org-glance: cache rebuild: census (0/? families, %s)"
                  (org-glance-cache--elapsed started))
@@ -2565,10 +2604,6 @@ Return the number of families folded."
 (defvar org-glance-cache--inventory-timer nil
   "Timer that reconciles immutable inventories for open graphs.")
 
-(defvar org-glance-cache--refresh-processes
-  (make-hash-table :test #'eq :weakness 'key)
-  "Active cache-refresh subprocess for each live graph.")
-
 (defvar org-glance-cache--refresh-observations
   (make-hash-table :test #'eq :weakness 'key)
   "Last SQLite publication stamps announced to each live graph's consumers.")
@@ -2635,13 +2670,16 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
       (prog1 (org-glance-cache--reconcile-now graph)
         (org-glance-graph:refresh-external graph)))))
 
+(defconst org-glance-cache--worker-failure-format
+  "org-glance: cache reconciliation failed: %s\n")
+
 (cl-defun org-glance-cache:refresh-worker (directory &optional classify)
   "Reconcile DIRECTORY in a batch worker, recording receipts with CLASSIFY."
   (let ((org-glance-cache-classify-on-read classify))
     (condition-case err
         (org-glance-cache:refresh-batch directory)
       (error
-       (princ (format "org-glance: cache reconciliation failed: %s\n"
+       (princ (format org-glance-cache--worker-failure-format
                       (error-message-string err)))
        (kill-emacs 1)))))
 
@@ -3040,6 +3078,8 @@ LIVE-SELECT checks for actual or expected logical rows in the snapshot."
                    (org-glance-cache--family-ids graph t)))))
     (sqlite-error nil)))
 
+(defconst org-glance-cache--repair-failed-prefix "Automatic headline index repair failed")
+
 (cl-defun org-glance-cache--resolve-empty-projection (graph select live-only)
   "Return SELECT's rows after verifying or rebuilding GRAPH's empty projection.
 LIVE-ONLY allows verified families with only exact addresses."
@@ -3063,7 +3103,7 @@ LIVE-ONLY allows verified families with only exact addresses."
                             (unless (org-glance-cache--empty-projection-current-p graph live-select)
                               (error "Rebuilt index could not verify its source families"))))))
               (error
-               (user-error "Automatic headline index repair failed: %s"
+               (user-error "%s: %s" org-glance-cache--repair-failed-prefix
                            (error-message-string err)))))))))
 
 (cl-defun org-glance-cache--tag-candidates (db tags)
@@ -3160,6 +3200,9 @@ LIVE-ONLY allows verified families with only exact addresses."
             (org-glance-cache:headlines graph))))
     (cl-remove-if-not (org-glance-filter:predicate spec) candidates)))
 
+(defconst org-glance-cache--census-required-format
+  "Overview context requires a complete cache census for %s")
+
 (defun org-glance-cache--overview-observe (graph select)
   "Return SELECT's Rows and source declarations from one admitted GRAPH snapshot."
   (let* ((org-glance-cache--context-receipts (make-hash-table :test #'eq))
@@ -3168,7 +3211,7 @@ LIVE-ONLY allows verified families with only exact addresses."
             (mapcar (lambda (metadata)
                       (let ((declarations (gethash metadata org-glance-cache--context-receipts :missing)))
                         (when (eq declarations :missing)
-                          (error "Overview context requires a complete cache census for %s"
+                          (error org-glance-cache--census-required-format
                                  (org-glance-headline-metadata:id metadata)))
                         (cons metadata declarations)))
                     (funcall select db)))))

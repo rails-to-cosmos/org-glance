@@ -28,7 +28,7 @@
   (interactive)
   (setq org-glance-filter-spec
         (org-glance-filter:set-substring org-glance-filter-spec
-                                         (read-string "Title contains: "))))
+                                         (read-string org-glance-filter:title-contains-prompt))))
 
 (transient-define-suffix org-glance-transient:filter-clear ()
   "Clear the ambient filter: act on all headlines."
@@ -63,6 +63,9 @@ this one update in place."
           'org-glance-table))
   (message "Overview default view: %s" (org-glance-transient--view-mode)))
 
+(defconst org-glance-transient--plugin-not-loaded-format "%s (not loaded)")
+(defconst org-glance-transient--no-plugins-label "none")
+
 (defun org-glance-transient--plugins-description (&rest _)
   "Return the System group heading, naming the enabled plugins.
 Mark each one whose library is not loaded (the loader is demoted, invariant 9)."
@@ -71,9 +74,9 @@ Mark each one whose library is not loaded (the loader is demoted, invariant 9)."
               (mapconcat (lambda (plugin)
                            (if (featurep (org-glance-plugin-feature plugin))
                                (symbol-name plugin)
-                             (format "%s (not loaded)" plugin)))
+                             (format org-glance-transient--plugin-not-loaded-format plugin)))
                          org-glance-plugins ", ")
-            "none")))
+            org-glance-transient--no-plugins-label)))
 
 ;;;###autoload (autoload (quote org-glance-transient) "org-glance-ui" nil t)
 (transient-define-prefix org-glance-transient ()

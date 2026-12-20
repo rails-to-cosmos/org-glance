@@ -103,7 +103,8 @@
       (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) (signal 'quit nil))))
         (should (condition-case nil (progn (org-glance-settings--reload nil nil) nil) (quit t))))
       (should (eq session org-glance-settings--session))
-      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "current")))
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (&rest _) org-glance-settings--current-label)))
         (org-glance-settings--reload nil nil))
       (should (equal "Peer" (gethash "title" (org-glance-settings-draft-values org-glance-settings--session))))
       (should-not (org-glance-settings--dirty org-glance-settings--session)))))
@@ -115,7 +116,11 @@
      graph "{\"format\":1,\"tags\":{\"book\":{\"title\":\"Peer\",\"template\":\"Peer template\"}}}")
     (cl-letf (((symbol-function 'completing-read)
                (lambda (_prompt choices _predicate require-match &rest _)
-                 (should require-match) (should (equal '("current" "draft") choices)) "draft")))
+                 (should require-match)
+                 (should (equal (list org-glance-settings--current-label
+                                      org-glance-settings--draft-label)
+                                choices))
+                 org-glance-settings--draft-label)))
       (org-glance-settings--reload nil nil))
     (let ((values (org-glance-settings-draft-values org-glance-settings--session)))
       (should (equal "Draft" (gethash "title" values)))
@@ -143,7 +148,7 @@
 
 (ert-deftest org-glance-settings-test-parent-filter-mark-and-cell-are-restored ()
   (org-glance-settings-test--with-editor "book" "{\"format\":1}"
-    (table-view-filter "TODO cycles")
+    (table-view-filter org-glance-settings--todo-cycles-label)
     (table-view--goto-id "todoCycles") (table-view--goto-cell "value")
     (table-view-mark-toggle)
     (table-view--goto-id "todoCycles") (table-view--goto-cell "value")
@@ -151,7 +156,7 @@
       (org-glance-settings--edit "todoCycles" nil)
       (should (equal "todoCycles" org-glance-settings--page))
       (org-glance-settings--back nil nil)
-      (should (equal "TODO cycles" table-view--filter))
+      (should (equal org-glance-settings--todo-cycles-label table-view--filter))
       (should (equal '("todoCycles") table-view--marks))
       (should (equal point (org-glance-view:point-context))))))
 

@@ -349,6 +349,9 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
                       (org-glance-cache--family-record
                        id event (car projection) observation contents)))))))
 
+(defconst org-glance-checkpoint--missing-authority-format
+  "Org-glance: checkpoint inventory omits authority: %s")
+
 (defun org-glance-checkpoint--check-source (graph tables source)
   "Check GRAPH's portable TABLES against their exact SOURCE receipt."
   (let* ((root (org-glance-graph:directory graph))
@@ -410,7 +413,7 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
             (error "Org-glance: checkpoint payload lacks a current digest: %s" path)))))
     (maphash (lambda (path _entry)
                (when (and (string-prefix-p data path) (not (gethash path represented)))
-                 (error "Org-glance: checkpoint inventory omits authority: %s" path)))
+                 (error org-glance-checkpoint--missing-authority-format path)))
              files)
     (org-glance-checkpoint--check-wal graph tables files current)))
 
@@ -502,7 +505,7 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
   "Seal GRAPH's verified projection as an immutable checkpoint by WRITER."
   (interactive)
   (unless (org-glance-cache--inventory-proof-current-p graph)
-    (error "org-glance: checkpoint requires a current source inventory"))
+    (error "%s" org-glance-cache:checkpoint-inventory-required-message))
   (let* ((configuration (org-glance-config:snapshot graph))
          (projection (org-glance-checkpoint--projection
                       graph (org-glance-checkpoint--configuration-digest
@@ -775,6 +778,9 @@ SELECT record FROM org_headline WHERE id IN (SELECT id FROM local) OR EXISTS (
               (when-let* ((metadata (org-glance-cache--decode-metadata (car row))))
                 (org-glance-cache--project-edges db metadata))))))))))
 
+(defconst org-glance-checkpoint--sources-changed-message
+  "org-glance: checkpoint sources changed before publication")
+
 ;;;###autoload
 (cl-defun org-glance-checkpoint:hydrate
     (&optional (graph (org-glance-ensure-init))
@@ -816,7 +822,7 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
                                            (org-glance-checkpoint--configuration-digest graph))
                                     (org-glance-checkpoint--admission-current-p
                                      graph kind descriptor receipt))
-                         (error "org-glance: checkpoint sources changed before publication"))))))
+                         (error "%s" org-glance-checkpoint--sources-changed-message))))))
               (org-glance-checkpoint--hydrate-staged
                graph artifact
                (plist-get artifact-spec :rows)))))
