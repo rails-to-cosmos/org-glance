@@ -4,7 +4,7 @@
 * Candidate
 Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
 The [[file:2026-12-15-settings-16-performance-review.org][independent performance finding]]
-reopened the gate on the [[file:2026-12-15-settings-12-final-author.org][prior candidate]].
+reopened the gate for the [[file:2026-12-15-settings-12-final-author.org][prior candidate]].
 
 | File | Final SHA-256 | Lines before → after |
 |---+---+---|

@@ -8,7 +8,7 @@ and tests (=test-filter.el:105-147=).
 
 * Problem
 
-The parser already records whether a headline is =ARCHIVED= or =COMMENTED=.
+The parser records =ARCHIVED= and =COMMENTED= flags.
 =org-glance-headline= carries two slots for it —
 =archived?= (=src/data/org-glance-headline.el:40=) and
 =commented?= (=src/data/org-glance-headline.el:42=) — filled from the

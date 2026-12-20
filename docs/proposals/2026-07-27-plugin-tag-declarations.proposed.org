@@ -1,27 +1,15 @@
 #+TITLE: Plugin tag declarations: one form for templates, schema, cycle and columns
 #+DATE: 2026-07-27
 
-Status: *proposed*.  Extends
-[[file:2026-07-23-plugin-interface.done.org][the plugin interface]].  Motivated
-by [[file:2026-07-27-agent-delegation.proposed.org][agent delegation]], which
-needs seven separate things from the current contract and would otherwise grow
-seven bespoke mechanisms.
+Status: *proposed*. Extend [[file:2026-07-23-plugin-interface.done.org][the plugin interface]] with a single declaration
+for the seven requirements of [[file:2026-07-27-agent-delegation.proposed.org][agent delegation]].
 
 * Problem
 
-The plugin contract covers code: which functions to call, which hooks to attach,
-how to register a transient row.  It says nothing about *domain concepts*.
-
-A plugin that introduces concepts introduces *tags* — org-glance's unit of
-collection.  The =llm= plugin wants =llm-agent= and =llm-team= headlines, and
-for each it needs a capture template that prompts for the right properties, a
-property schema so a typo fails loudly instead of silently, a todo cycle for
-delegable tasks, table columns, exclusion from ambient views, and a way to react
-to a state transition.
-
-Today every one of those is either configured by hand after installing the
-plugin, or reached through a =--= helper.  Installing a plugin and having its
-concepts simply work is not currently expressible.
+Plugins can register functions, hooks and Transient rows. Domain tags still
+require manual configuration or private =--= helpers. The =llm= plugin needs
+=llm-agent= and =llm-team= tags with capture prompts, property validation,
+task cycles, table columns, ambient view exclusions and transition hooks.
 
 * Design
 
@@ -156,7 +144,7 @@ are expected to *signal only*.  Work belongs in whatever the handler wakes up,
 since a save must never wait on a plugin.
 
 This is the subscribe half of
-[[file:2026-07-09-graph-change-listeners.proposed.org][graph change listeners]],
+[[file:2026-07-09-graph-change-listeners.done.org][graph change listeners]],
 narrowed to the case plugins actually need.
 
 ** Exposing the effective schema outside Emacs

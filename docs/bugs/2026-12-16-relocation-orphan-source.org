@@ -4,7 +4,7 @@
 
 * Symptom
 
-After a verified portable Snapshot moves intact to local storage, the checkpoint table selector returns the old portable path and digest in =source= even though no selected headline references it. The selected family and headline tables are empty. This reproduces on 1.68.0.0.20261216.0. The reproduction observes table selection only. Whether sealing completes or another machine receives the orphan remains unverified.
+When a verified Snapshot moves intact from portable to local storage, checkpoint selection retains the obsolete portable path and digest in =source= even though no selected headline references it. The selected family and headline tables are empty. This reproduces on 1.68.0.0.20261216.0. The reproduction observes table selection only. Whether sealing completes or another machine receives the orphan remains unverified.
 
 * Reproduction
 

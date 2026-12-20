@@ -1,77 +1,41 @@
 #+TITLE: Agent delegation: intake, then fire-and-forget
 #+DATE: 2026-07-27
 
-Status: *proposed*.  Lands entirely in the =llm= plugin
-([[file:2026-07-23-plugin-interface.done.org][plugin interface]]); its tags,
-templates, schema and transition hooks come from
-[[file:2026-07-27-plugin-tag-declarations.proposed.org][plugin tag declarations]].
-Observability — run tables, lineage, distributed execution — is split out into
-[[file:2026-07-27-agent-observability.proposed.org][agent observability]] and
-deliberately deferred.
+Status: *proposed*. Implement delegation in the =llm= plugin through the
+[[file:2026-07-23-plugin-interface.done.org][plugin interface]]. Use [[file:2026-07-27-plugin-tag-declarations.proposed.org][plugin tag declarations]] for tags, templates, schema and
+transition hooks. Defer run tables, lineage and distributed execution to
+[[file:2026-07-27-agent-observability.proposed.org][agent observability]].
 
 * Problem
 
-A headline is already a task: TODO state, a per-tag cycle, a body, typed
-relations, its own directory.  What it cannot do is get *done* by an agent.
-The =llm= plugin opens a session per headline and the human then drives it by
-hand — watching a vterm, copying anything worth keeping back into the body.
-
-Delegation is the missing verb.  The naive version is a few lines: a command
-that shells out to an agent CLI with the headline as the prompt.  It fails on
-the thing that actually decides whether delegation is useful.
+A headline supplies state, a tag cycle, text, typed relations and a directory.
+Today the user drives the =llm= session in vterm and copies results back.
 
 ** Fire-and-forget is only worth having if the agent understood the task
 
-Walking away is the entire value.  Walking away is also what makes
-misunderstanding expensive, and "did the agent understand" hides three distinct
-risks that need three different answers:
+Before unattended execution, use a short, bounded intake check.
 
-- *Divergence* — the agent does the wrong thing.
-- *Blast radius* — the wrong thing causes harm.
-- *Waste* — it burns an hour and real money before anyone notices, and the
-  human then spends review attention discovering where it went off.
-
-Blast radius has an obvious answer: the agent proposes and never writes
-canonical content.  Waste and divergence do not, and two tempting mechanisms
-fail to cover them:
-
-- *Asking mid-run* is reactive.  It fires only when the agent knows it is
-  confused.  Confident misunderstanding produces no questions at all.
-- *Reversibility* bounds the stakes and leaves the waste untouched.  A discarded
-  run still cost its tokens, its wall-clock, and the attention needed to work
-  out that it was wrong.
-
-So the design puts a cheap, bounded, *early* checkpoint in front of the
-expensive part, and then genuinely walks away.
+- *Divergence.* A confident agent can misunderstand a task without asking for clarification.
+- *Blast radius.* Agents may propose changes but must never write canonical content.
+- *Waste.* Discarding an incorrect run cannot recover tokens, elapsed time or review effort.
 
 * Agents are effect-free functions
 
-The property the whole design rests on: *an agent's total effect on the world is
-its return value*.
+An agent returns its work without modifying shared state. Providers may
+produce different outputs even at temperature zero. Isolation applies to
+effects regardless of output.
 
-Determinism is unavailable — providers do not reproduce outputs even at
-temperature zero — and it is also unnecessary.  The useful property is the other
-one, effect-freedom: =IO= versus referential transparency, and the second is
-obtainable without the first.
-
-Effects split into two categories that behave completely differently:
-
-- *Inside the run's own workspace* — a worktree, a scratch directory, the run's
-  own =runs/<run-id>/=.  Running tests, building, editing files there.
-  Permitted for every agent, invisible to every other agent, and these effects
-  *become* the return value instead of escaping into shared state.
-- *Outside it* — network egress, brokered secrets, external APIs with real
-  consequences, spend.  These are the only genuine permissions.
-
-Three consequences follow, and each removes work elsewhere in the design.
+- *Inside the workspace.* Every agent may edit, build and test in its own
+  worktree, scratch directory or =runs/<run-id>/=. Other agents cannot see
+  those effects. They become part of the return value.
+- *Outside the workspace.* Network access, brokered secrets, external API
+  effects and spending require permissions.
 
 ** One write path to canonical content, and a human holds it
 
-No agent writes a headline, a blob, or the WAL.  A worker returns a proposed
-patch; a reviewer returns findings; applying either is a human action through
-the ordinary material save.  Invariant 7 (single writer) and invariant 11 (never
-clobber unsaved edits) survive delegation untouched, because delegation never
-reaches them.
+Only a human may apply worker patches or reviewer findings through an
+ordinary Material save. Agents never write headlines, blobs or the WAL.
+This preserves the single writer and draft protections in invariants 7 and 11.
 
 ** Placement becomes a configuration detail by construction
 

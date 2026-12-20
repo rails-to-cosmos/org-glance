@@ -1,31 +1,16 @@
 #+TITLE: Integrations: the inbox protocol, Telegram as the first one
 #+DATE: 2026-07-29
 
-Status: *proposed*.  Lands as a plugin
-([[file:2026-07-23-plugin-interface.done.org][plugin interface]]) declaring its
-tags through
-[[file:2026-07-27-plugin-tag-declarations.proposed.org][plugin tag declarations]].
-The ask/resume half depends on
-[[file:2026-07-27-agent-delegation.proposed.org][agent delegation]].
-Calendar is a separate discussion and deliberately out of scope here.
+Status: *proposed*. Use the [[file:2026-07-23-plugin-interface.done.org][plugin interface]] and [[file:2026-07-27-plugin-tag-declarations.proposed.org][plugin tag declarations]].
+Asking questions and resuming runs require [[file:2026-07-27-agent-delegation.proposed.org][agent delegation]].
+Calendar integration is separate.
 
 * Problem
 
-org-glance is a laptop experience.  Everything — capture, review, delegation —
-requires Emacs, so it requires the machine Emacs is on.  Two costs follow:
-
-- *Capture happens away from the laptop.*  A link worth keeping, a thought on a
-  walk, a photo of something.  By the time there is a keyboard, most of it is
-  gone.
-- *Delegation made it worse.*  A =WAITING= run needs a human to read a question
-  and answer it, and questions arrive on the agent's schedule rather than on the
-  human's.  A run that could have resumed in thirty seconds instead waits until
-  someone sits down.
-
-A mobile app is the obvious answer and the wrong first move: two platforms, app
-review, push certificates, and it would be the first client of a protocol that
-has never had a second one.  Building the hard client first means discovering
-the protocol's flaws in the most expensive place.
+Capture, review and delegation require access to Emacs. Away from the
+laptop, users can lose links, notes and photos or leave a =WAITING= run
+blocked on a short answer. Test the protocol with Telegram before building
+two native mobile clients with app review and push certificates.
 
 * The inbox protocol
 

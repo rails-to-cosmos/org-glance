@@ -4,11 +4,21 @@
 
 * Recommendation
 
-Continue O4, configuration-independent classification, from the accepted change-log plan. Its broad outcome is settings changes taking effect without rebuilding every tree's parse projection. It also unlocks the newer typed-delta design. The first proposed increment is integration of the existing opt-in prototype onto current master and closure of its disabled-path performance gate. Enabling classification by default and retiring the configuration fingerprint remain later decisions.
+Continue O4, configuration-independent classification, under the accepted
+change-log plan. First integrate the opt-in prototype on current master and
+pass the disabled-path performance gate. Decide later whether to enable it
+by default or retire the configuration fingerprint. O4 lets settings change
+without rebuilding every tree’s parse projection and enables typed deltas.
 
-This follows the recorded December 1 priority and December 3 receipt-gating decision. Those decisions already authorize the old prototype repair; the new selection requested here covers integration onto the substantially newer main branch and its complete validation scope. No production changes or implementation trials were made for this assessment.
+The December 1 priority and December 3 receipt decision authorize repair of
+the earlier prototype. Integration on the newer main branch and full validation
+still require selection. This assessment changed no production code and ran
+no implementation trials.
 
-Full-text search is the nearest new-capability rival. Its retrieval benefit is clearer than most cleanup proposals, but it does not address the accepted cross-tree parsing dependency and needs a revised current-version/privacy design. Paging ranks next: its structural rendering cost is plausible, while the July estimates predate property indexing and current committed-row readers. Small descriptor refactors should not displace these outcomes merely because they are cheaper.
+Full-text search ranks second. It needs a current-version and privacy design
+and leaves cross-tree parsing unresolved. Paging ranks third. Its July cost
+estimates predate property indexing and committed-row readers. Lower cost
+alone does not justify prioritizing descriptor refactors.
 
 * Source identity and coverage
 
@@ -126,130 +136,144 @@ Platforms: shared Elisp behavior supports Emacs29+ with SQLite. Use available Li
 
 [[file:../roadmap.org][Roadmap]] still starts with version-aware materialization and lists shared JSON settings as unfinished; the latter is complete and the former has substantial completion via the later conflict resolver. Its October queue predates the accepted December1/3 O4 decisions. This ranking follows those later decisions while retaining the structured variant UI as a real remainder. The proposal's own advice puts shared view actions last, unlike the roadmap's early position; neither discrepancy is silently edited here.
 
-The next implementation question is confirmation of the current-master integration increment above, or selection of another outcome. The prior decision to fix the old default-path receipt cost is retained; this report does not ask to reapprove it. The invoked =prioritize-proposals= skill says: “Begin development only after the user confirms the selection and scope.” This assessment leaves the newly specified integration scope pending rather than treating a ranking as approval.
+The earlier default-path repair remains authorized. For integration on
+current master or another outcome, the =prioritize-proposals= rule applies.
+“Begin development only after the user confirms the selection and scope.”
 
 * Complete proposal inventory
 
-Identifiers P001–P078 are snapshot display IDs; the linked full filename is the stable record identifier. Later snapshots should retain filenames/successor links when comparing changes. Classification is a prioritization disposition and does not rename any source file.
+P001–P078 identify rows in this snapshot. The linked filename identifies
+the record. Later comparisons should retain filenames or successor links.
+Disposition leaves source names unchanged. For active designs compared
+above, only remaining work counts.
 
 | ID | Stable record / source | Recorded status | Observed disposition / remaining scope |
 |----+------------------------+-----------------+----------------------------------------|
-| P001 | [[file:../proposals/2026-06-07-generalize-core-v2-module.done.org][2026-06-07-generalize-core-v2-module.done.org]] | done | completed: Core moved below top-level initialization. |
-| P002 | [[file:../proposals/2026-06-07-generalize-filter-key-table.done.md][2026-06-07-generalize-filter-key-table.done.md]] | done | completed: Filter descriptor table delivered. |
-| P003 | [[file:../proposals/2026-06-07-generalize-graph-content-path.done.org][2026-06-07-generalize-graph-content-path.done.org]] | done | completed: Content-path accessor delivered; immutable paths evolved it. |
-| P004 | [[file:../proposals/2026-06-07-generalize-metadata-field-table.done.md][2026-06-07-generalize-metadata-field-table.done.md]] | done | completed: Metadata field table delivered. |
-| P005 | [[file:../proposals/2026-06-07-generalize-test-fixture-helpers.done.org][2026-06-07-generalize-test-fixture-helpers.done.org]] | done | completed: Fixture helper generalization delivered. |
-| P006 | [[file:../proposals/2026-06-19-composable-tag-templates.proposed.md][2026-06-19-composable-tag-templates.proposed.md]] | proposed | active design: Compared above; remaining scope only. |
-| P007 | [[file:../proposals/2026-06-30-material-save-async-sync.done.md][2026-06-30-material-save-async-sync.done.md]] | done | completed: Async save/view refresh delivered; old live-buffer parse idea superseded by sealed write analysis. |
+| P001 | [[file:../proposals/2026-06-07-generalize-core-v2-module.done.org][2026-06-07-generalize-core-v2-module.done.org]] | done | Core moved below top-level initialization. |
+| P002 | [[file:../proposals/2026-06-07-generalize-filter-key-table.done.md][2026-06-07-generalize-filter-key-table.done.md]] | done | Filter descriptor table delivered. |
+| P003 | [[file:../proposals/2026-06-07-generalize-graph-content-path.done.org][2026-06-07-generalize-graph-content-path.done.org]] | done | Content-path accessor delivered; immutable paths evolved it. |
+| P004 | [[file:../proposals/2026-06-07-generalize-metadata-field-table.done.md][2026-06-07-generalize-metadata-field-table.done.md]] | done | Metadata field table delivered. |
+| P005 | [[file:../proposals/2026-06-07-generalize-test-fixture-helpers.done.org][2026-06-07-generalize-test-fixture-helpers.done.org]] | done | Fixture helper generalization delivered. |
+| P006 | [[file:../proposals/2026-06-19-composable-tag-templates.proposed.md][2026-06-19-composable-tag-templates.proposed.md]] | proposed | Active design. |
+| P007 | [[file:../proposals/2026-06-30-material-save-async-sync.done.md][2026-06-30-material-save-async-sync.done.md]] | done | Async save/view refresh delivered; old live-buffer parse idea superseded by sealed write analysis. |
 | P008 | [[file:../proposals/2026-07-06-all-tags-overview.done.org][2026-07-06-all-tags-overview.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P009 | [[file:../proposals/2026-07-06-encrypted-materialize-gpg.proposed.org][2026-07-06-encrypted-materialize-gpg.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P010 | [[file:../proposals/2026-07-06-incremental-metadata-cache.done.org][2026-07-06-incremental-metadata-cache.done.org]] | done | completed: Incremental metadata cache delivered; compatibility-index alternatives belong to retirement. |
+| P009 | [[file:../proposals/2026-07-06-encrypted-materialize-gpg.proposed.org][2026-07-06-encrypted-materialize-gpg.proposed.org]] | proposed | Active design. |
+| P010 | [[file:../proposals/2026-07-06-incremental-metadata-cache.done.org][2026-07-06-incremental-metadata-cache.done.org]] | done | Incremental metadata cache delivered; compatibility-index alternatives belong to retirement. |
 | P011 | [[file:../proposals/2026-07-06-incremental-row-update.done.org][2026-07-06-incremental-row-update.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P012 | [[file:../proposals/2026-07-06-lazy-property-columns.proposed.org][2026-07-06-lazy-property-columns.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
+| P012 | [[file:../proposals/2026-07-06-lazy-property-columns.proposed.org][2026-07-06-lazy-property-columns.proposed.org]] | proposed | Active design. |
 | P013 | [[file:../proposals/2026-07-06-performance-audit.org][2026-07-06-performance-audit.org]] | audit | audit index: Delivered findings and residual ideas separated above; benefits not counted again. |
-| P014 | [[file:../proposals/2026-07-06-single-parse-metadata.done.org][2026-07-06-single-parse-metadata.done.org]] | done | completed: Shared single metadata parse delivered. |
-| P015 | [[file:../proposals/2026-07-06-table-paging.proposed.org][2026-07-06-table-paging.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P016 | [[file:../proposals/2026-07-06-table-view-git-dependency.done.org][2026-07-06-table-view-git-dependency.done.org]] | done | completed: table-view dependency extracted to external package. |
-| P017 | [[file:../proposals/2026-07-09-closed-day-activity-dashboard.proposed.org][2026-07-09-closed-day-activity-dashboard.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P018 | [[file:../proposals/2026-07-09-delete-headline-command.done.org][2026-07-09-delete-headline-command.done.org]] | done | completed: Authoritative, referrer-aware deletion delivered. |
-| P019 | [[file:../proposals/2026-07-09-dev-tooling-benchmarks-linters.done.org][2026-07-09-dev-tooling-benchmarks-linters.done.org]] | done | completed: Benchmark and lint tooling delivered; later common driver replaces old comparisons. |
-| P020 | [[file:../proposals/2026-07-09-full-text-search.proposed.org][2026-07-09-full-text-search.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P021 | [[file:../proposals/2026-07-09-git-sync-merge-resolution.done.org][2026-07-09-git-sync-merge-resolution.done.org]] | done | completed: Union merge delivered; cross-machine compaction coordination remains within log/retirement outcome. |
-| P022 | [[file:../proposals/2026-07-09-graph-change-listeners.done.org][2026-07-09-graph-change-listeners.done.org]] | done | completed: Graph listeners delivered; filtered full fallback is intentional. |
-| P023 | [[file:../proposals/2026-07-09-inactive-archived-commented.done.org][2026-07-09-inactive-archived-commented.done.org]] | done | completed: Archive/comment activity semantics delivered. |
+| P014 | [[file:../proposals/2026-07-06-single-parse-metadata.done.org][2026-07-06-single-parse-metadata.done.org]] | done | Shared single metadata parse delivered. |
+| P015 | [[file:../proposals/2026-07-06-table-paging.proposed.org][2026-07-06-table-paging.proposed.org]] | proposed | Active design. |
+| P016 | [[file:../proposals/2026-07-06-table-view-git-dependency.done.org][2026-07-06-table-view-git-dependency.done.org]] | done | table-view dependency extracted to external package. |
+| P017 | [[file:../proposals/2026-07-09-closed-day-activity-dashboard.proposed.org][2026-07-09-closed-day-activity-dashboard.proposed.org]] | proposed | Active design. |
+| P018 | [[file:../proposals/2026-07-09-delete-headline-command.done.org][2026-07-09-delete-headline-command.done.org]] | done | Authoritative, referrer-aware deletion delivered. |
+| P019 | [[file:../proposals/2026-07-09-dev-tooling-benchmarks-linters.done.org][2026-07-09-dev-tooling-benchmarks-linters.done.org]] | done | Benchmark and lint tooling delivered; later common driver replaces old comparisons. |
+| P020 | [[file:../proposals/2026-07-09-full-text-search.proposed.org][2026-07-09-full-text-search.proposed.org]] | proposed | Active design. |
+| P021 | [[file:../proposals/2026-07-09-git-sync-merge-resolution.done.org][2026-07-09-git-sync-merge-resolution.done.org]] | done | Union merge delivered; cross-machine compaction coordination remains within log/retirement outcome. |
+| P022 | [[file:../proposals/2026-07-09-graph-change-listeners.done.org][2026-07-09-graph-change-listeners.done.org]] | done | Graph listeners delivered; filtered full fallback is intentional. |
+| P023 | [[file:../proposals/2026-07-09-inactive-archived-commented.done.org][2026-07-09-inactive-archived-commented.done.org]] | done | Archive/comment activity semantics delivered. |
 | P024 | [[file:../proposals/2026-07-09-relations-edge-model.done.org][2026-07-09-relations-edge-model.done.org]] | done | superseded: Superseded: canonical body-link relations replace reverse-sidecar/store-edge design (P029). |
-| P025 | [[file:../proposals/2026-07-15-eld-sidecar-conflict-resolution.done.org][2026-07-15-eld-sidecar-conflict-resolution.done.org]] | done | completed: Sidecar merge toolkit delivered; metrics singleton superseded by P045. |
-| P026 | [[file:../proposals/2026-07-17-crypt-blocks.done.org][2026-07-17-crypt-blocks.done.org]] | done | completed: Mixed public/crypt blocks delivered. |
-| P027 | [[file:../proposals/2026-07-18-macro-audit.done.org][2026-07-18-macro-audit.done.org]] | done | completed: Macro audit accepted helpers delivered; rejected patterns remain rejected. |
+| P025 | [[file:../proposals/2026-07-15-eld-sidecar-conflict-resolution.done.org][2026-07-15-eld-sidecar-conflict-resolution.done.org]] | done | Sidecar merge toolkit delivered; metrics singleton superseded by P045. |
+| P026 | [[file:../proposals/2026-07-17-crypt-blocks.done.org][2026-07-17-crypt-blocks.done.org]] | done | Mixed public/crypt blocks delivered. |
+| P027 | [[file:../proposals/2026-07-18-macro-audit.done.org][2026-07-18-macro-audit.done.org]] | done | Macro audit accepted helpers delivered; rejected patterns remain rejected. |
 | P028 | [[file:../proposals/2026-07-18-property-index.done.org][2026-07-18-property-index.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P029 | [[file:../proposals/2026-07-18-relations.done.org][2026-07-18-relations.done.org]] | done | completed: Canonical links, typed relations and views delivered; clone-lineage capture is a historical follow-up. |
-| P030 | [[file:../proposals/2026-07-18-repeat-occurrences.done.org][2026-07-18-repeat-occurrences.done.org]] | done | completed: Occurrence snapshots replace clone-on-repeat. |
-| P031 | [[file:../proposals/2026-07-19-reference-table-schema.done.org][2026-07-19-reference-table-schema.done.org]] | done | completed: Scoped reference table schemas delivered. |
+| P029 | [[file:../proposals/2026-07-18-relations.done.org][2026-07-18-relations.done.org]] | done | Canonical links, typed relations and views delivered; clone-lineage capture is a historical follow-up. |
+| P030 | [[file:../proposals/2026-07-18-repeat-occurrences.done.org][2026-07-18-repeat-occurrences.done.org]] | done | Occurrence snapshots replace clone-on-repeat. |
+| P031 | [[file:../proposals/2026-07-19-reference-table-schema.done.org][2026-07-19-reference-table-schema.done.org]] | done | Scoped reference table schemas delivered. |
 | P032 | [[file:../proposals/2026-07-21-interval-ranges.done.org][2026-07-21-interval-ranges.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P033 | [[file:../proposals/2026-07-23-plugin-interface.done.org][2026-07-23-plugin-interface.done.org]] | done | completed: Plugin mechanism and external LLM split delivered; runtime unload and dependency ordering excluded. |
-| P034 | [[file:../proposals/2026-07-27-agent-delegation.proposed.org][2026-07-27-agent-delegation.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P035 | [[file:../proposals/2026-07-27-agent-observability.proposed.org][2026-07-27-agent-observability.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P036 | [[file:../proposals/2026-07-27-generalize-schema-table-guards.done.org][2026-07-27-generalize-schema-table-guards.done.org]] | done | completed: Load-time schema guards delivered. |
-| P037 | [[file:../proposals/2026-07-27-generalize-shared-view-actions.proposed.org][2026-07-27-generalize-shared-view-actions.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P038 | [[file:../proposals/2026-07-27-generalize-table-action-table.proposed.org][2026-07-27-generalize-table-action-table.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P039 | [[file:../proposals/2026-07-27-generalize-table-column-table.proposed.org][2026-07-27-generalize-table-column-table.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
+| P033 | [[file:../proposals/2026-07-23-plugin-interface.done.org][2026-07-23-plugin-interface.done.org]] | done | Plugin mechanism and external LLM split delivered; runtime unload and dependency ordering excluded. |
+| P034 | [[file:../proposals/2026-07-27-agent-delegation.proposed.org][2026-07-27-agent-delegation.proposed.org]] | proposed | Active design. |
+| P035 | [[file:../proposals/2026-07-27-agent-observability.proposed.org][2026-07-27-agent-observability.proposed.org]] | proposed | Active design. |
+| P036 | [[file:../proposals/2026-07-27-generalize-schema-table-guards.done.org][2026-07-27-generalize-schema-table-guards.done.org]] | done | Load-time schema guards delivered. |
+| P037 | [[file:../proposals/2026-07-27-generalize-shared-view-actions.proposed.org][2026-07-27-generalize-shared-view-actions.proposed.org]] | proposed | Active design. |
+| P038 | [[file:../proposals/2026-07-27-generalize-table-action-table.proposed.org][2026-07-27-generalize-table-action-table.proposed.org]] | proposed | Active design. |
+| P039 | [[file:../proposals/2026-07-27-generalize-table-column-table.proposed.org][2026-07-27-generalize-table-column-table.proposed.org]] | proposed | Active design. |
 | P040 | [[file:../proposals/2026-07-27-generalize-tag-config-pragmas.done.org][2026-07-27-generalize-tag-config-pragmas.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P041 | [[file:../proposals/2026-07-27-generalize-view-scaffold.proposed.org][2026-07-27-generalize-view-scaffold.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P042 | [[file:../proposals/2026-07-27-plugin-tag-declarations.proposed.org][2026-07-27-plugin-tag-declarations.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P043 | [[file:../proposals/2026-07-29-integrations-telegram.proposed.org][2026-07-29-integrations-telegram.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P044 | [[file:../proposals/2026-07-30-outbox-calendar.proposed.org][2026-07-30-outbox-calendar.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P045 | [[file:../proposals/2026-09-23-segmented-tag-metrics.done.org][2026-09-23-segmented-tag-metrics.done.org]] | done | completed: Writer-owned tag metrics delivered; distributed compaction needs a new coverage protocol. |
-| P046 | [[file:../proposals/2026-09-24-shared-sqlite-cache-adapter.done.org][2026-09-24-shared-sqlite-cache-adapter.done.org]] | done | completed: Historical shared adapter delivered; ownership superseded by P052; WAL retirement belongs to P071. |
-| P047 | [[file:../proposals/2026-10-01-local-cache-retires-portable-projections.done.org][2026-10-01-local-cache-retires-portable-projections.done.org]] | done | completed: Portable projection retirement delivered; manual tracked-file cleanup is store-owner migration. |
-| P048 | [[file:../proposals/2026-10-05-immutable-headline-versions.done.org][2026-10-05-immutable-headline-versions.done.org]] | done | completed: Delivered contract; no independent remaining approved implementation identified. |
-| P049 | [[file:../proposals/2026-10-08-version-aware-materialization.proposed.org][2026-10-08-version-aware-materialization.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
-| P050 | [[file:../proposals/2026-10-12-nonblocking-cache-reconciliation.done.org][2026-10-12-nonblocking-cache-reconciliation.done.org]] | done | completed: Nonblocking reconciliation delivered; background throughput belongs to audit/log scope. |
-| P051 | [[file:../proposals/2026-10-16-passive-cache-publication.done.org][2026-10-16-passive-cache-publication.done.org]] | done | completed: Passive reads/publication delivered; shared ownership superseded by P052. |
-| P052 | [[file:../proposals/2026-10-17-applications-own-their-caches.done.org][2026-10-17-applications-own-their-caches.done.org]] | done | completed: Private caches delivered; automatic old-database deletion excluded. |
+| P041 | [[file:../proposals/2026-07-27-generalize-view-scaffold.proposed.org][2026-07-27-generalize-view-scaffold.proposed.org]] | proposed | Active design. |
+| P042 | [[file:../proposals/2026-07-27-plugin-tag-declarations.proposed.org][2026-07-27-plugin-tag-declarations.proposed.org]] | proposed | Active design. |
+| P043 | [[file:../proposals/2026-07-29-integrations-telegram.proposed.org][2026-07-29-integrations-telegram.proposed.org]] | proposed | Active design. |
+| P044 | [[file:../proposals/2026-07-30-outbox-calendar.proposed.org][2026-07-30-outbox-calendar.proposed.org]] | proposed | Active design. |
+| P045 | [[file:../proposals/2026-09-23-segmented-tag-metrics.done.org][2026-09-23-segmented-tag-metrics.done.org]] | done | Writer-owned tag metrics delivered; distributed compaction needs a new coverage protocol. |
+| P046 | [[file:../proposals/2026-09-24-shared-sqlite-cache-adapter.done.org][2026-09-24-shared-sqlite-cache-adapter.done.org]] | done | Historical shared adapter delivered; ownership superseded by P052; WAL retirement belongs to P071. |
+| P047 | [[file:../proposals/2026-10-01-local-cache-retires-portable-projections.done.org][2026-10-01-local-cache-retires-portable-projections.done.org]] | done | Portable projection retirement delivered; manual tracked-file cleanup is store-owner migration. |
+| P048 | [[file:../proposals/2026-10-05-immutable-headline-versions.done.org][2026-10-05-immutable-headline-versions.done.org]] | done | Delivered contract; no independent remaining approved implementation identified. |
+| P049 | [[file:../proposals/2026-10-08-version-aware-materialization.proposed.org][2026-10-08-version-aware-materialization.proposed.org]] | proposed | Active design. |
+| P050 | [[file:../proposals/2026-10-12-nonblocking-cache-reconciliation.done.org][2026-10-12-nonblocking-cache-reconciliation.done.org]] | done | Nonblocking reconciliation delivered; background throughput belongs to audit/log scope. |
+| P051 | [[file:../proposals/2026-10-16-passive-cache-publication.done.org][2026-10-16-passive-cache-publication.done.org]] | done | Passive reads/publication delivered; shared ownership superseded by P052. |
+| P052 | [[file:../proposals/2026-10-17-applications-own-their-caches.done.org][2026-10-17-applications-own-their-caches.done.org]] | done | Private caches delivered; automatic old-database deletion excluded. |
 | P053 | [[file:../proposals/2026-10-18-json-settings-share-one-file.done.org][2026-10-18-json-settings-share-one-file.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
 | P054 | [[file:../proposals/2026-10-18-json-settings-share-one-file.partial.org][2026-10-18-json-settings-share-one-file.partial.org]] | partial | redirect/duplicate: Redirect to completed JSON settings cutover P053. |
-| P055 | [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][2026-10-24-layout-refresh-reuses-validated-settings.done.org]] | done | completed: Validated settings reuse delivered. |
+| P055 | [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][2026-10-24-layout-refresh-reuses-validated-settings.done.org]] | done | Validated settings reuse delivered. |
 | P056 | [[file:../proposals/2026-10-25-json-save-isolates-original-before-comparison.cancelled.org][2026-10-25-json-save-isolates-original-before-comparison.cancelled.org]] | cancelled | cancelled: Measured generic-copy candidate rejected; outside-lock preparation shipped separately as P057. |
-| P057 | [[file:../proposals/2026-10-25-json-save-prepares-before-shared-lock.done.org][2026-10-25-json-save-prepares-before-shared-lock.done.org]] | done | completed: Outside-lock preparation delivered; cancelled generic-copy candidate remains excluded. |
-| P058 | [[file:../proposals/2026-10-27-confidential-clipboard-lifecycle.done.org][2026-10-27-confidential-clipboard-lifecycle.done.org]] | done | completed: Lifecycle hardening delivered; compositor/native evidence remainder in comparison. |
-| P059 | [[file:../proposals/2026-10-27-confidential-extraction.done.org][2026-10-27-confidential-extraction.done.org]] | done | completed: Confidential extraction delivered; Windows and Mac tracked separately. |
-| P060 | [[file:../proposals/2026-10-27-windows-confidential-clipboard.proposed.org][2026-10-27-windows-confidential-clipboard.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
+| P057 | [[file:../proposals/2026-10-25-json-save-prepares-before-shared-lock.done.org][2026-10-25-json-save-prepares-before-shared-lock.done.org]] | done | Outside-lock preparation delivered; cancelled generic-copy candidate remains excluded. |
+| P058 | [[file:../proposals/2026-10-27-confidential-clipboard-lifecycle.done.org][2026-10-27-confidential-clipboard-lifecycle.done.org]] | done | Lifecycle hardening delivered; compositor/native evidence remainder in comparison. |
+| P059 | [[file:../proposals/2026-10-27-confidential-extraction.done.org][2026-10-27-confidential-extraction.done.org]] | done | Confidential extraction delivered; Windows and Mac tracked separately. |
+| P060 | [[file:../proposals/2026-10-27-windows-confidential-clipboard.proposed.org][2026-10-27-windows-confidential-clipboard.proposed.org]] | proposed | Active design. |
 | P061 | [[file:../proposals/2026-11-04-virtual-material-buffers.done.org][2026-11-04-virtual-material-buffers.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P062 | [[file:../proposals/2026-11-08-generalize-ert-suite-discovery.proposed.org][2026-11-08-generalize-ert-suite-discovery.proposed.org]] | proposed | active design: Compared above; remaining scope only. |
+| P062 | [[file:../proposals/2026-11-08-generalize-ert-suite-discovery.proposed.org][2026-11-08-generalize-ert-suite-discovery.proposed.org]] | proposed | Active design. |
 | P063 | [[file:../proposals/2026-11-08-interactive-cache-timing.done.org][2026-11-08-interactive-cache-timing.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P064 | [[file:../proposals/2026-11-08-performance-gate-measures-the-live-path.done.org][2026-11-08-performance-gate-measures-the-live-path.done.org]] | done | completed: Live-path performance gates delivered; ERT discovery retained as P062. |
-| P065 | [[file:../proposals/2026-11-08-sqlite-reader-reuse.done.org][2026-11-08-sqlite-reader-reuse.done.org]] | done | completed: Reader retention and unchanged picker projection reuse delivered; P063 shortlist remains distinct. |
+| P064 | [[file:../proposals/2026-11-08-performance-gate-measures-the-live-path.done.org][2026-11-08-performance-gate-measures-the-live-path.done.org]] | done | Live-path performance gates delivered; ERT discovery retained as P062. |
+| P065 | [[file:../proposals/2026-11-08-sqlite-reader-reuse.done.org][2026-11-08-sqlite-reader-reuse.done.org]] | done | Reader retention and unchanged picker projection reuse delivered; P063 shortlist remains distinct. |
 | P066 | [[file:../proposals/2026-11-08-write-path-storage-audit.org][2026-11-08-write-path-storage-audit.org]] | audit | audit index: Delivered findings and residual ideas separated above; benefits not counted again. |
-| P067 | [[file:../proposals/2026-11-09-bound-family-revalidation.done.org][2026-11-09-bound-family-revalidation.done.org]] | done | completed: Four-stat linear-family reuse at 512 versions delivered; ordinary saves were not the claimed hotspot. |
-| P068 | [[file:../proposals/2026-11-12-cache-rebuild-and-freshness.done.org][2026-11-12-cache-rebuild-and-freshness.done.org]] | done | completed: Cache rebuild/freshness delivered; remote missing-headline cause was not definitively reproduced. |
-| P069 | [[file:../proposals/2026-11-20-conflict-resolution-on-open.done.org][2026-11-20-conflict-resolution-on-open.done.org]] | done | completed: Interactive conflict resolution and concurrent eligibility/preview repairs delivered. |
-| P070 | [[file:../proposals/2026-11-26-shared-user-configuration.done.org][2026-11-26-shared-user-configuration.done.org]] | done | completed: Shared user config delivered; repository-local settings remain separate. |
-| P071 | [[file:../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org][2026-11-29-one-change-log-with-committed-offsets.draft.org]] | draft | active design: Compared above; remaining scope only. |
-| P072 | [[file:../proposals/2026-12-03-families-store-a-base-and-typed-deltas.draft.org][2026-12-03-families-store-a-base-and-typed-deltas.draft.org]] | draft | active design: Compared above; remaining scope only. |
+| P067 | [[file:../proposals/2026-11-09-bound-family-revalidation.done.org][2026-11-09-bound-family-revalidation.done.org]] | done | Four-stat linear-family reuse at 512 versions delivered; ordinary saves were not the claimed hotspot. |
+| P068 | [[file:../proposals/2026-11-12-cache-rebuild-and-freshness.done.org][2026-11-12-cache-rebuild-and-freshness.done.org]] | done | Cache rebuild/freshness delivered; remote missing-headline cause was not definitively reproduced. |
+| P069 | [[file:../proposals/2026-11-20-conflict-resolution-on-open.done.org][2026-11-20-conflict-resolution-on-open.done.org]] | done | Interactive conflict resolution and concurrent eligibility/preview repairs delivered. |
+| P070 | [[file:../proposals/2026-11-26-shared-user-configuration.done.org][2026-11-26-shared-user-configuration.done.org]] | done | Shared user config delivered; repository-local settings remain separate. |
+| P071 | [[file:../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org][2026-11-29-one-change-log-with-committed-offsets.draft.org]] | draft | Active design. |
+| P072 | [[file:../proposals/2026-12-03-families-store-a-base-and-typed-deltas.draft.org][2026-12-03-families-store-a-base-and-typed-deltas.draft.org]] | draft | Active design. |
 | P073 | [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][2026-12-07-macos-confidential-copy-availability.done.org]] | done | delivered with future slice: Delivered core; explicit deferred slice is included in the comparison above. |
-| P074 | [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][2026-12-07-ordered-tree-setting-keys.done.org]] | done | completed: Ordered tree-setting keys delivered. |
-| P075 | [[file:../proposals/2026-12-07-require-prepared-compatibility.done.org][2026-12-07-require-prepared-compatibility.done.org]] | done | completed: Prepared compatibility inputs delivered. |
-| P076 | [[file:../proposals/2026-12-08-share-checkpoint-and-family-observations.done.org][2026-12-08-share-checkpoint-and-family-observations.done.org]] | done | completed: Checkpoint/family observations shared; race review delivered. |
-| P077 | [[file:../proposals/2026-12-15-settings-observation-projection.done.org][2026-12-15-settings-observation-projection.done.org]] | done | completed: Upgrade-safe typed settings observation/projection delivered. |
+| P074 | [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][2026-12-07-ordered-tree-setting-keys.done.org]] | done | Ordered tree-setting keys delivered. |
+| P075 | [[file:../proposals/2026-12-07-require-prepared-compatibility.done.org][2026-12-07-require-prepared-compatibility.done.org]] | done | Prepared compatibility inputs delivered. |
+| P076 | [[file:../proposals/2026-12-08-share-checkpoint-and-family-observations.done.org][2026-12-08-share-checkpoint-and-family-observations.done.org]] | done | Checkpoint/family observations shared; race review delivered. |
+| P077 | [[file:../proposals/2026-12-15-settings-observation-projection.done.org][2026-12-15-settings-observation-projection.done.org]] | done | Upgrade-safe typed settings observation/projection delivered. |
 | P078 | [[file:../proposals/2026-12-15-settings-tree-fields.done.org][2026-12-15-settings-tree-fields.done.org]] | done | redirect/duplicate: Duplicate credit: ordered tree-key work shipped upstream as P074. |
 
 * Historical backlog and nonstandard ideas
 
-[[file:../../org-glance.org][Root org-glance.org]] explicitly delegates current priority to the roadmap. Its TODO labels include stale entries and undeveloped ideas; they do not prove an active defect. The following entries are retained individually so low-evidence ideas do not disappear. No former bug is declared present without a fresh regression. Completed/superseded entries receive no second impact credit. U means unknown impact/confidence low, effort unknown until a current contract is written, risk unassessed, readiness insufficient; the next step is a minimal demand/reproduction check. The same comparison dimensions apply to these unranked records.
+The [[file:../../org-glance.org][historical backlog]] defers priority to the roadmap. Require a fresh
+regression before treating a past bug as current. Count completed or
+superseded work only once.
 
-| Source heading / stable ID | Observed progress or comparison link | Impact / confidence | Effort / risk | Readiness / next step |
-|---------------------------+--------------------------------------+---------------------+---------------+-----------------------|
-| [[file:../../org-glance.org::*Separate directory for "resources"][Separate directory for "resources"]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Use [[https://github.com/jorgenschaefer/emacs-buttercup][buttercup]] for tests][Use [[https://github.com/jorgenschaefer/emacs-buttercup][buttercup]] for tests]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*CLOSED entries partition by closed day][CLOSED entries partition by closed day]] | Mapped to activity dashboard P017; no second ranking. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Cloned headlines should contain pointer on previous][Cloned headlines should contain pointer on previous]] | Capture-time lineage link deferred by relations P029; occurrence model supersedes repeat cloning. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*memos (flashcard support)][memos (flashcard support)]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*optimize "register" methods][optimize "register" methods]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*timedelta for downstream tasks][timedelta for downstream tasks]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*domains. domain borders. cross-domain classes.][domains. domain borders. cross-domain classes.]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*save checkboxes history when :RESET_CHECK_BOXES: t][save checkboxes history when :RESET_CHECK_BOXES: t]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Implement day-grained CAPACITY][Implement day-grained CAPACITY]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*able to capture any text without headlines (default headline will be generated then)][able to capture any text without headlines (default headline will be generated then)]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Repeat and clone diary-cyclic monthly entries?][Repeat and clone diary-cyclic monthly entries?]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Gamification][Gamification]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Overview Mode][Overview Mode]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*overview of all views registered with view-scoped actions][overview of all views registered with view-scoped actions]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*commented headlines restrictions][commented headlines restrictions]] | Restrictions delivered by P023; label stale. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*org-overview-mode: modify-sync headline feature][org-overview-mode: modify-sync headline feature]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*org-glance:format issue for strings containing % symbol][org-glance:format issue for strings containing % symbol]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Headline API][Headline API]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*headline API: add unit tests][headline API: add unit tests]] | Broad ERT suite shipped; remaining API coverage requires a concrete gap. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Agenda and Notifications][Agenda and Notifications]] | Agenda export shipped; any remaining notification behavior needs fresh scope. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*build titles from all direct relations][build titles from all direct relations]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Resolve title collision by traversing dependencies][Resolve title collision by traversing dependencies]] | Picker disambiguation shipped; dependency-derived presentation is a distinct optional extension. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Clone repeated headlines][Clone repeated headlines]] | Superseded by occurrence snapshots P030. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*high priority for current clocked-in dependencies in completing read][high priority for current clocked-in dependencies in completing read]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*mutable states → publish-subscribe model][mutable states → publish-subscribe model]] | Graph listeners delivered P022; label stale. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*views github-like dashboards][views github-like dashboards]] | Mapped to activity dashboard P017; no second ranking. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*read-only flag for materialized views][read-only flag for materialized views]] | Pinned history previews exist; ordinary material drafts intentionally editable. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*full-text search][full-text search]] | Mapped to body search P020. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*New Actions][New Actions]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
-| [[file:../../org-glance.org::*Execute Babel Blocks and Retrieve Results][Execute Babel Blocks and Retrieve Results]] | Historical idea; current need and contract unverified. | Unknown / low | Unknown / unassessed | U: validate current demand/behavior before selection |
+Every row below has rating U. Impact and effort are unknown, confidence
+is low, risk is unassessed and readiness is insufficient. Before selection,
+check current demand or reproduce the behaviour. Estimate effort only
+after defining the current contract. “Unverified” means both the need
+and the contract remain unconfirmed.
+
+| Source heading / stable ID | Observed progress or comparison link |
+|---------------------------+--------------------------------------|
+
+| [[file:../../org-glance.org::*Separate directory for "resources"][Separate directory for "resources"]] | Unverified. |
+| [[file:../../org-glance.org::#buttercup-tests][Use Buttercup for tests]] | Unverified. |
+| [[file:../../org-glance.org::*CLOSED entries partition by closed day][CLOSED entries partition by closed day]] | Mapped to activity dashboard P017; no second ranking. |
+| [[file:../../org-glance.org::*Cloned headlines should contain pointer on previous][Cloned headlines should contain pointer on previous]] | Capture-time lineage link deferred by relations P029; occurrence model supersedes repeat cloning. |
+| [[file:../../org-glance.org::*memos (flashcard support)][memos (flashcard support)]] | Unverified. |
+| [[file:../../org-glance.org::*optimize "register" methods][optimize "register" methods]] | Unverified. |
+| [[file:../../org-glance.org::*timedelta for downstream tasks][timedelta for downstream tasks]] | Unverified. |
+| [[file:../../org-glance.org::*domains. domain borders. cross-domain classes.][domains. domain borders. cross-domain classes.]] | Unverified. |
+| [[file:../../org-glance.org::*save checkboxes history when :RESET_CHECK_BOXES: t][save checkboxes history when :RESET_CHECK_BOXES: t]] | Unverified. |
+| [[file:../../org-glance.org::*Implement day-grained CAPACITY][Implement day-grained CAPACITY]] | Unverified. |
+| [[file:../../org-glance.org::*able to capture any text without headlines (default headline will be generated then)][able to capture any text without headlines (default headline will be generated then)]] | Unverified. |
+| [[file:../../org-glance.org::*Repeat and clone diary-cyclic monthly entries?][Repeat and clone diary-cyclic monthly entries?]] | Unverified. |
+| [[file:../../org-glance.org::*Gamification][Gamification]] | Unverified. |
+| [[file:../../org-glance.org::*Overview Mode][Overview Mode]] | Unverified. |
+| [[file:../../org-glance.org::*overview of all views registered with view-scoped actions][overview of all views registered with view-scoped actions]] | Unverified. |
+| [[file:../../org-glance.org::*commented headlines restrictions][commented headlines restrictions]] | Restrictions delivered by P023; label stale. |
+| [[file:../../org-glance.org::*org-overview-mode: modify-sync headline feature][org-overview-mode: modify-sync headline feature]] | Unverified. |
+| [[file:../../org-glance.org::*org-glance:format issue for strings containing % symbol][org-glance:format issue for strings containing % symbol]] | Unverified. |
+| [[file:../../org-glance.org::*Headline API][Headline API]] | Unverified. |
+| [[file:../../org-glance.org::*headline API: add unit tests][headline API: add unit tests]] | Broad ERT suite shipped; remaining API coverage requires a concrete gap. |
+| [[file:../../org-glance.org::*Agenda and Notifications][Agenda and Notifications]] | Agenda export shipped; any remaining notification behavior needs fresh scope. |
+| [[file:../../org-glance.org::*build titles from all direct relations][build titles from all direct relations]] | Unverified. |
+| [[file:../../org-glance.org::*Resolve title collision by traversing dependencies][Resolve title collision by traversing dependencies]] | Picker disambiguation shipped; dependency-derived presentation is a distinct optional extension. |
+| [[file:../../org-glance.org::*Clone repeated headlines][Clone repeated headlines]] | Superseded by occurrence snapshots P030. |
+| [[file:../../org-glance.org::*high priority for current clocked-in dependencies in completing read][high priority for current clocked-in dependencies in completing read]] | Unverified. |
+| [[file:../../org-glance.org::*mutable states → publish-subscribe model][mutable states → publish-subscribe model]] | Graph listeners delivered P022; label stale. |
+| [[file:../../org-glance.org::*views github-like dashboards][views github-like dashboards]] | Mapped to activity dashboard P017; no second ranking. |
+| [[file:../../org-glance.org::*read-only flag for materialized views][read-only flag for materialized views]] | Pinned history previews exist; ordinary material drafts intentionally editable. |
+| [[file:../../org-glance.org::*full-text search][full-text search]] | Mapped to body search P020. |
+| [[file:../../org-glance.org::*New Actions][New Actions]] | Unverified. |
+| [[file:../../org-glance.org::*Execute Babel Blocks and Retrieve Results][Execute Babel Blocks and Retrieve Results]] | Unverified. |
 
 Additional non-TODO sketches in that file: Gantt chart; visualization links (trees, timelines, word clouds, graphs and calendars); relation-role/anchor-modeling posits and transaction concepts; text-property techniques; and the quoted personal-data-wiki vision. These are unranked research references with unknown impact, effort and readiness, rather than implementation-ready contracts. The extraction document records reusable architecture rather than additional accepted product proposals. Existing planning/dependency/capacity, flashcards, gamification, resources/attachments, capture-without-heading, Babel execution, checkbox-history, recurrence, test-framework, domain-model and view-catalog ideas remain visible in the table above.
 

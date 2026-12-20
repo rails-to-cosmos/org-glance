@@ -3,8 +3,7 @@
 
 * Candidate
 Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
-The [[file:2026-12-15-settings-04-author.org][initial author handoff]] records
-the repair before the final tree-setting and regression-test changes.
+The [[file:2026-12-15-settings-04-author.org][initial author handoff]] predates the final tree-setting and regression-test changes.
 
 | File | Final SHA-256 | Lines before → after |
 |---+---+---|

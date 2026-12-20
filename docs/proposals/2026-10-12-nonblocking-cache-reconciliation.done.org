@@ -5,7 +5,7 @@ Status: *done*
 
 * Problem
 
-Graph construction ran a complete immutable-family cache refresh on the Emacs
+Graph construction refreshed the full immutable-family cache on the Emacs
 caller thread.  The session timer then ran the complete reconciliation every
 second, even when the persisted inventory proof was current.  Large stores
 therefore delayed startup and could repeatedly freeze an otherwise open Emacs.

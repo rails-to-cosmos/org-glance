@@ -2,7 +2,7 @@
 
 * Status
 Done for the first bounded native save-pipeline slice. The
-[[file:../../../glance/docs/reports/done/2026-10-24-configuration-save-preparation-01-independent-review.md][independent review]] passes31fresh checks and the measured work boundary. The shared JSON cutover and its
+[[file:../../../glance/docs/reports/done/2026-10-24-configuration-save-preparation-01-independent-review.md][independent review]] passes 31 fresh checks and the measured work boundary. The shared JSON cutover and its
 cumulative cost decision remain separate.
 
 * Contract

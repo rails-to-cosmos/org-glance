@@ -6,8 +6,8 @@ Status: *done*
 * Decision
 
 org-glance owns =cache/org-glance.sqlite3=. Glance owns
-=cache/glance-index.sqlite3=. Both share canonical Org files, immutable family
-events, and append-only notification hints. Each rebuilds its own query cache.
+=cache/glance-index.sqlite3=. They share canonical Org files, immutable family events and append-only
+notification hints. Each rebuilds its own query cache.
 
 org-glance keeps its relational queries and removes duplicate producer
 projections, peer-preservation overlays, and cross-application SQL publication.

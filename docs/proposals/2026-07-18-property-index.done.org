@@ -7,7 +7,7 @@ Suite green 255/255; recompile warning-free.
 
 * Problem
 
-Two features read a headline's org properties, and both are blind + slow:
+Two features need efficient access to headline properties.
 
 1. *Adding a table column* (=C-u +=) prompts with a free-form =read-string= for a
    drawer key (=org-glance-table--add-column-prompt=).  The user must know the

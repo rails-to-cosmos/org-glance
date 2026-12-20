@@ -3,7 +3,7 @@
 
 * Frozen regression handoff
 - Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]. Frozen [[file:../../test/test-config.el][test-config.el]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
-- The [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][layout save contract]] reuses validation for a matching disk revision. A stale record in the receipt requires fresh validation of that snapshot.
+- The [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][layout save contract]] reuses validation when disk revisions match. A stale record in the receipt requires fresh validation of that snapshot.
 - =org-glance-config-test-upgrade-layout-receipt= saves a table layout and passes refresh the saved snapshot with eight-field settings. The graph still reports an absent revision after refresh. The expected saved revision is =98186011696bcf6ba4cb04c3943fc5878411971a3f452236f081d704c79833da=.
 - All three tests fail, including the [[file:2026-12-15-settings-02-consult-red.org][live settings and invalid role cases]].
 

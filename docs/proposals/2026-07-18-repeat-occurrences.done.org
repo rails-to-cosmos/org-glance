@@ -3,9 +3,8 @@
 
 Status: *done* · 2026-07-18 · suite 279/279, compile warning-free
 
-Replaces the clone-on-repeat prototype: a repeating headline stays ONE graph
-entity; completed repetitions become immutable snapshot files in its own data
-dir, never new headlines.
+A repeating headline remains one graph entity. Each completed repetition
+creates an immutable snapshot file in the headline’s data directory.
 
 * Problem
 

@@ -4,15 +4,11 @@ Status: **complete — archived 2026-06-18** · Started 2026-06-03 · Branches:
 `master` (Phases 0–3, 5) → `metadata-migration` (Phase 4 close-out + post-plan
 filter/table modules)
 
-> **Archived.** The migration is complete: all phases are done and the suite is
-> green (147/147). The one remaining item — overview cache GC — is a non-blocking
-> projection-cleanup nicety, tracked under "Outstanding follow-ups" below. Active
-> work has moved on to the **performance roadmap** (graph read-path caching for
-> view / search / extract). This document is kept for historical record.
+> All phases passed (147/147 tests). Overview cache GC remains a nonblocking
+> cleanup under “Outstanding follow-ups”. The performance roadmap takes over
+> graph read caching for views, search and extraction.
 
-This document is the agreed plan for simplifying org-glance and bringing it to a
-stable state. It supersedes the scattered TODOs in `org-glance.org` for the
-migration effort specifically.
+This plan supersedes the migration tasks in `org-glance.org` only.
 
 ---
 

@@ -2,7 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On a disposable graph deliver the three =café-β= Snapshots and Tombstone
+In a disposable graph, deliver the three =café-β= Snapshots and Tombstone
 from the shared History fixture. Consume =v1.jsonl= through byte 173. In
 =versions/tombstone/meta.json= change the producer =fixture= to =another=.
 Run =org-glance-cache:reconcile-inventory= with a complete census. Read

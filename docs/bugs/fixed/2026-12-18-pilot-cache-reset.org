@@ -2,8 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On a disposable pilot graph save a staged copy of the empty private
-generation. Publish a peer Snapshot, append its put and run the pilot
+Stage a copy of the empty private generation in a disposable pilot graph. Publish a peer Snapshot, append its put and run the pilot
 consumer. The first poll commits the notice's end offset. Restore the
 earlier copy using =org-glance-cache:publish-staged=. The next poll skips
 the unchanged segment and leaves the cursor absent.

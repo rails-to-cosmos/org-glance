@@ -4,7 +4,7 @@
 * REQUEST CHANGES
 The [[file:2026-12-15-settings-12-final-author.org][69eb127a candidate]] passed the three regressions, ten neighbor
 checks, tree command smoke test and two live upgrades in independent testing.
-The [[file:2026-12-15-settings-evidence/final-mutations.txt][15 mutations]] all failed at least one test. Keep these tests frozen.
+Tests detected all [[file:2026-12-15-settings-evidence/final-mutations.txt][15 mutations]]. Keep these tests frozen.
 
 The [[file:2026-12-15-settings-evidence/comparison.json][four separate batches]] showed a 36% higher median presentation lookup
 and a 14% lower median snapshot lookup. Both accessors call the same owner.

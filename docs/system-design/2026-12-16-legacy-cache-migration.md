@@ -2,11 +2,9 @@
 
 ## You open a graph after upgrading
 
-The graph has a shared `glance.sqlite3` and no private `org-glance.sqlite3`.
-You saved a headline before closing the old client. If a peer still has a
-live WAL, the [migration](../../src/data/org-glance-cache.el) reads the
-committed save through SQLite’s read-only attachment. The peer’s uncommitted
-edits stay out of the private cache.
+When a graph has only a shared `glance.sqlite3`, [migration](../../src/data/org-glance-cache.el)
+creates a private `org-glance.sqlite3`. SQLite’s read-only attachment
+includes committed saves in a peer’s live WAL and excludes uncommitted edits.
 
 1. Attach the legacy database read-only. Use the fallback below only if
    SQLite refuses a WAL-mode database without sidecars.

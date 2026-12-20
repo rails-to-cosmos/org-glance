@@ -4,8 +4,7 @@
 * Failures
 
 The [[https://github.com/rails-to-cosmos/org-glance/commit/772981f][initial release]]
-passed plaintext to =wl-copy= through stdin, considered a process alive at
-50 ms successful, and expired Linux ownership through Emacs timers.  The
+passed plaintext to =wl-copy= through stdin, treated survival for 50 ms as success, and expired Linux ownership through Emacs timers.  The
 [[https://github.com/bugaevc/wl-clipboard/blob/v2.3.0/src/wl-copy.c#L248][wl-copy stdin path]]
 spools into a temporary file.  Ordinary Emacs yank can also retain a copied
 value after clipboard expiry.

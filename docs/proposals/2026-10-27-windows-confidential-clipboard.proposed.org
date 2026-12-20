@@ -3,8 +3,8 @@
 
 * Status
 
-Deferred: native Windows integration and verification exceed the current
-Linux/macOS release.  Unsupported Windows sessions refuse extraction.
+Defer native Windows integration and verification beyond the Linux/macOS
+release. Refuse extraction in unsupported Windows sessions.
 
 * Contract
 

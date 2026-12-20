@@ -2,8 +2,8 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-Set =org-glance-change-log-pilot-directory= to the absolute path of a
-disposable graph. Open it, deliver a valid peer Snapshot and put, and
+Assign a disposable graph’s absolute path to
+=org-glance-change-log-pilot-directory=. Open it, deliver a valid peer Snapshot and put, and
 let the timer fire. Before the fix, the segment had no committed position.
 
 The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-graph.el#L283-L288][graph lookup at src/data/org-glance-graph.el:283–288]] uses a directory

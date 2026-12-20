@@ -4,12 +4,12 @@
 
 ## Pattern
 
-Every overview filter key is wired by hand into **four lockstep sites** in
+Each overview filter key requires **four coordinated edits** in
 `org-glance-overview-v2.el` (plus docstrings and tests). The latest variant
 (`:title-contains`) touched: the `filter-keys` defconst, a `spec-predicate`
 clause, a `--key-value` case, and a `--canonical-pairs` case — and the
 canonicalize/slug logic for `:tags`/`:done-keywords`/`:title-contains` is
-*literally duplicated* between the last two. Two steps are **silently
+duplicated between the last two. Two steps are **silently
 forgettable**:
 
 - add the key to `filter-keys` but forget the `spec-predicate` clause → the

@@ -3,10 +3,8 @@
 :REANIMATED: 2026-07
 :END:
 
-Project reanimated 2026-07 after a long pause; the store, views and tooling were
-rebuilt.  This file retains the historical backlog.  Current priority and progress
-are tracked in [[file:docs/roadmap.org][docs/roadmap.org]]; proposal designs live under
-[[file:docs/proposals/][docs/proposals/]].
+The July 2026 restart rebuilt storage, views and tooling. This historical
+backlog supplements the [[file:docs/roadmap.org][current roadmap]] and [[file:docs/proposals/][design proposals]].
 
 Shipped since reanimation: segmented append-only JSONL WAL store (sealing,
 compaction, crash recovery, in-memory read cache) · JSON serialization · org-text
@@ -70,6 +68,9 @@ public text between stays plaintext and indexed.
 ** TODO Separate directory for "resources"
 - For each tag create "resources" directory containing attachments
 ** TODO Use [[https://github.com/jorgenschaefer/emacs-buttercup][buttercup]] for tests
+:PROPERTIES:
+:CUSTOM_ID: buttercup-tests
+:END:
 ** gantt chart view
 1. *STARTED* Project       █████████████████████████
       *DONE* Decomposition ▒▒▒▒▒▒▒
@@ -340,7 +341,7 @@ The store is JSON end-to-end: JSONL records + a JSON MANIFEST.
 *** TODO mutable states → publish-subscribe model
 - [X] implement write ahead log
 - [X] store initial state and diffs, then apply compaction
-- [ ] subscribe on changes -- see [[file:docs/proposals/2026-07-09-graph-change-listeners.proposed.org][graph-change-listeners proposal]]
+- [ ] subscribe on changes -- see [[file:docs/proposals/2026-07-09-graph-change-listeners.done.org][graph-change-listeners proposal]]
 *** DONE register headlines in metastore & overview on materialized sync
 CLOSED: [2021-09-12 Sun 13:45]
 :LOGBOOK:

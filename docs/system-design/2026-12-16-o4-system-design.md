@@ -1,8 +1,9 @@
 # How org-glance interprets headlines when settings change
 
-The central design idea is to **separate what a headline contains from what that content means under the current configuration**.
-
-A workflow edit can change the state, priority and title of thousands of headlines without changing their source files. The O4 reader can reinterpret eligible headings as soon as org-glance observes new settings. This guide follows one headline from storage through a read and explains when reconciliation still matters.
+A workflow edit can change the state, priority and title of thousands of
+headlines while the source files stay unchanged. O4 separates stored facts
+from their interpretation. As soon as org-glance observes new settings, it
+can reclassify eligible headings. Other headings still need reconciliation.
 
 ## 1. Architecture
 

@@ -9,11 +9,9 @@ Status: *proposed*.
 "the shared visit scaffold": =from-view= capture, =table-view-display=,
 =default-directory= ← graph root, =:register=, sort, =fill-frame=.
 
-The repo's richest table view does not use it.
 =org-glance-table:visit= ([[file:../../src/view/org-glance-table.el][=table.el:946-1012=]]) re-implements all six steps
-inline (=:952=, =:973=, =:985=, =:986-988=, =:1006-1008=, =:1011=).  Its only
-structural difference is real but small: buffer-locals must be set *before*
-the sort, and a saved layout needs =table-view-set-sort= rather than
+inline (=:952=, =:973=, =:985=, =:986-988=, =:1006-1008=, =:1011=).  Set buffer-local values
+*before* sorting. A saved layout needs =table-view-set-sort= rather than
 =apply-sort=.
 
 So the scaffold's only in-repo client is the *simplest* view

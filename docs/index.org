@@ -1,10 +1,8 @@
 #+TITLE: org-glance documentation index
 
-The [[file:proposals/][proposals directory]] tracks planned and completed changes.
-Proposals are named =YYYY-MM-DD-slug.proposed.org= and renamed to =….done.org=
-when implemented (older ones are =.md=; new ones are =.org=).
-
-Current priority and progress are tracked in [[file:roadmap.org][the roadmap]].
+Follow [[file:roadmap.org][the roadmap]] for priorities and progress. The [[file:proposals/][proposal directory]]
+tracks planned and completed changes. Use =YYYY-MM-DD-slug.proposed.org=
+until implementation, then rename to =….done.org=. Older proposals use Markdown.
 
 [[file:settings.org][Settings sources and precedence in org-glance and Glance]]
 
@@ -20,24 +18,16 @@ Current priority and progress are tracked in [[file:roadmap.org][the roadmap]].
 
 * Rules of the codebase
 
-- [[file:invariants.org][Global invariants]] — the rules every change must preserve (rule,
-  evidence anchors, what breaks), and the lettered [[file:invariants.org::*Known hazards][known hazards]] the code ships
-  with (cost, what would close it, why it stands); compact index in
-  [[file:../AGENTS.md][AGENTS.md]].
-- [[file:properties.org][Properties reference]] — every special drawer property, content marker
-  (=#+begin_crypt=) and file keyword org-glance gives meaning to.
+- [[file:invariants.org][Global invariants]] specify rules, enforcement and failure modes. [[file:invariants.org::*Known hazards][Known hazards]] record costs, remedies and rationale. [[file:../AGENTS.md][AGENTS.md]] indexes the rules.
+- [[file:properties.org][Properties reference]] lists managed drawer properties, content markers such as =#+begin_crypt= and file keywords.
 
 * Local development
 
-Build and test commands are in [[file:../AGENTS.md][AGENTS.md]]; =Eask= is the dev/test harness,
-which using the package does not require.
+See [[file:../AGENTS.md][AGENTS.md]] for build and test commands. Use Eask for development and testing. Package users can run org-glance without it.
 
-To hack on org-glance, clone the repo and load it directly.  It is a
-multi-directory package: =org-glance.el= is at the root, modules under
-=src/data= and =src/view=; it does NOT add those to =load-path= itself, so all
-three must be on it.  [[https://github.com/rails-to-cosmos/table-view][table-view]] and [[https://github.com/rails-to-cosmos/agnostic-llm][agnostic-llm]] are external dependencies
-from the =rails-to-cosmos= ELPA archive (not on MELPA); the MELPA deps
-(=dash=, =f=, =s=, =aes=, =transient=) are still needed.
+To load a checkout, add the root, =src/data= and =src/view= to =load-path=.
+Install [[https://github.com/rails-to-cosmos/table-view][table-view]] and [[https://github.com/rails-to-cosmos/agnostic-llm][agnostic-llm]] from the =rails-to-cosmos= ELPA archive.
+Install =dash=, =f=, =s=, =aes= and =transient= from MELPA.
 
 #+begin_src emacs-lisp
 (dolist (dir '("" "src/data" "src/view"))

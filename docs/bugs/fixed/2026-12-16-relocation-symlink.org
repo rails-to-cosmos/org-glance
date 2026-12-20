@@ -2,7 +2,7 @@
 #+DATE: 2026-12-16
 #+STATUS: fixed
 
-The first segment reader treated a destination family symlink as a complete authoritative copy. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-version.el#L431-L459][History observer at src/data/org-glance-version.el:431]] records the versions root and event paths. A direct descendant can appear valid when an ancestor is a symlink.
+The first segment reader accepted a destination family symlink as a complete authoritative copy. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-version.el#L431-L459][History observer at src/data/org-glance-version.el:431]] records the versions root and event paths. A direct descendant can appear valid when an ancestor is a symlink.
 
 Run =org-glance-change-log-wire-relocation-needs-direct-family= through =change-log-wire-test=. Publish a root and a child, relocate to local storage, move that directory aside and install a symlink to it. The faulty reader advanced the portable delete to 98. Retain offset 65 and the verified child until the destination family is restored as a direct directory.
 

@@ -5,7 +5,7 @@
 - Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
 - Test =org-glance-config-test-upgrade-live-settings= in [[file:../../test/test-config.el][test-config.el]] opens a published headline in a graph retaining the eight-field settings record.
 - Baseline material open signals =(args-out-of-range #s(org-glance-settings ...) 9)=. ERT reports one failure.
-- The graph retains its decoded settings, byte snapshot and dependency fingerprints together. The old observation survives a library reload. Both the immediate read and equal-revision refresh reuse its settings. The Org context closure fetches settings from the graph on invocation.
+- A library reload preserves the graph’s decoded settings, byte snapshot and dependency fingerprints as one observation. Both the immediate read and equal-revision refresh reuse its settings. The Org context closure fetches settings from the graph on invocation.
 - Restore workflow roles, storage policy and both fingerprints from the retained configuration. A malformed subsequent file preserves the previous usable settings and the reload error. Cold invalid JSON continues to signal.
 - The settings record is process-local. The reproduction uses valid format-1 JSON and exercises the normal material open path.
 

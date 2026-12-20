@@ -1,15 +1,12 @@
 #+TITLE: Incremental metadata cache — patch on append, don't invalidate
 #+DATE: 2026-07-06
 
-Status: *done* · performance audit 2026-07-06 · part of
-[[file:2026-07-06-performance-audit.org][Performance audit]]
+Part of the 2026-07-06 [[file:2026-07-06-performance-audit.org][Performance audit]]
 
 Status: *done* · 2026-07-27 · suite 341/341, compile warning-free.
 
-*Measured:* 50 save+read cycles over a 1000-headline store went *2101 ms ->
-265 ms (≈8x)*.  Every save previously dropped the read cache, so the next read
-re-scanned the WAL (JSON parse per record) and re-deserialized every live
-headline; it now folds the records it just wrote into the cache in place.
+Folding appended records into the live cache reduced 50 save+read cycles
+on 1000 headlines from 2101 ms to 265 ms (≈8x).
 
 * Problem
 

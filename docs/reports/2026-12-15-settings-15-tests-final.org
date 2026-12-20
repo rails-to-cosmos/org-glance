@@ -2,7 +2,7 @@
 #+date: 2026-12-15
 
 * PASS
-No remaining actionable finding in this review. The candidate uses one set of accepted tree names, preserves the versioned policy sequence and closes the test gaps from [[file:2026-12-15-settings-07-tests.org][review 07]].
+No actionable findings remain. The candidate uses one set of accepted tree names, preserves versioned policy order and closes the test gaps from [[file:2026-12-15-settings-07-tests.org][review 07]].
 
 Candidate line numbers below refer to these SHA-256 values against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][baseline 16044a2]].
 

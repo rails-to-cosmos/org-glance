@@ -7,9 +7,9 @@ Status: *done* (2026-11-10) · found by the review in
 * Problem
 
 Operation-local family observations made write analysis reusable
-([[https://github.com/rails-to-cosmos/org-glance/commit/113814b][113814b]]).  A
-reuse revalidates the observation by re-stating every path it recorded, two per
-version plus the =versions= root and the legacy blob —
+([[https://github.com/rails-to-cosmos/org-glance/commit/113814b][113814b]]).  Reuse
+requires a stat call for each recorded path, two per version plus the
+=versions= root and legacy blob —
 =src/data/org-glance-version.el= line 339 at
 [[https://github.com/rails-to-cosmos/org-glance/commit/e464239][e464239]].  The check is therefore linear in a
 family's version count.

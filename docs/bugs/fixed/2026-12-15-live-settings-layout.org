@@ -2,8 +2,8 @@
 #+DATE: 2026-12-15
 
 * Symptom
-Opening Material in a running Emacs after upgrading to workflow graph role
-cycles reads missing slot 9 from an eight-field settings record.
+After a live upgrade to workflow graph role cycles, opening Material reads
+slot 9 of an eight-field settings record.
 
 * Reproduction
 Retain an earlier settings record in an open graph, then load the current

@@ -2,9 +2,9 @@
 
 ## Commit gate
 
-Before every commit, run focused correctness tests and all applicable performance checks for each changed behavior.
-Fix unexplained latency or work-counter regressions before committing. Shipping a regression requires explicit user acceptance.
-Run Linux cases skipped on macOS in a disposable Podman container with native dependencies. Verify execution and record results.
+Before each commit, run focused correctness tests and every applicable performance check below.
+When macOS skips a Linux case, run it with native dependencies in a disposable Podman container. Verify execution and record results.
+Fix unexplained latency or work-counter regressions before committing. Only explicit user acceptance permits shipping a regression.
 
 | Change | Required contracts | Measurements |
 | --- | --- | --- |
@@ -15,38 +15,33 @@ Run Linux cases skipped on macOS in a disposable Podman container with native de
 | Configuration reads | `org-glance-config-file-test-warm-read-work` | Optional timing with `OG_CONFIG_BENCH=1 OG_CONFIG_READ_FIXTURE=FILE eask run command test` |
 | Extraction | `extract-table-warm-work-contract` | Compare clipboard latency with `uv run --locked python test/bench-clipboard.py --baseline COMMIT` |
 
-For completion, compare Overview, Materialize and Open through entry to `completing-read`. Require equal candidate fingerprints and no unexplained latency or decode-count regression.
+For Overview, Materialize and Open, compare results through entry to `completing-read`. Require identical candidate fingerprints and no unexplained latency or decode-count regression.
 
 ## Build / test
 
-- Before merging, run `make pre-merge GLANCE_HOME=/path/to/glance` on the
-  exact candidate pair. Retain the two source hashes. Missing Podman, a
-  missing peer or a skipped check blocks the merge. See the
-  [paired walkthrough](docs/system-design/2026-12-16-one-change-log-system-design.md#paired-linux-gate).
-
-
-- `eask recompile` must compile without warnings.
-- `eask run command test` runs ERT including work-counter contracts.
-- Run `make bench-check` for Python benchmark changes. Set `OG_VERTICO` to a Vertico directory for the terminal smoke test.
-- `OG_BENCH_QUICK=1` selects quick production benchmarks for the Make targets above.
-- `uv run --locked python tools/bench.py NAME --baseline COMMIT --quick` compares committed production code with one driver. Accepted timings live in `docs/invariants.org`.
+- Require warning-free `eask recompile` output.
+- `eask run command test` runs ERT and work-counter contracts.
+- For Python benchmark changes, run `make bench-check`. Set `OG_VERTICO` to a Vertico directory for the terminal smoke test.
+- Set `OG_BENCH_QUICK=1` for quick production benchmarks in the Make targets above.
+- Compare committed production code with one driver using `uv run --locked python tools/bench.py NAME --baseline COMMIT --quick`. See [accepted timings](docs/invariants.org).
+- Before merging, run `make pre-merge GLANCE_HOME=/path/to/glance` on the exact candidate pair and retain both source hashes. Missing Podman, a missing peer or any skipped check blocks the merge. See the [paired walkthrough](docs/system-design/2026-12-16-one-change-log-system-design.md#paired-linux-gate).
 
 ## Documentation
 
-- Use Org files and Org links, including `[[file:foo.org::*Design][Design]]` for sections.
-- Update the affected walkthrough before reviewing each design change and share its link after the step passes.
-- Publish Markdown walkthroughs as `docs/system-design/YYYY-MM-DD-slug.md` using the original publication date. Link from “System design” in `docs/index.org`.
-- Keep `docs/tasks/` local. Published links must target tracked evidence or pinned revisions.
-- Name proposals `docs/proposals/YYYY-MM-DD-slug.proposed.org`. Rename to `.done.org` on implementation.
-- With every code change, grep `docs/` including proposals and update affected docs. Pair file-and-line citations with Git commit links.
-- When adding, renaming or redefining a drawer property, content marker or file keyword, update `docs/properties.org` with its rule, writers and readers.
-- For user-visible changes, add a `CHANGELOG.org` bullet naming the command, key or file under `* Unreleased` → Added, Changed, Fixed or Removed. Internal refactors are exempt.
-- Follow Keep a Changelog with date-based versions. On bump, rename `Unreleased` and open a fresh one.
-- Keep facts to one line each here, in `CHANGELOG.org` and in `docs/invariants.org`. Put measurements and reproductions in the latter, rationale and history in `docs/proposals/`.
+- Use Org files and Org links. For sections, use `[[file:foo.org::*Design][Design]]`.
+- Before design review, update the affected walkthrough. Share its link when the step passes.
+- Publish Markdown walkthroughs under `docs/system-design/YYYY-MM-DD-slug.md` with the original publication date. Link from “System design” in `docs/index.org`.
+- Keep `docs/tasks/` local. Link published evidence to tracked files or pinned revisions.
+- Name proposals `docs/proposals/YYYY-MM-DD-slug.proposed.org`. On implementation, rename to `.done.org`.
+- For each code change, grep `docs/` including proposals and update affected files. Pair file-and-line citations with Git commit links.
+- When adding, renaming or redefining a drawer property, content marker or file keyword, document its rule, writers and readers in `docs/properties.org`.
+- For user-visible changes, name the command, key or file in a `CHANGELOG.org` bullet under `* Unreleased` → Added, Changed, Fixed or Removed. Internal refactors are exempt.
+- Follow Keep a Changelog with date-based versions. On each bump, rename `Unreleased` and open a fresh section.
+- Keep one fact per line here, in `CHANGELOG.org` and in `docs/invariants.org`. Put measurements and reproductions in the latter and rationale and history in `docs/proposals/`.
 
 ## Global invariants
 
-Every change must preserve [all invariants](docs/invariants.org). Consult the corresponding numbered entries for binding details, exceptions and evidence.
+Preserve [all invariants](docs/invariants.org). The numbered entries govern exceptions and provide evidence.
 
 1. Append WAL records. Physical last wins. Never order by or restamp `seq`.
 2. Write atomically. Commit MANIFEST before truncation.
@@ -115,7 +110,7 @@ Reviewers must name the class and check for other instances. Treat recurrences a
 
 ## Code conventions
 
-- No magic numbers. Name durations, capacities, thresholds and other behavioral limits at their owner, with units where applicable.
+- Avoid magic numbers. Name durations, capacities, thresholds and other behavioral limits at their owner, with units where applicable.
 - Use constants for fixed limits and Custom for user preferences. Reuse the definition in code and tests unless the test independently verifies a contract.
 - Keep self-explanatory arithmetic, indexes, immediate scheduling and fixture data literal. Check new numeric policies during review.
 

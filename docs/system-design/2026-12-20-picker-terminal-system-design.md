@@ -1,54 +1,48 @@
 # Measuring picker response in a terminal
 
-Run `eask install-deps`, then run the benchmark with the directory of a local
-Vertico installation. Use an Emacs with SQLite and the same version of Emacs
-that installed the Eask dependencies.
+Run `eask install-deps` with a SQLite-capable Emacs. Use that Emacs and a
+local Vertico installation for both commands below.
 
 ```sh
 uv run --locked python tools/bench-picker-terminal.py --vertico /path/to/vertico --size 100 --samples 2
 ```
 
-The command writes JSON to standard output. For example, the Open process
-receives `C-x j j` on a pseudo-terminal and offers 100 linked headlines. The
-driver types `z` and waits for Vertico to refresh to zero matches. It then sends
-`C-g` and waits for Emacs to return to the outer command loop. After two warm
-repeats, a batch peer publishes a linked `Zebra` headline tagged `zebra`. The
-next Open shows 101 candidates and `z` matches one. Overview follows the same
-sequence with one initial tag and two after publication. Materialize follows
-the Open example. Each picker starts in its own terminal Emacs and uses its own
-synthetic graph. The fixture uses the benchmark suite's synchronous cache-refresh
-setting. Graph creation and Emacs startup precede the first sample.
+The driver writes JSON to stdout. Each command runs in a separate terminal
+Emacs with a temporary home, synthetic graph and synchronous cache refresh.
+It loads the checkout and selected Vertico before Eask or `--packages`
+dependencies. Timing starts after graph creation and Emacs startup.
 
-The driver stages current org-glance source under a temporary home. It loads
-the checkout and the selected Vertico ahead of dependencies from Eask or
-`--packages`. This keeps installed copies from replacing the code under test. A terminal Emacs binds `C-x j` to the real Transient prefix. The Elisp
-probe observes the suffix command, `completing-read`, and Vertico overlays. It
-flushes redisplay at the menu, first prompt, refreshed input and exit boundaries.
-The driver checks for menu and prompt text in the corresponding PTY output and
-waits until Emacs is idle after the input before sending `C-g`. Cancellation
-works through the normal minibuffer command loop. No headline or link is selected.
+1. Send the Transient prefix `C-x j` and the command suffix. Check the menu
+   and prompt text in the pseudo-terminal (PTY).
+2. Type `z`, wait for Vertico to refresh and Emacs to become idle, then send
+   `C-g`. Wait for the outer command loop. Cancellation selects nothing.
+3. Repeat twice, then have a batch peer publish a linked `Zebra` headline
+   tagged `zebra`. Run each picker once more.
 
-Each record has cumulative millisecond and GC counters from Emacs's prefix
-pre-command hook. Subtract the dispatch mark from the prompt mark for suffix
-preparation and the prompt mark from the display mark for initial rendering.
-The cumulative marks include time between the driver's key groups. The separate
-`terminal-ms` values measure each key group from a PTY write through receipt of
-its display or exit marker, including PTY scheduling, Emacs processing and
-redisplay. These boundaries measure emitted terminal bytes. Physical display,
-selection and post-selection work have separate costs.
+| Command | Initial choices | After publication | Matches for `z` |
+| --- | ---: | ---: | ---: |
+| Open (`C-x j j`) | 100 | 101 | 0 → 1 |
+| Overview (`C-x j o`) | 1 | 2 | 0 → 1 |
+| Materialize (`C-x j m`) | 100 | 101 | 0 → 1 |
 
-After cancellation, the probe hashes the ordered labels and their IDs where
-applicable. It also reports the collection size, first Vertico candidate count,
-match count after `z`, and metadata decode count. Hashing and outcome validation
-follow the timed phases. As in an uninterrupted session, Emacs may collect
-allocations from the preceding sample at a later boundary. The harness does
-not collect between samples, so this can include fingerprinting allocations. A stale edited projection, wrong command, changed warm
-fingerprint, missing phase, timeout or failed subprocess rejects the run. The
-driver removes the temporary graphs and reports which subprocess or boundary
-failed so the entire experiment can be repeated.
+The Emacs probe tracks the suffix, `completing-read` and Vertico overlays.
+It forces redisplay at the menu, prompt, refreshed input and exit. Elapsed
+time and garbage collection (GC) accumulate from the prefix pre-command
+hook, including gaps between key groups. Subtract dispatch from prompt for
+preparation and prompt from display for initial rendering. Each `terminal-ms`
+value spans a PTY write through its marker, including scheduling and redisplay.
+Timing ends at emitted bytes and excludes hardware display and selection.
 
-Run the real PTY smoke check and record-validation tests with the same Vertico
-installation.
+After cancellation, the probe hashes ordered labels and applicable IDs.
+It records collection size, initial visible candidates, matches and decode
+count. Validation runs outside timing. No forced GC separates samples, so
+later pauses can include allocations from earlier fingerprinting.
+
+Reject a stale edit, changed warm fingerprint, wrong command, missing phase,
+timeout or subprocess failure. The driver reports the failure and removes
+the temporary graphs. Repeat the entire run after resolving the failure.
+
+Run the PTY and record checks with the same Vertico installation.
 
 ```sh
 OG_VERTICO=/path/to/vertico uv run --locked python test/test-picker-terminal.py
@@ -79,18 +73,14 @@ once. `C-x j m` offers `[work] Alpha ·a` and `[work] Alpha ·b`. Open and
 Materialize must therefore count duplicates after applying their own filters.
 `C-x j o` offers the tag `work` once.
 
-Cancel each prompt and repeat the sequence. Each command still opens a checked
-read of the committed index. When the reader returns the same ordered metadata,
-the picker can reuse its own previous result. It copies labels and list cells
-for the prompt so an edit to one collection cannot change the next one.
-Only the read-only metadata objects are shared. The picker writes nothing to
-disk and restores the caller's garbage collection policy before reading input.
+Every invocation checks the committed index. Reuse requires the same
+ordered metadata and picker key. Each prompt gets fresh labels and list
+cells. Only read-only metadata is shared. The picker writes nothing to disk.
 
-If a peer deletes `b`, a read already in progress finishes on its pinned
-snapshot. The next read sees the commit and Materialize now shows one plain
-`[work] Alpha`. A changed classification can likewise replace the effective
-metadata even when the underlying database is unchanged. An empty index still
-goes through the normal verification and recovery path.
+If a peer deletes `b`, a pinned read finishes on its original snapshot.
+The next Materialize shows one plain `[work] Alpha`. Reclassification can
+invalidate choices without a database change. Empty indexes still require
+verification and recovery.
 
 The [reader tests](../../test/test-cache-readers.el) count label construction
 and tag sorting, mutate returned collections and repeat the commands after a
@@ -133,25 +123,68 @@ the list while such a function is bound.
 
 ### Snapshot check on 2026-12-20
 
-A local diagnostic used a disposable SQLite backup, the default exclusions
-and Vertico 20261126.1927 in separate byte-compiled Emacs 29.2 processes.
-It attached directly to the committed index as in the reader benchmark.
-Full graph initialization, the user's init file and real display hardware
-were outside the measurement. Each command started in its own process and
-ran once cold followed by six unchanged repeats and no intervening edits.
+The [baseline](https://github.com/rails-to-cosmos/org-glance/commit/7db82151eeba8a0e6cb14283a0860ccbf246f669)
+and the candidate reuse experiment used the same disposable SQLite backup,
+default exclusions and Vertico 20261126.1927. Each command ran in a separate
+Emacs 29.2 process with byte-compiled libraries, once cold and six times
+without edits. Direct access to the committed index excluded graph startup,
+user configuration and physical display. These measurements predate the
+progress bar.
 
-Warm medians in milliseconds from the prefix key through the named event,
-comparing [the benchmark baseline](https://github.com/rails-to-cosmos/org-glance/commit/7db82151eeba8a0e6cb14283a0860ccbf246f669)
-with final-choice reuse on the same snapshot:
+Both charts start at the prefix key and end at the first visible prompt.
+Each row represents an independent run. Labels give milliseconds and bars
+round to whole milliseconds. The axes use different scales.
+
+#### Cold prompts
+
+Each bar shows one observation. Both versions decoded 5,483 records per
+command. Overview took longer in this sample. Single runs cannot establish
+a change in cold latency.
+
+```mermaid
+gantt
+    title Cold prompts — elapsed seconds
+    dateFormat x
+    axisFormat %S.%L
+    todayMarker off
+    section Open
+    Before 1243.7 ms :done, t00, 0, 1244ms
+    After 850.7 ms :active, t01, 0, 851ms
+    section Overview
+    Before 496.6 ms :done, t10, 0, 497ms
+    After 510.8 ms :active, t11, 0, 511ms
+    section Materialize
+    Before 1234.5 ms :done, t20, 0, 1235ms
+    After 943.9 ms :active, t21, 0, 944ms
+```
+
+#### Warm prompts
+
+Each bar shows the median of six repeats. Candidate order matched and
+no warm prompt decoded metadata.
+
+```mermaid
+gantt
+    title Warm prompts — elapsed milliseconds
+    dateFormat x
+    axisFormat %L
+    todayMarker off
+    section Open
+    Before 81.5 ms :done, t00, 0, 81ms
+    After 14.5 ms :active, t01, 0, 14ms
+    section Overview
+    Before 92.3 ms :done, t10, 0, 92ms
+    After 13.1 ms :active, t11, 0, 13ms
+    section Materialize
+    Before 87.3 ms :done, t20, 0, 87ms
+    After 14.7 ms :active, t21, 0, 15ms
+```
+
+Warm medians below include all time from the prefix key to each event,
+in milliseconds, before → after.
 
 | Command | Candidates | First display | First input | Exit |
 | --- | ---: | ---: | ---: | ---: |
 | Open | 1,811 | 81.5 → 14.5 | 87.1 → 20.0 | 90.3 → 21.3 |
 | Overview | 149 | 92.3 → 13.1 | 93.5 → 14.2 | 94.4 → 15.2 |
 | Materialize | 2,606 | 87.3 → 14.7 | 93.7 → 21.1 | 95.0 → 22.3 |
-
-The ordered fingerprints and decode counts matched. Each cold read still
-decoded 5,483 records. Single first displays with reuse took 851 ms for Open,
-511 ms for Overview and 944 ms for Materialize. Treat these cold observations
-as diagnostic samples. Reusing the previous result helps only after the
-reader has built the first projection.

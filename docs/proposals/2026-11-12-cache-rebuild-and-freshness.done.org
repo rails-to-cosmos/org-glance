@@ -5,8 +5,8 @@ Status: *done*.
 
 * Problem
 
-A laptop omitted a headline from its cache; explicit reconciliation restored
-it.  The remote failure's precise cause is unavailable.  Inspection found
+Explicit reconciliation restored a headline missing from a laptop cache. The
+precise remote cause remains unknown.  Inspection found
 three reproducible freshness gaps in the baseline at
 [[https://github.com/rails-to-cosmos/org-glance/commit/7c44409][7c44409]]:
 

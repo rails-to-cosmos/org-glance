@@ -3,8 +3,8 @@
 
 * Decision
 
-The user approved strict refusal. macOS confidential copy now refuses before
-sending text to a helper. Linux extraction and ordinary paste remain
+As the user approved, refuse confidential copy on macOS before sending text to
+a helper. Linux extraction and ordinary paste remain
 available. Successful macOS confidential copying remains deferred pending
 the full native lifecycle guarantee.
 

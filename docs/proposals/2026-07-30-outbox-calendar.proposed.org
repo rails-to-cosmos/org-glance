@@ -1,41 +1,25 @@
 #+TITLE: The outbox protocol, calendar as its first consumer
 #+DATE: 2026-07-30
 
-Status: *proposed*.  Lands as a plugin
-([[file:2026-07-23-plugin-interface.done.org][plugin interface]]) with tag
-configuration through
-[[file:2026-07-27-plugin-tag-declarations.proposed.org][plugin tag declarations]].
-Counterpart to the inbox in
-[[file:2026-07-29-integrations-telegram.proposed.org][integrations]]: that one
-brings content in, this one pushes it out.  Uses the =range= field from
-[[file:2026-07-21-interval-ranges.done.org][interval ranges]].
+Status: *proposed*. Use the [[file:2026-07-23-plugin-interface.done.org][plugin interface]], [[file:2026-07-27-plugin-tag-declarations.proposed.org][plugin tag declarations]]
+and the =range= field from [[file:2026-07-21-interval-ranges.done.org][interval ranges]]. The outbox complements the
+[[file:2026-07-29-integrations-telegram.proposed.org][integration inbox]].
 
 * Problem
 
-Telegram fixes capture and interaction from a phone.  It does nothing for
-*ambient awareness of schedule* — knowing what is coming without opening
-anything.  That is what a calendar is for, and every phone already has one.
+Telegram supports mobile capture and interaction. A phone calendar can
+also surface scheduled items and deadlines without opening Emacs.
+Two-way sync would require rules for recurrence exceptions, time zones,
+deletions and Org repeaters that lack direct iCal equivalents.
 
-Scheduled and deadlined headlines exist in the store and are visible only in
-Emacs.  Meanwhile a two-way calendar sync is a known swamp: recurrence
-exceptions, timezone shifts, deletion semantics, and org repeaters that map badly
-onto iCal.  =org-gcal= and =org-caldav= have been fighting it for years.
-
-One-way export sidesteps almost all of it.  The store stays the single source of
-truth, the calendar becomes a rendered view, and nothing is ever read back.
+Export only. The store remains authoritative. Never import calendar edits.
 
 * The outbox protocol
 
-Pushing outward has the mirror-image constraint of pulling inward.  An inbox
-producer runs when Emacs does not; an outbox consumer must run *without blocking
-the thing that produced the work*.
+Keep external requests off the save path. API latency and failure must
+neither block nor invalidate a Material save (invariants 9 and 11).
 
-A material save is the natural trigger and the wrong place to execute.  An API
-call takes hundreds of milliseconds and fails for reasons unrelated to the user's
-edit, while invariants 9 and 11 require that a save never blocks and never
-breaks.
-
-So *the save enqueues and a worker drains*:
+The save enqueues work for a separate worker.
 
 #+begin_src
 <store>/outbox/<uuid>.eld     ← a sync intent; a worker owns its fate

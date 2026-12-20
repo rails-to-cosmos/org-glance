@@ -2,9 +2,8 @@
 #+STATUS: done
 #+DATE: 2026-12-08
 
-Checkpoint proof and export independently selected the same tables. Exact
-and tail selection repeatedly read the same physical files for each
-descriptor. Bulk migration discovered families by visiting historical event
+Checkpoint proof and export selected the same tables separately. Exact and
+tail selection reread the same files for each descriptor. Bulk migration discovered families by visiting historical event
 payloads, while the cache already had a canonical family traversal.
 
 The graph owns canonical short and sharded family traversal. Cache census

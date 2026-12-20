@@ -5,7 +5,7 @@ Status: *proposed*.
 
 * Problem
 
-A built-in table column is declared in *three* places that must agree:
+Each built-in table column requires three consistent declarations.
 
 1. [[file:../../src/view/org-glance-table.el][=table.el:126-141=]] — =--base-columns=: 9 =(key . "…")= spec rows
 2. [[file:../../src/view/org-glance-table.el][=table.el:190-208=]] — =--row=: 9 matching =cells= entries

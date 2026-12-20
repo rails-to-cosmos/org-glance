@@ -1,8 +1,8 @@
 #+TITLE: Checkpoint sealing could mix source and cache generations
 #+STATUS: fixed
 
-At [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]], a write between source hashing and projection export could
-produce a checkpoint that admitted a later headline on an older graph.
+At [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]], a write between source hashing and projection export could admit a newer
+headline into an older graph’s checkpoint.
 
 Sealing now verifies the rows it exports from one pinned SQLite snapshot
 against independent source bytes, then checks source stability before

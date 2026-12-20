@@ -7,7 +7,7 @@ Suite green 253/253; recompile warning-free.
 
 * Problem
 
-Whole-body encryption made metadata blind: an encrypted headline storing a URL
+Whole-body encryption hid links from metadata. An encrypted headline containing a URL
 indexed as =linked?=nil= (the body was ciphertext at parse time), so it never
 appeared in =org-glance-open= candidates.  Users need mixed headlines — secret
 parts sealed, links and notes public and usable without a password.
