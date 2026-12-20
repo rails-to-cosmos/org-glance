@@ -5,6 +5,16 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.70.0.0.20261220.2
+
+** Added
+
+- =C-x j j=, =C-x j o= and =C-x j m= show a progress bar during slow metadata reads.
+
+** Changed
+
+- Repeated =C-x j j=, =C-x j o= and =C-x j m= prompts reuse prepared labels and tags while the graph and relevant settings stay unchanged.
+
 * 1.70.0.0.20261220.1
 
 ** Changed

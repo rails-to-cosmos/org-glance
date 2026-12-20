@@ -56,6 +56,102 @@ OG_VERTICO=/path/to/vertico python3 test/test-picker-terminal.py
 
 See the [tests](../../test/test-picker-terminal.py), the [terminal driver](../../tools/bench-picker-terminal.py), the
 [Emacs probes](../../test/bench-picker-terminal.el), and the
-[picker performance proposal](../proposals/2026-12-20-picker-performance.proposed.org).
+[picker performance proposal](../proposals/2026-12-20-picker-performance.done.org).
 Use the [interactive benchmark](../guide.org) for paired compiled-source
 comparisons to `completing-read` entry.
+
+## Cold picker feedback
+
+Open, Overview and Materialize display progress while rebuilding metadata.
+The cache reports processed rows every 128 records within each group of
+versions or headlines. The view waits 100 ms before showing an echo-area bar
+and updates it at most ten times per second. It clears its own message on
+return, error or quit. A retained read skips the row loops entirely.
+
+The percentage covers the current group. SQLite queries and initial Org
+setup can still block before Emacs reaches the first progress checkpoint.
+
+## Repeating a picker
+
+Suppose two headlines named `[work] Alpha` have IDs `a` and `b`. Only `a`
+contains a link. With the filter cleared, `C-x j j` shows `[work] Alpha`
+once. `C-x j m` offers `[work] Alpha ·a` and `[work] Alpha ·b`. Open and
+Materialize must therefore count duplicates after applying their own filters.
+`C-x j o` offers the tag `work` once.
+
+Cancel each prompt and repeat the sequence. Each command still opens a checked
+read of the committed index. When the reader returns the same ordered metadata,
+the picker can reuse its own previous result. It copies labels and list cells
+for the prompt so an edit to one collection cannot change the next one.
+Only the read-only metadata objects are shared. The picker writes nothing to
+disk and restores the caller's garbage collection policy before reading input.
+
+If a peer deletes `b`, a read already in progress finishes on its pinned
+snapshot. The next read sees the commit and Materialize now shows one plain
+`[work] Alpha`. A changed classification can likewise replace the effective
+metadata even when the underlying database is unchanged. An empty index still
+goes through the normal verification and recovery path.
+
+The [reader tests](../../test/test-cache-readers.el) count label construction
+and tag sorting, mutate returned collections and repeat the commands after a
+peer commit. The [interactive benchmark](../../test/bench-interactive.el)
+checks candidate order and metadata decoding separately from terminal display.
+
+### Where the first pause occurs
+
+With the default filter, Open and Materialize need the effective Org done
+keywords before they can decide which rows to show. Outside an Org buffer the
+first lookup can initialize Org in a scratch buffer. In a separate Emacs 29.2
+terminal on a disposable snapshot, this lookup consumed 723 ms of Open's
+first invocation, including 391 ms of garbage collection. Reading the
+committed metadata took another 396 ms. The repeated prompt read the same
+metadata in under 1 ms but still spent 24 ms preparing labels. These were
+individual diagnostic observations with timing probes on nested functions.
+
+Resolve the keywords inside the existing preparation budget and use the same
+result when building the predicate. Restore the caller's policy at the prompt.
+Measure through the first handled input and exit because a collection can
+move from preparation into the next command.
+
+### What can be reused
+
+The [cache reader](../../src/data/org-glance-cache.el) records which retained
+list supplied the fresh list it hands to the picker. A weak key ties the
+derived choices to that retained list. The reader keeps at most one result
+per kind for the same list. A different graph or a replaced list cannot hit
+the previous entry. A read without a retained source builds fresh choices.
+
+[Material](../../src/view/org-glance-material.el) can reuse an empty filter or
+any subset of the default exclusions for done, archived and commented rows.
+Its key includes the exclusions, relevant done keywords, link expression and
+case settings. Other filters, including arbitrary predicates, rebuild their
+choices. [The tag prompt](../../src/view/org-glance-view.el) depends on the
+case settings and the admitted rows. Table uses this tag prompt too.
+The key includes inherited case mappings. A temporary Dash comparison
+function can change which tags are distinct, so the tag prompt recomputes
+the list while such a function is bound.
+
+### Snapshot check on 2026-12-20
+
+A local diagnostic used a disposable SQLite backup, the default exclusions
+and Vertico 20261126.1927 in separate byte-compiled Emacs 29.2 processes.
+It attached directly to the committed index as in the reader benchmark.
+Full graph initialization, the user's init file and real display hardware
+were outside the measurement. Each command started in its own process and
+ran once cold followed by six unchanged repeats and no intervening edits.
+
+Warm medians in milliseconds from the prefix key through the named event,
+comparing [the benchmark baseline](https://github.com/rails-to-cosmos/org-glance/commit/7db82151eeba8a0e6cb14283a0860ccbf246f669)
+with final-choice reuse on the same snapshot:
+
+| Command | Candidates | First display | First input | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 1,811 | 81.5 → 14.5 | 87.1 → 20.0 | 90.3 → 21.3 |
+| Overview | 149 | 92.3 → 13.1 | 93.5 → 14.2 | 94.4 → 15.2 |
+| Materialize | 2,606 | 87.3 → 14.7 | 93.7 → 21.1 | 95.0 → 22.3 |
+
+The ordered fingerprints and decode counts matched. Each cold read still
+decoded 5,483 records. Single first displays with reuse took 851 ms for Open,
+511 ms for Overview and 944 ms for Materialize. Treat these cold observations
+as diagnostic samples. Reusing the previous result helps only after the
+reader has built the first projection.
