@@ -10,6 +10,8 @@
 (defvar org-glance-config--migration-offered (make-hash-table :test 'equal)
   "Directories already offered retired settings migration this session.")
 
+(defconst org-glance-config--default-history-depth 10)
+
 (defconst org-glance-config--tree-fields
   '("inboxTag" "headlineHistoryDepth" "repositoryAutosync"
     "repositoryRemote" "googleOAuthClientId" "defaultAgent")
@@ -294,8 +296,12 @@ NEL, line/paragraph separators and format characters are excluded.")
                     (org-glance-config--field tree "inboxTag" #'org-glance-config--tag "inbox"))))
         (unless (org-glance-config--tag inbox) (org-glance-config--error "Invalid normalized inbox tag"))
         (puthash "inboxTag" inbox values))
-      (puthash "headlineHistoryDepth" (org-glance-config--field tree "headlineHistoryDepth"
-                                                                (lambda (v) (and (integerp v) (<= 0 v) (<= v #x7fffffffffffffff))) 10) values)
+      (puthash "headlineHistoryDepth"
+               (org-glance-config--field
+                tree "headlineHistoryDepth"
+                (lambda (v) (and (integerp v) (<= 0 v org-glance-config-file:max-integer)))
+                org-glance-config--default-history-depth)
+               values)
       (puthash "repositoryAutosync" (org-glance-config--field tree "repositoryAutosync"
                                                               (lambda (v) (memq v '(t :false))) :false) values)
       (puthash "repositoryRemote" (org-glance-config--trim (org-glance-config--field tree "repositoryRemote"

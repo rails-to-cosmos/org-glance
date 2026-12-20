@@ -27,6 +27,9 @@
   "Terminate PROCESS if it still owns a live clipboard source."
   (when (process-live-p process) (delete-process process)))
 
+(defconst org-glance-clipboard--publication-timeout-seconds 5)
+(defconst org-glance-clipboard--poll-seconds 0.05)
+
 (defconst org-glance-clipboard--publication-failed-message
   "Confidential clipboard publication failed")
 
@@ -57,10 +60,10 @@ Discard helper diagnostics and refuse failed or unacknowledged publication."
             (progn
               (process-send-string process value)
               (process-send-eof process)
-              (let ((deadline (+ (float-time) 5)))
+              (let ((deadline (+ (float-time) org-glance-clipboard--publication-timeout-seconds)))
                 (while (and (not ack) (numberp matched) (process-live-p process)
                             (< (float-time) deadline))
-                  (accept-process-output process 0.05)))
+                  (accept-process-output process org-glance-clipboard--poll-seconds)))
               (unless (and ack (process-live-p process))
                 (user-error "%s" org-glance-clipboard--publication-failed-message))
               (setq success t)

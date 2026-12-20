@@ -114,6 +114,10 @@ Reviewers must name the class and check for other instances. Treat recurrences a
 
 ## Code conventions
 
+- No magic numbers. Name durations, capacities, thresholds and other behavioral limits at their owner, with units where applicable.
+- Use constants for fixed limits and Custom for user preferences. Reuse the definition in code and tests unless the test independently verifies a contract.
+- Keep self-explanatory arithmetic, indexes, immediate scheduling and fixture data literal. Check new numeric policies during review.
+
 - Use `:` for public APIs and `--` for private helpers. Never use `:--`.
 - Use `cl-defun … &key` for multiple lambdas or same-typed arguments.
 - Leave a blank line between adjacent definitions when either spans multiple lines.

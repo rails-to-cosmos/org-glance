@@ -65,6 +65,7 @@
         ert-batch-print-length 20
         ert-batch-print-level 10)
   (load "test/test-helpers.el")
+  (load "test/test-code-conventions.el")
   (load "test/test-headline.el")
   (load "test/test-graph.el")
   (load "test/test-version.el")

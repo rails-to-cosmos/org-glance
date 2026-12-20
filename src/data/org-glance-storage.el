@@ -19,8 +19,10 @@
   '((store 1) (manifest 2) (headline-event 1 2) (wal 1))
   "Readable versions for each independent canonical format.")
 
+(defconst org-glance-storage--record-limit 128)
+
 (defvar org-glance-storage--records (make-hash-table :test #'equal)
-  "Identity-guarded JSON format records, bounded to 128 paths.")
+  "Cache of identity-guarded JSON format records.")
 
 (defvar org-glance-storage--migration-lock nil
   "Canonical migration lock owned by the current call.")
@@ -44,7 +46,7 @@
         (when (and stamp (not (equal stamp (org-glance-storage--record-stamp path))))
           (error "Storage format record changed while reading %s" path))
         (when (and stamp (equal stamp (org-glance-storage--record-stamp path)))
-          (when (>= (hash-table-count org-glance-storage--records) 128)
+          (when (>= (hash-table-count org-glance-storage--records) org-glance-storage--record-limit)
             (clrhash org-glance-storage--records))
           (puthash path (cons stamp record) org-glance-storage--records))
         record))))

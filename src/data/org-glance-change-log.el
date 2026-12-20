@@ -7,6 +7,7 @@
 
 (defconst org-glance-change-log:line-limit 4096)
 (defconst org-glance-change-log:segment-limit 65536)
+(defconst org-glance-change-log--last-segment-number 99999999)
 
 (defun org-glance-change-log:writer-id-p (id)
   "Return non-nil when ID is a canonical writer directory name."
@@ -115,10 +116,20 @@ with its ending byte offset.  Stop at the first unreadable record."
 (defvar org-glance-change-log--writers (make-hash-table :test #'equal)
   "Segment incarnation, number and bytes by opted-in graph and scope.")
 
+(defcustom org-glance-change-log-pilot-directory nil
+  "Select one graph directory for experimental title delivery.
+Set an absolute path before opening the graph.  Nil keeps ordinary delivery.
+Restart Emacs after changing the selection."
+  :group 'org-glance
+  :type '(choice (const :tag "Ordinary delivery" nil) directory))
+
 (defun org-glance-change-log:pilot-p (root)
-  "Return non-nil when ROOT is the process's selected pilot graph."
-  (when-let* ((selected (getenv "GLANCE_CHANGE_LOG_PILOT")))
-    (equal selected (directory-file-name (file-truename root)))))
+  "Return non-nil when ROOT is the selected pilot graph."
+  (when-let* ((dir org-glance-change-log-pilot-directory)
+              ((file-name-absolute-p dir)))
+    (or (equal (file-name-as-directory dir) (file-name-as-directory root))
+        (equal (file-name-as-directory (file-truename dir))
+               (file-name-as-directory (file-truename root))))))
 
 (defun org-glance-change-log--directories (root local)
   "Return ordered log ancestors for ROOT and LOCAL."
@@ -146,7 +157,8 @@ with its ending byte offset.  Stop at the first unreadable record."
       (setq number (1+ number) size 0))
     (condition-case err
         (progn
-          (unless (<= number 99999999) (error "Change-log segment number exhausted"))
+          (unless (<= number org-glance-change-log--last-segment-number)
+            (error "Change-log segment number exhausted"))
           (dolist (path (append ancestors (list directory)))
             (unless (or (file-exists-p path) (file-symlink-p path))
               (condition-case nil (make-directory path) (file-already-exists nil)))

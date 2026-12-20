@@ -45,8 +45,11 @@
 (defconst org-glance-config-file--required-envelope-message
   "config.json requires an object with format 1")
 
+(defconst org-glance-config-file:max-integer #x7fffffffffffffff)
+(defconst org-glance-config-file--nesting-limit 128)
+
 (defconst org-glance-config-file--excessive-nesting-message
-  "config.json nesting exceeds 128 levels")
+  (format "config.json nesting exceeds %d levels" org-glance-config-file--nesting-limit))
 
 (defun org-glance-config-file--envelope (object)
   "Validate OBJECT's format envelope and return OBJECT."
@@ -113,7 +116,8 @@
 (defun org-glance-config-file--large-integer-p (value)
   "Return whether VALUE exceeds the older native JSON integer range."
   (and (integerp value)
-       (or (> value #x7fffffffffffffff) (< value (- #x8000000000000000)))))
+       (or (> value org-glance-config-file:max-integer)
+           (< value (lognot org-glance-config-file:max-integer)))))
 
 (defun org-glance-config-file--parse (text)
   "Parse TEXT, preserving integers beyond older native JSON's range."
@@ -148,7 +152,7 @@
       (signal 'org-glance-config-error '("config.json is not valid UTF-8")))
     (cl-labels
         ((convert (value depth)
-           (when (> depth 128)
+           (when (> depth org-glance-config-file--nesting-limit)
              (signal 'org-glance-config-error
                      (list org-glance-config-file--excessive-nesting-message)))
            (cond
@@ -293,7 +297,7 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
   "Validate OBJECT's JSON value types and detect an oversized integer."
   (let (large)
     (cl-labels ((visit (value depth)
-                 (when (> depth 128)
+                 (when (> depth org-glance-config-file--nesting-limit)
                    (signal 'org-glance-config-error
                            (list org-glance-config-file--excessive-nesting-message)))
                  (cond

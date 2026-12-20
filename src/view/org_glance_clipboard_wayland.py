@@ -7,7 +7,10 @@ import select
 import socket
 import struct
 
-from org_glance_clipboard import Deadline, send_fd
+from org_glance_clipboard import Deadline, IO_TIMEOUT_SECONDS, POLL_SECONDS, send_fd
+
+RECEIVE_BYTES = 65536
+ANCILLARY_BYTES = 256
 
 
 def words(*values):
@@ -31,7 +34,7 @@ class Clipboard:
     def __init__(self, token):
         self.marker = 'application/x-org-glance-' + token
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.socket.settimeout(5)
+        self.socket.settimeout(IO_TIMEOUT_SECONDS)
         path = os.environ.get('WAYLAND_DISPLAY', 'wayland-0')
         if not os.path.isabs(path):
             path = os.path.join(os.environ['XDG_RUNTIME_DIR'], path)
@@ -78,16 +81,16 @@ class Clipboard:
         callback = self.new_id()
         self.callbacks.add(callback)
         self.request(1, 0, words(callback))
-        startup = Deadline(5)
+        startup = Deadline(IO_TIMEOUT_SECONDS)
         while callback in self.callbacks:
             if not startup.remaining():
                 raise TimeoutError("Wayland initialization timed out")
-            self.receive(min(.05, startup.remaining()))
+            self.receive(min(POLL_SECONDS, startup.remaining()))
 
     def receive(self, timeout):
         if not select.select([self.socket], [], [], timeout)[0]:
             return
-        data, ancillary, flags, _ = self.socket.recvmsg(65536, socket.CMSG_SPACE(256))
+        data, ancillary, flags, _ = self.socket.recvmsg(RECEIVE_BYTES, socket.CMSG_SPACE(ANCILLARY_BYTES))
         for level, kind, raw in ancillary:
             if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
                 descriptors = array.array('i')
@@ -160,14 +163,14 @@ class Clipboard:
                      'x-kde-passwordManagerHint', self.marker):
             self.request(self.source, 0, string(mime))
         self.request(self.device, 0, words(self.source))
-        startup = Deadline(5)
+        startup = Deadline(IO_TIMEOUT_SECONDS)
         while self.running and not self.published and deadline.remaining() and startup.remaining():
-            self.receive(min(.05, deadline.remaining(), startup.remaining()))
+            self.receive(min(POLL_SECONDS, deadline.remaining(), startup.remaining()))
         if not self.published or not self.running or not deadline.remaining():
             raise RuntimeError("Wayland publication was not acknowledged")
         os.write(1, b'ready\n')
         while self.running and deadline.remaining():
-            self.receive(min(.05, deadline.remaining()))
+            self.receive(min(POLL_SECONDS, deadline.remaining()))
 
     def close(self):
         self.socket.close()

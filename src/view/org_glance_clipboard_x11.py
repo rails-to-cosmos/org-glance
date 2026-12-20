@@ -5,6 +5,8 @@ import os
 import select
 import struct
 
+from org_glance_clipboard import POLL_SECONDS
+
 
 class IOVec(c.Structure):
     _fields_ = [('base', c.c_void_p), ('size', c.c_size_t)]
@@ -95,7 +97,7 @@ class Clipboard:
         while deadline.remaining():
             if not self.x.XPending(self.display):
                 select.select([self.x.XConnectionNumber(self.display)], [], [],
-                              min(.05, deadline.remaining()))
+                              min(POLL_SECONDS, deadline.remaining()))
                 continue
             event = Event()
             self.x.XNextEvent(self.display, c.byref(event))

@@ -52,12 +52,11 @@
 (cl-defmacro org-glance-change-log-test--pilot ((graph enabled) &rest body)
   (declare (indent 1))
   `(with-temp-directory root
-     (let ((process-environment (copy-sequence process-environment))
+     (let ((org-glance-change-log-pilot-directory
+            (pcase ,enabled
+              ('t (file-name-as-directory root))
+              ('other (concat root "-other"))))
            (org-glance-cache--change-log-timer nil))
-       (setenv "GLANCE_CHANGE_LOG_PILOT"
-               (pcase ,enabled
-                 ('t (file-truename root))
-                 ('other (concat (file-truename root) "-other"))))
        (let ((,graph (org-glance-graph root)))
          (unwind-protect
              (progn ,@body)
@@ -65,6 +64,17 @@
              (cancel-timer org-glance-cache--change-log-timer))
            (org-glance-cache:close-readers ,graph)
            (remhash (org-glance-graph:directory ,graph) org-glance-graph:list))))))
+
+(ert-deftest org-glance-change-log-wire-pilot-selection ()
+  "Select a graph by its canonical directory only when enabled."
+  (with-temp-directory root
+    (let ((org-glance-change-log-pilot-directory nil)
+          (graph (expand-file-name "graph" root)))
+      (make-directory graph)
+      (should-not (org-glance-change-log:pilot-p graph))
+      (setq org-glance-change-log-pilot-directory (expand-file-name "alias" root))
+      (make-symbolic-link graph org-glance-change-log-pilot-directory)
+      (should (org-glance-change-log:pilot-p graph)))))
 
 (ert-deftest org-glance-change-log-wire-pilot-save ()
   "Publish the Material child only when opted in, leaving normal saves alone."
@@ -190,15 +200,14 @@
 (ert-deftest org-glance-change-log-wire-pilot-reopen ()
   "A failed first census must not leave a graph with no consumer."
   (with-temp-directory root
-    (let* ((process-environment (copy-sequence process-environment))
-           (org-glance-cache--change-log-timer nil)
+    (let* ((org-glance-cache--change-log-timer nil)
            (dir (file-truename root))
+           (org-glance-change-log-pilot-directory dir)
            (family (org-glance-graph--family-path
                     (org-glance-graph:data-path (make-org-glance-graph :directory dir)) "cold"))
            (first (org-glance-version:write-snapshot
                    family "cold" nil "peer" (org-glance-test:org-with-id "* First" "cold")))
            interrupted graph)
-      (setenv "GLANCE_CHANGE_LOG_PILOT" dir)
       (unwind-protect
           (progn
             (let ((org-glance-cache--recovery-publication-hook
@@ -216,7 +225,7 @@
                    (file (org-glance-change-log-test--peer-file graph)))
               (make-directory (file-name-directory file) t)
               (f-write-bytes put file)
-              (org-glance-cache--change-log-tick)
+              (timer-event-handler org-glance-cache--change-log-timer)
               (should (equal (length put) (org-glance-change-log-test--offset graph)))
               (should (equal "Second" (org-glance-headline-metadata:title
                                        (org-glance-cache:headline graph "cold"))))))
