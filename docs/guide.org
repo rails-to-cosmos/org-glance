@@ -519,6 +519,20 @@ opens on disposable synthetic stores.
 
 ** Benchmark commands and tiers
 
+The Python benchmark drivers share a =uv= project. Run =uv sync --locked= to
+install the development tools in =.venv=. The project pins Python 3.13 for
+development and locks =ty= in =uv.lock=. The drivers use the standard library.
+
+Run =make bench-check= to check types and test the benchmark drivers. Set
+=OG_VERTICO=/path/to/vertico= after =eask install-deps= to include the real
+terminal test. The clipboard benchmark needs Linux, Xvfb and xclip.
+
+#+begin_src sh
+uv run --locked ty check
+OG_VERTICO=/path/to/vertico make bench-check
+uv run --locked python test/bench-clipboard.py --baseline HEAD~1
+#+end_src
+
 =eask run command bench= and =make bench= run all four harnesses. Each harness
 also has a named command:
 
@@ -544,7 +558,7 @@ one superseded record each round. Preparation runs outside the measured window.
 
 #+begin_src sh
 OG_BENCH_QUICK=1 make bench
-python3 tools/bench.py readers --baseline HEAD~1 --quick --samples 7 --pairs 3
+uv run --locked python tools/bench.py readers --baseline HEAD~1 --quick --samples 7 --pairs 3
 OG_BENCH_QUICK=1 make podman-bench
 #+end_src
 
@@ -569,7 +583,7 @@ commit baselines; =docs/invariants.org= records accepted measurements. Investiga
 an unexplained regression before committing.
 
 Existing compatible caches can be measured with
-=python3 tools/bench.py interactive --directory /path/to/org-root= or
+=uv run --locked python tools/bench.py interactive --directory /path/to/org-root= or
 =OG_BENCH_DIRECTORY=/path/to/org-root make bench-readers=. Commit comparisons use
 disposable stores. Graph and material workloads always use disposable stores.
 

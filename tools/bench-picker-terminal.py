@@ -37,7 +37,7 @@ MARKER = re.compile(rb"\x1b\]777;org-glance;([a-z]+)\x07")
 
 
 class Terminal:
-    def __init__(self, argv, env, timeout):
+    def __init__(self, argv: list[str], env: dict[str, str], timeout: float) -> None:
         self.timeout = timeout
         self.output = b""
         self.pid, self.fd = pty.fork()
@@ -59,10 +59,10 @@ class Terminal:
             os.kill(self.pid, signal.SIGKILL)
             os.waitpid(self.pid, 0)
 
-    def send(self, keys):
+    def send(self, keys: bytes) -> None:
         os.write(self.fd, keys)
 
-    def read(self, deadline):
+    def read(self, deadline: float) -> bytes:
         if not select.select([self.fd], [], [], max(0, deadline - time.monotonic()))[0]:
             raise TimeoutError("Terminal deadline exceeded")
         try:
@@ -72,7 +72,7 @@ class Terminal:
                 raise
             return b""
 
-    def expect(self, stage):
+    def expect(self, stage: str) -> bytes:
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
             match = MARKER.search(self.output)
@@ -91,7 +91,9 @@ class Terminal:
         tail = self.output[-TERMINAL_DIAGNOSTIC_BYTES:]
         raise RuntimeError(f"Missing terminal stage {stage}: {tail!r}")
 
-    def finish(self):
+    def finish(self) -> None:
+        if self.pid is None:
+            return
         self.send(b"\x18\x03")
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
@@ -104,7 +106,7 @@ class Terminal:
         raise TimeoutError("Terminal Emacs did not exit")
 
 
-def scenarios_for(samples):
+def scenarios_for(samples: int) -> list[str]:
     return ["first", *(["warm"] * samples), "edited"]
 
 
@@ -143,7 +145,7 @@ def validate_samples(records, command, size, samples):
             previous = {key: current[key] for key in previous}
 
 
-def drive_sample(terminal, command):
+def drive_sample(terminal: Terminal, command: str) -> dict[str, float]:
     timings = {}
     suffix, prompt = COMMANDS[command]
     for stage, keys, visible in (
@@ -196,14 +198,14 @@ def measure(argv, env, directory, command, args):
     return records
 
 
-def positive(value):
+def positive(value: str) -> int:
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("must be a positive integer")
     return number
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emacs", default="emacs", help="Emacs executable")
     parser.add_argument("--vertico", type=Path, required=True, help="directory containing vertico.el")
