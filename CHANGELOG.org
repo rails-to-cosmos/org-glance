@@ -5,6 +5,21 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.69.0.0.20261220.0
+
+** Changed
+
+- =GLANCE_CHANGE_LOG_PILOT= selects a disposable graph for org-glance title delivery. Glance can use its default settings.
+- =make pre-merge= checks title delivery, package installation and interoperability with the matching Glance checkout on Linux.
+
+* 1.69.0.0.20261219.0
+
+** Added
+
+- Set =GLANCE_CHANGE_LOG_PILOT= to a disposable graph’s canonical absolute path in both clients to try two-way title edits between Glance Main and Material. Unsaved drafts remain in the editor.
+
+- =org-glance-cache:bootstrap-log-cache= seeds a cold cache from History and caller-supplied segments, and =org-glance-cache:reconcile-log-cache= retries held positions through a fresh census.
+
 * 1.68.1.0.20261220.0
 
 ** Added
@@ -14,6 +29,7 @@ Notable user-facing changes.  Versions date-based
 ** Fixed
 
 - =make test= now runs =make init= before ERT, including on a fresh checkout or after switching Emacs versions.
+
 
 * 1.68.0.0.20261216.0
 

@@ -1,0 +1,19 @@
+#+TITLE: An interrupted pilot census leaves a cached graph with no consumer
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+On a disposable pilot graph with an existing Snapshot, interrupt the
+first recovery just before publication. Clear the interruption and open
+the same directory again. The initial call returned a graph despite
+failing source verification. The second returned the cached instance
+without retrying the census or starting the pilot timer.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-graph.el#L304-L306][graph registration at src/data/org-glance-graph.el:304–306]] demotes
+after-open hook errors. The initial pilot ran required source verification
+in the [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L3502][cache hook at src/data/org-glance-cache.el:3502]]. Its consumer timer
+starts only after successful verification.
+
+Required startup now removes the graph registration on failure and
+propagates the error. Ordinary after-open hooks still demote errors.
+The =org-glance-change-log-wire-pilot-reopen= regression checks the
+interrupted first call, full census on reopening, and later delivery.

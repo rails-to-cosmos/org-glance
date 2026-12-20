@@ -34,12 +34,50 @@ cannot identify the pending family, keep accepted evidence private if a payload
 disappears or an event changes, even in place. Publish unrelated verified
 changes. A new cache must establish its own positions. Never import offsets.
 
-Startup still verifies source. Shared writers and automatic consumers remain
-disabled. Discovery, concurrent cold bootstrap, segment replacement recovery,
-duplicate coalescing, migration and the pilot remain open. See the [[file:../system-design/2026-12-16-one-change-log-system-design.md][wire and publication walkthrough]].
+Startup still verifies source. An explicit cold census captures bounded,
+caller-supplied segments before scanning source. It publishes verified
+prefixes and rows together, then drains new bytes through the ordinary
+reader. Even an empty capture installs the private cursor table so later
+censuses preserve accepted History before the first notice arrives.
+
+On December 18 the user kept ordinary puts strictly scoped. After a
+move, only a fresh source census can cover a historical put by verifying
+the named Snapshot under the new authority.
+
+Glance now publishes title hints alongside legacy notices by default.
+org-glance still requires explicit selection to read and publish hints.
+The isolated experiment is limited to disposable graphs. Before
+launching both clients, set =GLANCE_CHANGE_LOG_PILOT= to the graph’s
+canonical absolute path. Edit an existing managed title with Glance’s
+=set-title= command or save it from Material. A post-commit put names
+the family and Snapshot. The receiving client verifies History, commits
+the private projection and offset, then updates Main or marks Material
+stale. A modified Material buffer retains its draft.
+
+The experiment replaces the usual background refresh paths for that
+graph. Use a fresh launch without the variable to return to ordinary
+delivery. A missed append can leave a peer stale until reconciliation.
+An unset selector restores dual delivery in Glance and legacy delivery in org-glance.
+
+The full rollout still requires missed-notice and segment replacement
+recovery, migration, mixed-version client tests and broader writer coverage. See the [[file:../system-design/2026-12-16-one-change-log-system-design.md][wire and publication walkthrough]].
 
 O4 comes first. See the [[file:../system-design/2026-12-16-o4-system-design.md][O4 walkthrough]] for reader eligibility, fallback
 and remaining adoption gates.
+
+* Technical debt before wider rollout
+
+On December 19, 2026 we accepted the extra memory, Emacs parent CPU
+and variable restart costs for the opt-in disposable-graph pilot only.
+The [[file:../invariants.org::*Two-way title experiment — 2026-12-18][paired measurements]] separate the editor from its workers. The pilot
+moved work into the editor and eliminated the observed worker launches.
+
+Before enabling more graphs, repeat the [[file:../system-design/2026-12-16-one-change-log-system-design.md][paired exercise]] on larger
+histories. Measure peak memory and idle CPU across the editor and its
+workers, and time recovery after edits while either client is closed.
+Check that a pending save survives and that each peer still updates
+within 250 ms at p95. Record the results and resolve the remaining
+tradeoff before changing the default.
 
 * Startup and the committed offset
 

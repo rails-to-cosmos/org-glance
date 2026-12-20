@@ -15,14 +15,11 @@
 (declare-function org-glance-tag-config:todo-declarations "org-glance-tag-config" (text))
 (declare-function org-glance-tag-config:declaration-keywords
                   "org-glance-tag-config" (declarations))
-(declare-function org-glance-change-log:scan "org-glance-change-log")
-(declare-function org-glance-change-log:segment-number "org-glance-change-log")
-(declare-function org-glance-change-log:writer-id-p "org-glance-change-log")
-(defvar org-glance-change-log:segment-limit)
 (defvar org-glance--reindex-processes)
 
 (require 'cl-lib)
 (require 'json)
+(require 'org-glance-change-log)
 (require 'org-glance-config-file)
 (require 'sqlite)
 (require 'url-util)
@@ -281,7 +278,6 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
 
 (defun org-glance-cache--require-log-segment (segment)
   "Signal unless SEGMENT is a canonical scoped change-log key."
-  (require 'org-glance-change-log)
   (unless (pcase (split-string segment "/" nil)
             (`(,scope ,writer ,name)
              (and (member scope '("portable" "local"))
@@ -307,24 +303,33 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
 Signal if DB's held offset differs from EXPECTED.  Call PUBLISH with no
 arguments in the same immediate transaction."
   (org-glance-cache--require-log-segment segment)
+  (org-glance-cache--transaction
+   db
+   (lambda ()
+     (org-glance-cache--write-log-cursor db segment expected next)
+     (funcall publish))))
+
+(defun org-glance-cache--write-log-cursor (db segment expected next)
+  "Set SEGMENT's offset from EXPECTED to NEXT in DB's write transaction."
   (unless (and (integerp next) (<= 0 next org-glance-change-log:segment-limit)
                (or (null expected)
                    (and (integerp expected) (<= 0 expected next))))
     (error "Invalid change-log cursor advance"))
-  (org-glance-cache--transaction
-   db
-   (lambda ()
-     (sqlite-execute db "CREATE TABLE IF NOT EXISTS org_glance_change_log_cursor_v1 (segment TEXT NOT NULL PRIMARY KEY, byte_offset INTEGER NOT NULL CHECK(typeof(byte_offset)='integer' AND byte_offset BETWEEN 0 AND 65536))")
-     (unless (equal expected (org-glance-cache--log-cursor-row db segment))
-       (error "Change-log cursor no longer matches the observation"))
-     (sqlite-execute db "INSERT INTO org_glance_change_log_cursor_v1(segment,byte_offset) VALUES (?,?) ON CONFLICT(segment) DO UPDATE SET byte_offset=excluded.byte_offset"
-                     (vector segment next))
-     (funcall publish))))
+  (org-glance-cache--ensure-log-cursor-table db)
+  (unless (equal expected (org-glance-cache--log-cursor-row db segment))
+    (error "Change-log cursor no longer matches the observation"))
+  (sqlite-execute db "INSERT INTO org_glance_change_log_cursor_v1(segment,byte_offset) VALUES (?,?) ON CONFLICT(segment) DO UPDATE SET byte_offset=excluded.byte_offset"
+                  (vector segment next)))
 
-(cl-defun org-glance-cache:consume-log-segment (graph segment bytes)
+(defun org-glance-cache--ensure-log-cursor-table (db)
+  "Install DB's private log cursor table."
+  (sqlite-execute db "CREATE TABLE IF NOT EXISTS org_glance_change_log_cursor_v1 (segment TEXT NOT NULL PRIMARY KEY, byte_offset INTEGER NOT NULL CHECK(typeof(byte_offset)='integer' AND byte_offset BETWEEN 0 AND 65536))"))
+
+(cl-defun org-glance-cache:consume-log-segment (graph segment bytes &optional committed)
   "Consume a verified prefix of bounded SEGMENT BYTES for GRAPH.
 Return the committed offset, or nil when no offset has been committed.
-Stop at the first unreadable record or unresolved family observation."
+Stop at the first unreadable record or unresolved family observation.
+Call COMMITTED with each family ID after its rows and offset commit."
   (org-glance-cache--require-log-segment segment)
   (org-glance-cache--with-db
    graph
@@ -339,13 +344,14 @@ Stop at the first unreadable record or unresolved family observation."
                (unless (org-glance-cache--consume-log-record
                         graph db local effect id event segment held next)
                  (throw 'held held))
-               (setq held next)))))))))
+               (setq held next)
+               (when committed (funcall committed id))))))))))
 
-(cl-defun org-glance-cache--consume-log-record
-    (graph db local effect id event segment held next)
-  "Observe ID in both scopes and commit its verified projection with NEXT."
-  (let* ((version (sqlite-select db "PRAGMA data_version"))
-         (root (org-glance-graph:directory graph))
+(cl-defun org-glance-cache--with-log-observation
+    (graph local effect id event apply &optional bootstrap)
+  "Call APPLY with ID's verified observation, Snapshot IDs and a source check.
+Resolve an old moved put during BOOTSTRAP."
+  (let* ((root (org-glance-graph:directory graph))
          (portable (f-join root ".org-glance" "data"))
          (machine-local (f-join root ".org-glance" "local" "data"))
          (source (org-glance-graph--family-path (if local machine-local portable) id))
@@ -353,8 +359,8 @@ Stop at the first unreadable record or unresolved family observation."
          (org-glance-version--exhaustive-revalidation t))
     (when (and (org-glance-cache--log-family-path-p root source id)
                (org-glance-cache--log-family-path-p root destination id))
-      (let ((source-observation (org-glance-version:observe source id))
-            (destination-observation (org-glance-version:observe destination id)))
+      (let ((in-source (org-glance-version:observe source id))
+            (in-destination (org-glance-version:observe destination id)))
         (cl-labels ((present (observation)
                       (or (org-glance-version-observation:inventory observation)
                           (file-exists-p (f-join (org-glance-version-observation:directory observation)
@@ -366,53 +372,167 @@ Stop at the first unreadable record or unresolved family observation."
                                               (eq kind (org-glance-version:kind version))
                                               (org-glance-version:valid version)))
                                        (org-glance-version-observation:history observation)))))
-          (let* ((tombstone (and (equal effect "delete")
-                                 (ready-p source-observation 'tombstone)))
+          (let* ((tombstone (and (equal effect "delete") (ready-p in-source 'tombstone)))
                  (observation
                   (cond
-                   ((and (present source-observation) (present destination-observation)) nil)
-                   ((or tombstone (and (equal effect "put")
-                                       (ready-p source-observation 'snapshot)))
-                    source-observation)
-                   ((and (equal effect "delete")
-                         (not (present source-observation))
-                         (ready-p destination-observation 'snapshot))
-                    destination-observation))))
+                   ((and (present in-source) (present in-destination)) nil)
+                   ((or tombstone (and (equal effect "put") (ready-p in-source 'snapshot)))
+                    in-source)
+                   ((and (or bootstrap (equal effect "delete"))
+                         (not (present in-source))
+                         (ready-p in-destination 'snapshot))
+                    in-destination))))
             (when observation
               (let* ((history (org-glance-version-observation:history observation))
                      (candidates (org-glance-version:candidates
                                   history :leaves (org-glance-version-observation:leaves observation)))
-                     (events (make-hash-table :test #'equal))
                      (snapshots (mapcar #'org-glance-version:id
                                         (cl-remove-if-not (lambda (entry)
                                                             (eq 'snapshot (org-glance-version:kind entry)))
                                                           candidates))))
                 (unless tombstone (cl-pushnew event snapshots :test #'equal))
                 (when (cl-every #'org-glance-version:valid candidates)
-                  (let ((plan (org-glance-cache--prepare-family
-                               graph id nil :observation observation :event-index events)))
-                    (catch 'held
-                      (org-glance-cache:with-log-cursor
-                       db segment :expected held :next next
-                       :publish
-                       (lambda ()
-                         (unless (and (equal version (sqlite-select db "PRAGMA data_version"))
-                                      (org-glance-cache--log-family-path-p root source id)
-                                      (org-glance-cache--log-family-path-p root destination id)
-                                      (org-glance-version--observation-current-p source-observation t)
-                                      (org-glance-version--observation-current-p destination-observation t)
-                                      (cl-every (pcase-lambda (`(,ident ,envelope))
-                                                  (equal envelope (gethash ident events)))
-                                                (sqlite-select db "SELECT event_id,envelope FROM headline_event WHERE logical_id=?" (vector id))))
-                           (throw 'held nil))
-                         (org-glance-cache--apply-family db plan)
-                         (unless (and (equal '((1)) (sqlite-select db "SELECT verified FROM headline_family WHERE logical_id=?" (vector id)))
-                                      (cl-every (lambda (snapshot)
-                                                  (equal '(("available"))
-                                                         (sqlite-select db "SELECT payload_state FROM headline_payload_observation WHERE logical_id=? AND event_id=?" (vector id snapshot))))
-                                                snapshots))
-                           (throw 'held nil))))
-                      t)))))))))))
+                  (funcall apply observation snapshots
+                           (lambda ()
+                             (and (org-glance-cache--log-family-path-p root source id)
+                                  (org-glance-cache--log-family-path-p root destination id)
+                                  (org-glance-version--observation-current-p in-source t)
+                                  (org-glance-version--observation-current-p in-destination t)))))))))))))
+
+(cl-defun org-glance-cache--consume-log-record
+    (graph db local effect id event segment held next)
+  "Observe ID in both scopes and commit its verified projection with NEXT."
+  (let ((version (sqlite-select db "PRAGMA data_version")))
+    (org-glance-cache--with-log-observation
+     graph local effect id event
+     (lambda (observation snapshots current-p)
+       (let* ((events (make-hash-table :test #'equal))
+              (plan (org-glance-cache--prepare-family
+                     graph id nil :observation observation :event-index events)))
+         (catch 'held
+           (org-glance-cache:with-log-cursor
+            db segment :expected held :next next
+            :publish
+            (lambda ()
+              (unless (and (equal version (sqlite-select db "PRAGMA data_version"))
+                           (funcall current-p)
+                           (cl-every (pcase-lambda (`(,ident ,envelope))
+                                       (equal envelope (gethash ident events)))
+                                     (sqlite-select db "SELECT event_id,envelope FROM headline_event WHERE logical_id=?" (vector id))))
+                (throw 'held nil))
+              (org-glance-cache--apply-family db plan)
+              (unless (and (equal '((1)) (sqlite-select db "SELECT verified FROM headline_family WHERE logical_id=?" (vector id)))
+                           (cl-every (lambda (snapshot)
+                                       (equal '(("available"))
+                                              (sqlite-select db "SELECT payload_state FROM headline_payload_observation WHERE logical_id=? AND event_id=?" (vector id snapshot))))
+                                     snapshots))
+                (throw 'held nil))))
+           t))))))
+
+(defun org-glance-cache--capture-log-segments (capture)
+  "Read and validate a snapshot of scoped segment bytes from CAPTURE."
+  (let ((seen (make-hash-table :test #'equal)))
+    (mapcar
+     (pcase-lambda (`(,segment . ,bytes))
+       (org-glance-cache--require-log-segment segment)
+       (unless (and (stringp bytes) (not (multibyte-string-p bytes)))
+         (error "Change-log input must be unibyte"))
+       (when (gethash segment seen)
+         (error "Duplicate change-log segment %s" segment))
+       (puthash segment t seen)
+       (cons (copy-sequence segment) (copy-sequence bytes)))
+     (funcall capture))))
+
+(defun org-glance-cache--bootstrap-log-proof (graph db local effect id event)
+  "Return a source check when GRAPH's staged DB covers the supplied notice."
+  (org-glance-cache--with-log-observation
+   graph local effect id event
+   (lambda (observation snapshots current-p)
+     (let* ((history (org-glance-version-observation:history observation))
+            (dir (org-glance-version-observation:directory observation))
+            (events (org-glance-cache--event-pairs history)))
+       (when (and
+              (equal (list (list (org-glance-cache--event-fingerprint events)
+                                 (org-glance-cache--inventory-proof
+                                  (org-glance-version-observation:inventory observation))))
+                     (sqlite-select db "SELECT family_fingerprint,reconciled_epoch FROM headline_family WHERE logical_id=? AND verified=1" (vector id)))
+              (cl-every
+               (lambda (snapshot)
+                 (equal (list (list (org-glance-version:data-file dir snapshot)))
+                        (sqlite-select db "SELECT path FROM headline_payload_observation WHERE logical_id=? AND event_id=? AND payload_state='available'"
+                                       (vector id snapshot))))
+               snapshots))
+         current-p)))
+   t))
+
+(defun org-glance-cache--seed-log-segments (graph segments)
+  "Commit verified prefixes of SEGMENTS in GRAPH's staged database."
+  (org-glance-graph--with-source-context
+    (let ((org-glance-version--observations (make-hash-table :test #'equal)) checks)
+      (org-glance-cache--with-db
+       graph
+       (lambda (db)
+         (org-glance-cache--transaction
+          db
+          (lambda ()
+            (org-glance-cache--ensure-log-cursor-table db)
+            (dolist (entry segments)
+              (let* ((segment (car entry))
+                     (local (string-prefix-p "local/" segment))
+                     (expected (org-glance-cache:log-cursor db segment))
+                     (held (or expected 0))
+                     (scan (org-glance-change-log:scan (cdr entry) held))
+                     (verified (make-hash-table :test #'equal)))
+                (catch 'held
+                  (dolist (record (plist-get scan :records))
+                    (pcase-let ((`(,next . (,effect ,id ,event)) record))
+                      (unless (gethash (cdr record) verified)
+                        (let ((check (org-glance-cache--bootstrap-log-proof
+                                      graph db local effect id event)))
+                          (unless check (throw 'held nil))
+                          (puthash (cdr record) t verified)
+                          (push check checks)))
+                      (setq held next))))
+                (unless (equal held expected)
+                  (org-glance-cache--write-log-cursor db segment expected held))))))))
+      (let ((prior org-glance-cache--publication-check))
+        (setq org-glance-cache--publication-check
+              (lambda ()
+                (when prior (funcall prior))
+                (unless (cl-every #'funcall checks)
+                  (error "org-glance: bootstrap History changed before publication"))))))))
+
+(defun org-glance-cache:bootstrap-log-cache (graph capture)
+  "Reconstruct GRAPH's cold cache and atomically seed its segment offsets.
+Call CAPTURE before the census and after publication for alists of scoped
+keys and unibyte segment snapshots.  Drain the later append-only bytes."
+  (org-glance-cache--census-log-cache graph capture 'cold))
+
+(defun org-glance-cache:reconcile-log-cache (graph capture)
+  "Reconcile GRAPH's existing cache and advance source-verified offsets.
+Use CAPTURE as in `org-glance-cache:bootstrap-log-cache'.  Retain prior
+family evidence and segment progress when authority remains unresolved."
+  (org-glance-cache--census-log-cache graph capture 'existing))
+
+(defun org-glance-cache--census-log-cache (graph capture log-census)
+  "Publish GRAPH's LOG-CENSUS using segments returned by CAPTURE."
+  (when org-glance-cache--staging-path
+    (error "Cannot run a change-log census inside a staged publication"))
+  (let ((initial (org-glance-cache--capture-log-segments capture))
+        (org-glance-version--exhaustive-revalidation t))
+    (org-glance-cache--with-staged-generation
+     graph
+     (lambda ()
+       (org-glance-cache--reconcile-in-stage graph t :include-legacy (eq log-census 'cold))
+       (org-glance-cache--seed-log-segments graph initial))
+     :keep-log-progress (eq log-census 'existing) :log-census log-census)
+    (org-glance-cache:close-readers graph)
+    (org-glance-graph--invalidate-cache graph)
+    (dolist (segment-bytes (org-glance-cache--capture-log-segments capture))
+      (pcase-let* ((`(,segment . ,bytes) segment-bytes)
+                   (prefix (cdr (assoc segment initial))))
+        (when (or (null prefix) (string-prefix-p prefix bytes))
+          (org-glance-cache:consume-log-segment graph segment bytes))))))
 
 (defun org-glance-cache--log-family-path-p (root family id)
   "Whether FAMILY below ROOT is a direct, accessible authority for ID."
@@ -426,6 +546,7 @@ Stop at the first unreadable record or unresolved family observation."
                                (and (file-accessible-directory-p path) (file-readable-p path)))
                            (safe-dir (directory-file-name (file-name-directory path)))))))
       (and (safe-dir versions)
+           (not (file-symlink-p (f-join family "data.org")))
            (or (not (file-directory-p family))
                (org-glance-graph--exact-family-path-p family id))
            (or (not (file-directory-p versions))
@@ -895,6 +1016,22 @@ MAINTENANCE retains only receipt-backed OVERRIDES in classified projections."
   "Return VERSION as a canonical shared schema-2 event envelope."
   (concat (json-serialize (org-glance-cache--event-envelope-fields version)) "\n"))
 
+(defun org-glance-cache--event-pairs (history)
+  "Prepare (VERSION . ENVELOPE) pairs from HISTORY."
+  (mapcar (lambda (version)
+            (cons version (org-glance-cache--event-envelope version)))
+          history))
+
+(defun org-glance-cache--event-fingerprint (events)
+  "Hash EVENTS in event ID order, reordering the list in place."
+  (secure-hash 'sha256
+               (mapconcat #'cdr
+                          (sort events
+                                (lambda (a b)
+                                  (string< (org-glance-version:id (car a))
+                                           (org-glance-version:id (car b)))))
+                          "")))
+
 (cl-defun org-glance-cache--version-metadata (graph id version contents)
   "Parse VERSION's CONTENTS in GRAPH as metadata for ID.
 When classification is enabled, return (METADATA . HEADLINE)."
@@ -1025,7 +1162,7 @@ A nil LEAF in the result denotes metadata-only recovery."
         (list (cons nil "recovery")))))
 
 (cl-defstruct org-glance-cache--family-plan
-  id inventory admitted fingerprint statements candidates-available)
+  id inventory admitted fingerprint statements readable-p)
 
 (cl-defun org-glance-cache--prepare-family
     (graph id &optional (inventory nil inventory-supplied-p) &key observation event-index)
@@ -1061,14 +1198,8 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
          (current (and sole (org-glance-version:id sole)))
          (revived (and (member state '("live" "damaged"))
                        (org-glance-cache--revived-p history current)))
-         (events (mapcar (lambda (version)
-                           (cons version (org-glance-cache--event-envelope version)))
-                         history))
-         (ordered (sort (copy-sequence events)
-                        (lambda (a b) (string< (org-glance-version:id (car a))
-                                               (org-glance-version:id (car b))))))
-         (fingerprint (secure-hash 'sha256
-                                   (mapconcat #'cdr ordered "")))
+         (events (org-glance-cache--event-pairs history))
+         (fingerprint (org-glance-cache--event-fingerprint (copy-sequence events)))
          (inventory-proof (org-glance-cache--inventory-proof inventory))
          (admitted (mapcar #'org-glance-version:id history))
          (payload-observations (make-hash-table :test #'equal))
@@ -1151,12 +1282,13 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
     (make-org-glance-cache--family-plan
      :id id :inventory inventory :admitted admitted :fingerprint fingerprint
      :statements (nreverse statements)
-     :candidates-available
+     :readable-p
      (and event-index
           (cl-every (lambda (candidate)
-                      (or (eq 'tombstone (org-glance-version:kind candidate))
-                          (equal "available" (car (gethash (org-glance-version:id candidate)
-                                                          payload-observations)))))
+                      (if (eq 'tombstone (org-glance-version:kind candidate))
+                          (org-glance-version:valid candidate)
+                        (equal "available" (car (gethash (org-glance-version:id candidate)
+                                                        payload-observations)))))
                     candidates)))))
 
 (cl-defun org-glance-cache--apply-family (db plan)
@@ -1504,14 +1636,14 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
 (defconst org-glance-cache--generation-changed-message
   "org-glance: live generation changed before publication")
 
-(cl-defun org-glance-cache--publish-on-connection (db stage version hook &optional keep-log-progress)
+(cl-defun org-glance-cache--publish-on-connection (db stage version hook &optional keep-log-progress log-census)
   "Publish STAGE on DB if its observed VERSION is unchanged, calling HOOK."
   (org-glance-cache--require-supported-version db)
   (org-glance-cache--validate-stage stage)
   (when hook (funcall hook))
   (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
     (error "%s" org-glance-cache--generation-changed-message))
-  (when org-glance-cache--publication-check
+  (when (and (not log-census) org-glance-cache--publication-check)
     (funcall org-glance-cache--publication-check))
   (sqlite-execute db "ATTACH DATABASE ? AS cache_stage" (vector stage))
   (unwind-protect
@@ -1522,10 +1654,12 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
          (lambda ()
            (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
              (error "%s" org-glance-cache--generation-changed-message))
+           (when (and log-census org-glance-cache--publication-check)
+             (funcall org-glance-cache--publication-check))
            (let ((objects
                   (sqlite-select
-                   db "SELECT type,name,sql FROM cache_stage.sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND tbl_name<>? ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END,name"
-                   (vector org-glance-cache--log-cursor-table))))
+                   db "SELECT type,name,sql FROM cache_stage.sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND (? OR tbl_name<>?) ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END,name"
+                   (vector (if log-census 1 0) org-glance-cache--log-cursor-table))))
              (dolist (object
                       (sqlite-select
                        db "SELECT type,name FROM main.sqlite_master WHERE type IN ('table','view','trigger') AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'trigger' THEN 0 WHEN 'view' THEN 1 ELSE 2 END"))
@@ -1551,6 +1685,16 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
     (sqlite-execute db "PRAGMA foreign_keys=ON")
     (sqlite-execute db "DETACH DATABASE cache_stage")))
 
+(defvar org-glance-cache--change-log-settled
+  (make-hash-table :test #'eq :weakness 'key)
+  "Fully consumed pilot segment identities by graph.")
+
+(defun org-glance-cache--reset-change-log-state (graph)
+  "Discard settled identities and retire GRAPH's writers after a cache reset."
+  (remhash graph org-glance-cache--change-log-settled)
+  (when (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+    (org-glance-change-log:retire-writers (org-glance-graph:directory graph))))
+
 (cl-defun org-glance-cache:publish-staged (live stage &optional hook)
   "Validate STAGE and publish its complete state transactionally into LIVE.
 Call HOOK after validation and before publication when non-nil."
@@ -1560,7 +1704,12 @@ Call HOOK after validation and before publication when non-nil."
           (org-glance-cache--require-supported-version db)
           (org-glance-cache--prepare db)
           (org-glance-cache--publish-on-connection
-           db stage (caar (sqlite-select db "PRAGMA data_version")) hook))
+           db stage (caar (sqlite-select db "PRAGMA data_version")) hook)
+          (maphash (lambda (_ graph)
+                     (when (equal (file-truename live)
+                                  (file-truename (org-glance-cache:path graph)))
+                       (org-glance-cache--reset-change-log-state graph)))
+                   org-glance-graph:list))
       (sqlite-close db))))
 
 (cl-defun org-glance-cache--seed-rebuild-stage (db stage)
@@ -1588,9 +1737,10 @@ Call HOOK after validation and before publication when non-nil."
 (defvar org-glance-cache--census-keeps-log-progress nil
   "Non-nil while a local census carries its live segment positions.")
 
-(cl-defun org-glance-cache--with-staged-generation (graph thunk &key fresh keep-log-progress)
+(cl-defun org-glance-cache--with-staged-generation (graph thunk &key fresh keep-log-progress log-census)
   "Build GRAPH's next generation with THUNK, then publish it.
-With FRESH, retain only admitted family recovery evidence from the old cache."
+With FRESH, retain only admitted family recovery evidence from the old cache.
+LOG-CENSUS checks the requested live cache state and copies staged cursors."
   (if org-glance-cache--staging-path
       (funcall thunk)
     (let* ((live (org-glance-cache:path graph))
@@ -1612,11 +1762,18 @@ With FRESH, retain only admitted family recovery evidence from the old cache."
                    (version (progn (org-glance-cache--prepare db)
                                    (caar (sqlite-select db "PRAGMA data_version"))))
                    (org-glance-cache--census-keeps-log-progress
-                    (and keep-log-progress (not fresh) (= schema org-glance-cache:version)
-                         (sqlite-select db "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
-                                        (vector org-glance-cache--log-cursor-table))
-                         (sqlite-select db "SELECT segment FROM org_glance_change_log_cursor_v1 LIMIT 1")))
+                    (or (eq log-census 'existing)
+                        (and keep-log-progress (not fresh) (= schema org-glance-cache:version)
+                             (sqlite-select db "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
+                                            (vector org-glance-cache--log-cursor-table)))))
                    (org-glance-cache--publication-check nil))
+              (pcase log-census
+                ('cold
+                 (when (or (/= schema 0) (sqlite-select db "SELECT name FROM sqlite_master LIMIT 1"))
+                   (error "org-glance: change-log bootstrap requires an empty cache")))
+                ('existing
+                 (unless (= schema org-glance-cache:version)
+                   (error "org-glance: change-log census requires a compatible cache"))))
               (if fresh
                   (org-glance-cache--seed-rebuild-stage db stage)
                 (sqlite-execute db "VACUUM INTO ?" (vector stage)))
@@ -1632,8 +1789,10 @@ With FRESH, retain only admitted family recovery evidence from the old cache."
                             (error "org-glance: configuration changed before publication")))))
                 (org-glance-cache--publish-on-connection
                  db stage version org-glance-cache--recovery-publication-hook
-                 org-glance-cache--census-keeps-log-progress)
+                 (and (not log-census) org-glance-cache--census-keeps-log-progress) log-census)
                 (setq published t)
+                (unless (or log-census org-glance-cache--census-keeps-log-progress)
+                  (org-glance-cache--reset-change-log-state graph))
                 (org-glance--with-demoted-errors "org-glance: optional Git proof: %S"
                   (org-glance-cache--persist-git-proof graph))
                 result)))
@@ -2308,7 +2467,7 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
                         (if (not (eq configuration 'current)) observed
                           (let ((held (org-glance-cache--family-rows-by-id
                                        (sqlite-select
-                                        db "SELECT logical_id,reconciled_epoch,verified FROM headline_family"))))
+                                        db "SELECT logical_id,reconciled_epoch,verified,state FROM headline_family"))))
                             (cl-remove-if
                              (lambda (family)
                                (org-glance-cache--inventory-current-p
@@ -2418,11 +2577,11 @@ COMPLETE forces observation of every family.  Return the folded family count."
   (when org-glance-cache--census-keeps-log-progress
     (let ((events (make-hash-table :test #'equal))
           (paths (make-hash-table :test #'equal)))
-      (dolist (row (sqlite-select db "SELECT logical_id,event_id,envelope FROM headline_event JOIN headline_family USING(logical_id) WHERE verified=1 AND state IN ('live','conflict')"))
+      (dolist (row (sqlite-select db "SELECT logical_id,event_id,envelope FROM headline_event"))
         (let ((family (or (gethash (car row) events)
                           (puthash (car row) (make-hash-table :test #'equal) events))))
           (puthash (cadr row) (nth 2 row) family)))
-      (dolist (row (sqlite-select db "SELECT logical_id,path FROM headline_payload_observation JOIN headline_family USING(logical_id) WHERE verified=1 AND state IN ('live','conflict') AND payload_state='available'"))
+      (dolist (row (sqlite-select db "SELECT logical_id,path FROM headline_payload_observation WHERE payload_state='available'"))
         (when-let* ((dir (org-glance-version:family-directory (cadr row))))
           (cl-pushnew dir (gethash (car row) paths) :test #'equal)))
       (cons events paths))))
@@ -2436,28 +2595,66 @@ COMPLETE forces observation of every family.  Return the folded family count."
               (list (f-join root ".org-glance" "data")
                     (f-join root ".org-glance" "local" "data")))))
 
-(defun org-glance-cache--census-family-current-p (graph id inventory evidence)
-  "Check whether ID's unchanged INVENTORY still has the same accepted evidence."
+(defun org-glance-cache--census-envelope-matches-p (entry accepted)
+  "Return whether ENTRY matches its ACCEPTED immutable envelope."
+  (when-let* ((entry entry)
+              (envelope (gethash (org-glance-version:id entry) accepted)))
+    (condition-case nil
+        (equal (org-glance-cache--event-envelope-fields entry)
+               (json-parse-string envelope :object-type 'plist :null-object nil))
+      (json-parse-error nil))))
+
+(defun org-glance-cache--deleted-history-current-p (dir id inventory accepted)
+  "Check ID's unchanged deleted INVENTORY against ACCEPTED envelopes.
+The accepted Tombstone makes historical Snapshot contents immaterial here."
+  (let* ((org-glance-version--observed-paths (make-hash-table :test #'equal))
+         (org-glance-version--observed-symlink nil)
+         (versions (f-join dir "versions"))
+         (legacy (f-join dir "data.org"))
+         (legacy-attributes (org-glance-version--payload-attributes-at legacy)))
+    (org-glance-version--record-current-path versions)
+    (org-glance-version--record-path legacy legacy-attributes)
+    (and (= (hash-table-count accepted) (length inventory))
+         (null legacy-attributes)
+         (cl-every
+          (lambda (event)
+            (let* ((event-dir (f-join versions event))
+                   (data (f-join event-dir "data.org"))
+                   (attributes (org-glance-version--payload-attributes-at data))
+                   (entry (org-glance-version--read-candidate event-dir id (cons attributes nil))))
+              (org-glance-version--record-path data attributes)
+              (and (org-glance-cache--census-envelope-matches-p entry accepted)
+                   (or (eq (org-glance-version:kind entry) 'snapshot)
+                       (org-glance-version:valid entry)))))
+          inventory)
+         (org-glance-version--observation-current-p
+          (make-org-glance-version-observation
+           :proof org-glance-version--observed-paths
+           :reusable (not org-glance-version--observed-symlink))
+          t))))
+
+(defun org-glance-cache--census-family-current-p (graph id inventory evidence deleted)
+  "Check whether ID's unchanged INVENTORY still has the same accepted evidence.
+DELETED identifies a verified projection whose sole candidate is a Tombstone."
   (let ((accepted (and evidence (gethash id (car evidence)))))
     (or (null accepted)
         (let ((dir (org-glance-graph--headline-data-path graph id)))
-          (and inventory (equal (gethash id (cdr evidence)) (list dir))
+          (and inventory
+               (let ((paths (gethash id (cdr evidence))))
+                 (or (null paths) (equal paths (list dir))))
                (org-glance-cache--census-authorities-p graph id)
-               (let* ((observation (org-glance-version:observe dir id inventory t))
-                      (history (org-glance-version-observation:history observation)))
-                 (and (= (hash-table-count accepted) (length history))
-                      (cl-every (lambda (entry)
-                                  (let ((envelope (gethash (org-glance-version:id entry) accepted)))
-                                    (and envelope
-                                         (condition-case nil
-                                             (equal (org-glance-cache--event-envelope-fields entry)
-                                                    (json-parse-string envelope :object-type 'plist :null-object nil))
-                                           (json-parse-error nil)))))
-                                history)
-                      (cl-every #'org-glance-version:valid
-                                (org-glance-version:candidates
-                                 history :leaves (org-glance-version-observation:leaves observation)))
-                      (org-glance-version--observation-current-p observation t))))))))
+               (or (and deleted
+                        (org-glance-cache--deleted-history-current-p dir id inventory accepted))
+                   (let* ((observation (org-glance-version:observe dir id inventory t))
+                          (history (org-glance-version-observation:history observation)))
+                     (and (= (hash-table-count accepted) (length history))
+                          (cl-every (lambda (entry)
+                                      (org-glance-cache--census-envelope-matches-p entry accepted))
+                                    history)
+                          (cl-every #'org-glance-version:valid
+                                    (org-glance-version:candidates
+                                     history :leaves (org-glance-version-observation:leaves observation)))
+                          (org-glance-version--observation-current-p observation t)))))))))
 
 (defun org-glance-cache--project-census-family (db graph family evidence)
   "Project FAMILY or retain its last accepted EVIDENCE without current proof."
@@ -2472,7 +2669,7 @@ COMPLETE forces observation of every family.  Return the folded family count."
                        (events (make-hash-table :test #'equal))
                        (plan (org-glance-cache--prepare-family
                               graph id nil :observation observation :event-index events)))
-                  (when (and (org-glance-cache--family-plan-candidates-available plan)
+                  (when (and (org-glance-cache--family-plan-readable-p plan)
                              (null (cl-set-exclusive-or
                                     (org-glance-cache--family-plan-inventory plan)
                                     (org-glance-cache--family-plan-admitted plan)
@@ -2561,7 +2758,7 @@ Return the number of families folded."
             (lambda (db)
               (let* ((held (sqlite-select
                             db
-                            "SELECT logical_id,reconciled_epoch,verified FROM headline_family"))
+                            "SELECT logical_id,reconciled_epoch,verified,state FROM headline_family"))
                      (ids (sort (delete-dups
                                  (append current (mapcar #'car held))) #'string<))
                      (evidence (org-glance-cache--census-evidence db))
@@ -2577,11 +2774,12 @@ Return the number of families folded."
                         (let ((by-id (org-glance-cache--family-rows-by-id held)))
                           (cl-remove-if
                            (lambda (family)
-                             (let ((id (car family)))
-                               (and (org-glance-cache--inventory-current-p
-                                     (gethash id by-id) (cdr family))
+                             (let* ((id (car family))
+                                    (row (gethash id by-id)))
+                               (and (org-glance-cache--inventory-current-p row (cdr family))
                                     (org-glance-cache--census-family-current-p
-                                     graph id (cdr family) evidence))))
+                                     graph id (cdr family) evidence
+                                     (equal (nth 3 row) "deleted")))))
                            observed)))))
                 (let ((overrides (org-glance-cache--heading-overrides-on-db db)) applied)
                   (org-glance-cache--transaction
@@ -2660,6 +2858,7 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (cl-defun org-glance-cache:refresh-batch (directory)
   "Reconcile DIRECTORY once in the current noninteractive Emacs."
   (let* ((org-glance-graph-after-open-functions nil)
+         (org-glance-graph-required-open-functions nil)
          (graph (org-glance-graph directory)))
     (if (file-exists-p (org-glance-cache:path graph))
         (progn
@@ -2778,12 +2977,68 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
            (message "org-glance: cache reconciliation could not start; see %s"
                     (buffer-name buffer))))))))
 
+(defvar org-glance-cache-change-log-commit-functions nil
+  "Functions called with graph and changed IDs after pilot catch-up.")
+
+(defvar org-glance-cache--change-log-timer nil
+  "Timer polling the selected change-log graph.")
+
+(defun org-glance-cache--poll-change-log (graph)
+  "Publish available verified change-log records for GRAPH."
+  (let* ((root (org-glance-graph:directory graph))
+         (own (org-glance-change-log:own-writers root))
+         (held (or (gethash graph org-glance-cache--change-log-settled)
+                   (puthash graph (make-hash-table :test #'equal)
+                            org-glance-cache--change-log-settled)))
+         changed)
+    (dolist (segment (org-glance-change-log:segments root))
+      (pcase-let ((`(,key ,file ,stamp ,ancestors) segment))
+        (unless (or (member (nth 1 (split-string key "/")) own)
+                    (equal stamp (gethash key held)))
+          (org-glance--with-demoted-errors "org-glance: change-log segment: %S"
+            (let* ((bytes (org-glance-change-log:read-segment file stamp ancestors))
+                   (end (org-glance-cache:consume-log-segment
+                         graph key bytes (lambda (id) (cl-pushnew id changed :test #'equal)))))
+              (when (= (or end 0) (length bytes))
+                (puthash key stamp held)))))))
+    (when changed
+      (org-glance-graph--invalidate-cache graph)
+      (org-glance-graph--notify-commit graph changed)
+      (run-hook-with-args 'org-glance-cache-change-log-commit-functions graph changed))))
+
+(defun org-glance-cache--change-log-tick ()
+  "Poll the selected live graph."
+  (when-let* ((selected (getenv "GLANCE_CHANGE_LOG_PILOT"))
+              (graph (gethash (file-name-as-directory selected) org-glance-graph:list)))
+    (org-glance--with-demoted-errors "org-glance: change-log poll: %S"
+      (org-glance-cache--poll-change-log graph))))
+
+(defun org-glance-cache--start-change-log (graph)
+  "Verify GRAPH and start its pilot consumer when selected."
+  (when (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+    (org-glance-cache--migrate graph)
+    (let* ((path (org-glance-cache:path graph))
+           (root (org-glance-graph:directory graph))
+           (capture (lambda () (org-glance-change-log:capture root)))
+           (cold (or (not (file-exists-p path))
+                     (let ((db (sqlite-open path)))
+                       (unwind-protect
+                           (= 0 (org-glance-cache--require-supported-version db))
+			 (sqlite-close db))))))
+      (if cold
+          (org-glance-cache:bootstrap-log-cache graph capture)
+	(org-glance-cache:reconcile-log-cache graph capture))
+      (unless (timerp org-glance-cache--change-log-timer)
+	(setq org-glance-cache--change-log-timer
+              (run-with-timer 0.065 0.065 #'org-glance-cache--change-log-tick))))))
+
 (cl-defun org-glance-cache--refresh-on-open (graph)
   "Refresh GRAPH according to the current startup execution policy."
-  (org-glance-cache--migrate graph)
-  (if org-glance-cache--refresh-synchronously
-      (org-glance-cache--reconcile-now graph)
-    (org-glance-cache:refresh-async graph t)))
+  (unless (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+    (org-glance-cache--migrate graph)
+    (if org-glance-cache--refresh-synchronously
+        (org-glance-cache--reconcile-now graph)
+      (org-glance-cache:refresh-async graph t))))
 
 (cl-defun org-glance-cache--inventory-tick ()
   "Reconcile immutable inventories for every open graph."
@@ -2791,7 +3046,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
    (lambda (_directory graph)
      (condition-case err
          (when (and (not (memq graph org-glance-cache--schema-repairs))
-                    (file-directory-p (org-glance-graph:directory graph)))
+                    (file-directory-p (org-glance-graph:directory graph))
+                    (not (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
            (org-glance-config:refresh graph)
            (org-glance-cache:refresh-async
             graph (org-glance-graph--external-pending-p graph)))
@@ -3542,6 +3798,7 @@ FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
 
 (add-hook 'org-glance-graph-after-family-append-functions
           #'org-glance-cache--after-append)
+(add-hook 'org-glance-graph-required-open-functions #'org-glance-cache--start-change-log)
 (add-hook 'org-glance-graph-after-open-functions #'org-glance-cache--refresh-on-open)
 (add-hook 'org-glance-graph-after-open-functions
           #'org-glance-cache--start-inventory-timer)

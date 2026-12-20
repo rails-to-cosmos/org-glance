@@ -1,0 +1,18 @@
+#+TITLE: Installed package compilation stops at the refresh worker declaration
+#+DATE: 2026-12-19
+#+STATUS: fixed
+
+Install the packed org-glance release with =package-install-file= and
+=byte-compile-error-on-warn= set to =t= on GNU Emacs 30.1. Use a fresh
+=HOME= with the package dependencies already available. On Linux
+aarch64, the installation reported a free-variable reference to
+=org-glance-cache--refresh-processes= at
+[[https://github.com/rails-to-cosmos/org-glance/blob/0fd4f60b2b57c8c390e60f8b08a9f938c709fcc4/src/data/org-glance-cache.el#L1495][src/data/org-glance-cache.el:1495]].
+The variable's declaration appeared at
+[[https://github.com/rails-to-cosmos/org-glance/blob/0fd4f60b2b57c8c390e60f8b08a9f938c709fcc4/src/data/org-glance-cache.el#L2767][src/data/org-glance-cache.el:2767]].
+
+The existing declaration now precedes the wait function at
+[[file:../../../src/data/org-glance-cache.el::1495][src/data/org-glance-cache.el:1495]].
+The same Podman installed-package probe compiled 34 files under
+warnings-as-errors and passed the independent-local-index contract for
+both applications.
