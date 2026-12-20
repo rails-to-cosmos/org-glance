@@ -38,8 +38,7 @@ value.
   invoked per visible row at render time, rather than for the whole set at
   ~set-rows~ time. This is a generic capability, so it belongs upstream in
   ~table-view~ (re-vendored), with org-glance supplying the ~value-fn~ and the
-  "is this column sort/filter-relevant?" signal. See the vendoring rule in
-  =CLAUDE.md=.
+  "is this column sort/filter-relevant?" signal.
 - org-glance keeps the per-~(id, hash)~ cache so repeated renders of the same
   visible window are free.
 
