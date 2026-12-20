@@ -4,8 +4,7 @@
 
 * Failure
 
-The =glance= family had two valid leaves after histories from separate machines
-met. Both documents had the same title and logical ID; their Remote links
+Synchronizing two machines left two valid leaves in the =glance= family. Both documents had the same title and logical ID; their Remote links
 pointed to GitLab and GitHub respectively. Search exposed two indistinguishable
 logical addresses, and Material refused to open either as the current headline.
 

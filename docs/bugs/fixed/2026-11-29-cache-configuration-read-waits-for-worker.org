@@ -3,7 +3,7 @@
 
 * Symptom
 A point read displays “reconciling cache configuration; waiting for current
-rows...” and stops accepting input until the active worker finishes. The
+rows...” and blocks input until the active worker finishes. The
 session inventory timer can also run the entire census on the editor thread.
 
 * Reproduction

@@ -2,7 +2,7 @@
 #+DATE: 2026-12-16
 #+STATUS: fixed
 
-A caller that catches =quit= during a private-cache row callback sees the tentative offset and row changes on that connection. A retry on the same connection fails with a nested transaction error. Closing the connection rolls back the pending changes.
+Catching =quit= in a private-cache row callback exposes the tentative offset and row changes on that connection. A retry on the same connection fails with a nested transaction error. Closing the connection rolls back the pending changes.
 
 * Reproduction
 

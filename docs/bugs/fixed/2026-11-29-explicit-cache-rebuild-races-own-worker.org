@@ -1,7 +1,7 @@
 #+TITLE: Explicit cache rebuild races the worker its settings reload schedules
 #+DATE: 2026-11-29
 
-1. Open a graph and add =PLAN Title= before PLAN is a TODO state.
+1. Add =PLAN Title= to an open graph before defining PLAN as a TODO state.
 2. Write the new TODO cycle to JSON and call =org-glance-cache:rebuild= with the open graph.
 3. Let the worker queued by settings reload finish between staging and publication.
 

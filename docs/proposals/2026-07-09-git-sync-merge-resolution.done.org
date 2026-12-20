@@ -3,7 +3,7 @@
 
 Status: *done* · 2026-07-09
 
-Implemented: the store writes =.org-glance/meta/.gitattributes= (=*.jsonl
+The store writes =.org-glance/meta/.gitattributes= (=*.jsonl
 merge=union=) on creation, and the graph constructor rebuilds a git-mangled
 =MANIFEST= from the on-disk segment glob at open.  Suite green 216/216 on both
 Emacs 30.2 and 29.1; recompile warning-free.  No on-disk format changed (a valid

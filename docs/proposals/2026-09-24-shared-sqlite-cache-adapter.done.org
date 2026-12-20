@@ -3,7 +3,7 @@
 
 Status: *done*
 
-Shared-schema ownership is superseded by
+Shared-schema ownership ended with
 [[file:2026-10-17-applications-own-their-caches.done.org][independent application caches]].
 
 * Decision

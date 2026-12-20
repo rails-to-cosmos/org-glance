@@ -5,7 +5,7 @@ Status: *proposed*.
 
 * Problem
 
-The overview and the table implement *the same twelve operations twice*:
+Overview and Table each implement the same twelve operations.
 
 | operation         | overview                | table                   |
 |-------------------+-------------------------+-------------------------|

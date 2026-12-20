@@ -3,7 +3,7 @@
 
 Status: *done (v1)* · feature 2026-07-06
 
-Implemented v1 with the recommended defaults (suite 218/218):
+Version 1 uses the recommended defaults. All 218/218 tests passed.
 - =src/data/org-glance-tag-metrics.el= — the event sidecar
   (now writer-owned =meta/tag-metrics-seg-*.eld= components), updated via a new =org-glance-graph-before-append-functions=
   hook (fired PRE-append so a tombstone's tags resolve).  =:all= joins live

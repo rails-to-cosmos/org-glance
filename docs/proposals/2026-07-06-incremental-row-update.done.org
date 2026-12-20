@@ -1,23 +1,19 @@
 #+TITLE: Incremental row update for single-row table actions
 #+DATE: 2026-07-06
 
-Status: *done* · performance audit 2026-07-06 · part of
-[[file:2026-07-06-performance-audit.org][Performance audit]]
+Part of the 2026-07-06 [[file:2026-07-06-performance-audit.org][Performance audit]]
 
 Status: *done* (the org-glance half) · 2026-07-27 · suite 342/342, compile
 warning-free.
 
-A single-row action now upserts THAT row instead of re-deriving every row from
-the graph.  Measured context: deriving rows for a 1000-headline view costs
-≈7.9 ms per action -- invisible at that size, ≈79 ms at 10k, and paid on every
-todo/tag/crypt/planning/edit/duplicate/delete.
+Upsert only the affected row. Deriving all rows costs ≈7.9 ms per action at
+1000 headlines and ≈79 ms at 10k. TODO, tag, crypt, planning, edit,
+duplicate and delete actions each incurred this cost.
 
-*The other half is upstream, deliberately not done here.*  `--reload` renders
-twice (`table-view-refresh` -> `set-rows` -> render, then
-`table-view-apply-sort` -> render).  Collapsing that needs `table-view` to
-apply a known sort during the row set replacement -- a generic table
-capability, so it belongs in the pinned dependency, not in a private patch
-here.
+The upstream double render remains. `--reload` renders through
+`table-view-refresh` → `set-rows`, then through `table-view-apply-sort`.
+The pinned `table-view` dependency would need to apply a known sort while
+replacing the row set.
 
 * Problem
 

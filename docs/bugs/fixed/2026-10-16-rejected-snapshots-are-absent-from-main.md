@@ -2,9 +2,8 @@
 
 ## Symptom
 
-Glance keeps a rejected Snapshot visible, while org-glance omits the same
-Snapshot from Main. The rejected content cannot be materialized and edited in
-org-glance.
+Glance shows the rejected Snapshot. org-glance omits it from Main, preventing
+materialization and editing.
 
 ## Reproduction
 

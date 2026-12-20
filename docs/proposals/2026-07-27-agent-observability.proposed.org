@@ -1,18 +1,14 @@
 #+TITLE: Agent observability: runs, status, lineage, distributed execution
 #+DATE: 2026-07-27
 
-Status: *proposed*, *deferred*.  Everything here presumes
-[[file:2026-07-27-agent-delegation.proposed.org][agent delegation]] has landed
-and is in daily use.  Split out so the delegation workflow can ship and be
-tested without it.  Recorded now because several decisions in the delegation
-proposal — immutable run directories, opaque run ids, canonical
-=runs/<run-id>/= content — exist to keep these options open.
+Status: *proposed*, *deferred*. Ship and test [[file:2026-07-27-agent-delegation.proposed.org][agent delegation]] first.
+This proposal assumes daily use, immutable run directories, opaque run IDs
+and canonical =runs/<run-id>/= content.
 
 * Problem
 
-Once delegation works, three questions arrive that the headline itself cannot
-answer: what is running now, what did a run actually read, and can this run
-somewhere other than the author's laptop.
+A headline alone cannot identify active runs, establish exactly what each
+run read or support execution away from the author’s laptop.
 
 * Status: hot and cold tiers
 

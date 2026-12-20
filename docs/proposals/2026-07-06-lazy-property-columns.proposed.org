@@ -6,41 +6,26 @@ Status: *proposed* · performance audit 2026-07-06 · part of
 
 * Problem
 
-A custom property column (added with ~C-u +~) reads each row's *full headline*
-via a ~value-fn~ — a full ~org-mode~ parse of that row's blob — because drawer
-properties are not in the cheap metadata projection.
+Drawer properties fall outside the metadata projection. For a column
+added with ~C-u +~, ~table-view-set-rows~ invokes ~table-view--compute-cells~
+across all matches. Each ~value-fn~ parses the full headline in ~org-mode~.
+The first render costs =O(matching · parse)= even for offscreen rows.
 
-~table-view--compute-cells~ runs every ~value-fn~ over the *entire*
-row set inside ~table-view-set-rows~. So the *first* render of a tag that has a
-saved property column parses *all* matching headlines, not just the visible
-ones: =O(matching · parse)=.
-
-Reloads are cushioned by org-glance's per-~(id, hash)~ cache
-(~org-glance-table--headline-property~), but the *first* render (and any row
-whose content hash changed) still pays the parse.
+On reload, ~org-glance-table--headline-property~ reuses entries keyed by
+~(id, hash)~. Changed hashes still require parsing.
 
 * Proposed change
 
-Compute a *display-only* property column *lazily*, for only the rendered/visible
-rows — falling back to eager materialization only when a column's values are
-actually needed set-wide.
-
-Values are needed set-wide when the property column is:
-- the active *sort* key (sorting must compare all rows), or
-- a *filter* target (the substring filter scans all cells).
-
-Otherwise (a column that is merely *displayed*), only the on-screen rows need a
-value.
+Evaluate display-only properties for visible rows at render time. Evaluate
+the entire result set when the property determines sort order or a filter
+scans its cells. A substring filter scans all cells.
 
 ** Where it lands
 
-- Preferred: a table-view seam for *lazy cells* — a column whose ~value-fn~ is
-  invoked per visible row at render time, rather than for the whole set at
-  ~set-rows~ time. This is a generic capability, so it belongs upstream in
-  ~table-view~ (re-vendored), with org-glance supplying the ~value-fn~ and the
-  "is this column sort/filter-relevant?" signal.
-- org-glance keeps the per-~(id, hash)~ cache so repeated renders of the same
-  visible window are free.
+- Prefer upstream ~table-view~ support for lazy cells. Re-vendor it and
+  supply ~value-fn~ and sort/filter relevance from org-glance. Evaluate
+  visible cells at render time rather than every row at ~set-rows~ time.
+- Retain the ~(id, hash)~ cache to avoid reparsing the same visible window.
 
 * Alternative (bigger, eliminates the parse entirely)
 

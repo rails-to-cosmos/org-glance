@@ -1,12 +1,11 @@
 #+TITLE: org-glance roadmap
 #+TODO: TODO STARTED | DONE
 
-This is the canonical priority and progress tracker.  The first unfinished
-numbered phase is the default next work.  Keep at most one phase =STARTED=.
-Proposal files hold design detail; [[file:../org-glance.org][org-glance.org]] retains the historical backlog.
+This roadmap governs priority and progress. Default to the first unfinished
+numbered phase. Keep at most one phase =STARTED=. See [[file:../org-glance.org][the historical backlog]].
 
-When work lands, mark its item =DONE=, rename its proposal from =.proposed= to
-=.done=, update [[file:../CHANGELOG.org][CHANGELOG.org]], and record the verification in the proposal.
+When work lands, mark the item =DONE=, rename its proposal from =.proposed=
+to =.done=, update [[file:../CHANGELOG.org][CHANGELOG.org]] and record verification in the proposal.
 
 Last reviewed: 2026-10-16.  Proposal inventory: 33 resolved, 16 proposed; the
 composable-tag-template proposal has one shipped phase and two proposed phases.

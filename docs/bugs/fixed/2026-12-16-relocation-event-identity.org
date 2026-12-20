@@ -2,7 +2,7 @@
 #+DATE: 2026-12-16
 #+STATUS: fixed
 
-The first segment reader accepted a destination Snapshot under a previously accepted ID after changing its producer. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L933-L949][retained event check at src/data/org-glance-cache.el:933]] compares event membership. A matching ID alone cannot establish that the [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L664][canonical event envelope at src/data/org-glance-cache.el:664]] matches.
+The first segment reader accepted a destination Snapshot with a known ID but a changed producer. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L933-L949][retained event check at src/data/org-glance-cache.el:933]] compares event membership. A matching ID alone cannot establish that the [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L664][canonical event envelope at src/data/org-glance-cache.el:664]] matches.
 
 Run =org-glance-change-log-wire-relocation-needs-same-event= through =change-log-wire-test=. Publish a root and a child, relocate to local storage, change only the child's producer and consume the portable delete. The faulty reader advanced to 98. Hold at 65 with the old projection intact until the original envelope returns.
 

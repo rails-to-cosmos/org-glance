@@ -5,11 +5,8 @@ Status: *superseded* by [[file:2026-07-18-relations.done.org][relations]] — th
 
 * Problem
 
-org-glance calls itself a knowledge *graph*, yet the store holds only *nodes*:
-headline records keyed by ~ORG_GLANCE_ID~, projected through the metadata field
-table at ~src/data/org-glance-graph.el:74-95~. There are *no edges*. Five long
--standing items in [[file:../../org-glance.org][org-glance.org]] are blocked on
-their absence:
+The metadata field table at ~src/data/org-glance-graph.el:74-95~ projects
+nodes keyed by ~ORG_GLANCE_ID~. Five [[file:../../org-glance.org][backlog items]] require edges.
 
 - *Roles for relations* — next / blocked-by / cloned-from / subtask
   ([[file:../../org-glance.org::*implement roles for relations][org-glance.org:76-80]]).

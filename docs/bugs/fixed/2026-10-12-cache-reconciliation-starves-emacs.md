@@ -2,9 +2,8 @@
 
 ## Symptom
 
-Main remains effectively unusable while a large immutable-family cache rebuild
-runs. Startup returns, but commands and redisplay stall until reconciliation
-finishes.
+After startup, a large immutable-family cache rebuild stalls Main commands and
+redisplay until reconciliation finishes.
 
 ## Reproduction
 

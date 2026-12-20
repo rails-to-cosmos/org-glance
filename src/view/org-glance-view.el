@@ -8,12 +8,14 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'dash)
 (require 'org-glance-core)
 (require 'table-view)
 (require 'org-glance-utils)
 (require 'org-glance-graph)
 (require 'org-glance-cache)
 
+(defconst org-glance-view--progress-interval 0.1)
 (defconst org-glance-view:picker-gc-threshold-bytes (* 64 1024 1024))
 (defconst org-glance-view:state-message-format "State: %s")
 (defconst org-glance-view:no-state-label "(none)")
@@ -49,13 +51,47 @@ A missing snapshot or PATH counts as stale (invariant 10)."
         (null mtime)
         (time-less-p org-glance-view--mtime mtime))))
 
+(defun org-glance-view:picker-case-key ()
+  "Return the case tables used to derive current picker labels."
+  (let ((table (current-case-table)))
+    (list table (char-table-extra-slot table 0) (char-table-extra-slot table 1)
+          (char-table-extra-slot table 2))))
+
+(cl-defun org-glance-view:picker-projection (graph kind build &key key)
+  "Build GRAPH choices with BUILD and report slow metadata reads.
+Reuse choices for KIND and KEY when KIND is non-nil.  Clear the progress
+bar before returning or propagating an error or quit."
+  (let* ((next (+ (float-time) org-glance-view--progress-interval))
+         (shown nil)
+         (org-glance-cache:projection-progress
+          (unless (or noninteractive inhibit-message)
+            (lambda (group done total)
+              (let ((now (float-time)))
+                (when (>= now next)
+                  (setq next (+ now org-glance-view--progress-interval))
+                  (let ((filled (/ (* 12 done) total))
+                        (message-log-max nil))
+                    (setq shown
+                          (message "Reading %s [%s%s] %d%%" group
+                                   (make-string filled ?#) (make-string (- 12 filled) ?-)
+                                   (/ (* 100 done) total))))))))))
+    (unwind-protect
+        (if kind
+            (org-glance-cache:picker-projection graph kind build :key key)
+          (funcall build (org-glance-cache:headlines graph)))
+      (when (and shown (equal shown (current-message)))
+        (message nil)))))
+
 (cl-defun org-glance-view:completing-read-tag (&optional (prompt "Tag (empty for all): "))
   "Prompt with PROMPT for a tag from the graph's headlines; empty input = nil."
   (org-glance-ensure-init)
-  (let* ((tags (let ((gc-cons-threshold
-                      (max gc-cons-threshold org-glance-view:picker-gc-threshold-bytes)))
-                 (org-glance-graph:tags
-                  org-glance-graph (org-glance-cache:headlines org-glance-graph))))
+  (let* ((tags (let* ((gc-cons-threshold
+                       (max gc-cons-threshold org-glance-view:picker-gc-threshold-bytes))
+                      (build (lambda (rows) (org-glance-graph:tags org-glance-graph rows))))
+                 (mapcar #'copy-sequence
+                         (org-glance-view:picker-projection
+                          org-glance-graph (unless -compare-fn 'tags) build
+                          :key (org-glance-view:picker-case-key)))))
          (choice (completing-read prompt tags)))
     (unless (string-empty-p choice) choice)))
 

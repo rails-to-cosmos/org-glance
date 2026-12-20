@@ -2,10 +2,9 @@
 
 **Status:** **DONE** — shipped 2026-06-30. `org-glance-material:sync` no longer fans out to
 views; the save hot path is blob + WAL, views pull at their display boundary, and a new
-`org-glance-view.el` owns view coherence for every view type. The only follow-up left is the
-optional Phase 3 (in-place reparse, §"Secondary win").
+`org-glance-view.el` owns view coherence for every view type. Only optional Phase 3 remains (in-place reparse, §"Secondary win").
 
-> **Implementation note (2026-06-30, as built).** Shipped as designed; the as-built shape went a
+> **Implementation note (2026-06-30, as built).** The implementation went a
 > step deeper than §Design and was then tightened by a `/simplify` pass. This note is
 > authoritative over the exploration sections below (esp. §"What gets added" and §Staging, which
 > describe the lighter being fed by an optional idle tick — that option was dropped):

@@ -5,7 +5,7 @@
 Static review against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
 Candidate lines refer to [[file:../../src/data/org-glance-config.el][org-glance-config.el]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=
 and [[file:../../test/test-config.el][test-config.el]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
-This pass precedes the tree field change, interactive lookup removal and test strengthening.
+This review predates the tree field change, interactive lookup removal and stronger tests.
 The lead review owns execution, mutation attribution and live reload evidence.
 
 * Cost of another setting

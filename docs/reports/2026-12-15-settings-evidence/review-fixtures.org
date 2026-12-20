@@ -2,9 +2,9 @@
 #+date: 2026-12-15
 
 * Inputs
-Use a disposable directory and the reviewed checkout. Save the source blocks
-below as =live.el=, =fields.el= and =mutants.py= in the disposable directory.
-Run the commands from the checkout after =eask recompile=.
+Save the source blocks as =live.el=, =fields.el= and =mutants.py= in a
+disposable directory. From the reviewed checkout, run =eask recompile= before
+the commands below.
 
 #+begin_src sh
 git show 820372a12b8064728a50a63284c02d79a78113d6:src/data/org-glance-config.el > "$R/old-config.el"

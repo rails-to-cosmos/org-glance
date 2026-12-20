@@ -2,8 +2,8 @@
 #+date: 2026-12-15
 
 * Inputs and results
-I used a disposable copy of the integrated owner, its supporting source
-modules and tests. The [[file:integration-mutations.txt][attribution file]] lists each variant followed by
+I copied the integrated owner, supporting modules and tests to a disposable
+directory. The [[file:integration-mutations.txt][attribution file]] lists each variant followed by
 the tests that failed. The control passed all 13 selected tests. Sixteen
 of the seventeen variants failed at least one of those tests. The first
 fifteen variants from the [[file:review-fixtures.org][earlier fixtures]] were rerun with

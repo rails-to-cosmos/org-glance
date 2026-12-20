@@ -3,7 +3,7 @@
 
 * PASS
 I approve design, correctness and performance for release =1.65.3.0.20261215.0=.
-I verified all 21 file hashes in the [[file:2026-12-15-settings-evidence/release-manifest.json][release manifest]] and independently
+I checked all 21 file hashes in the [[file:2026-12-15-settings-evidence/release-manifest.json][release manifest]] and independently
 recomputed its fingerprint =6103f0d843ccc9fccb38f36d62c97aa68228f67d0a16db0ff71ed0a4ca2c44b8=.
 
 * Scope

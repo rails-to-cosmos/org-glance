@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Measure the current production code and an optional Git baseline with one driver."""
 
+from __future__ import annotations
+
 import argparse
 import io
 import json
@@ -17,14 +19,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def command(argv, **kwargs):
+def command(argv: list[str], **kwargs) -> str:
     result = subprocess.run(argv, cwd=ROOT, text=True, capture_output=True, **kwargs)
     if result.returncode:
         raise RuntimeError(f"{' '.join(map(str, argv))}\n{result.stdout}\n{result.stderr}")
     return result.stdout
 
 
-def prepare(destination, revision=None):
+def prepare(destination: Path, revision: str | None = None) -> list[str]:
     if revision:
         archive = subprocess.check_output(
             ['git', 'archive', revision, 'org-glance.el', 'src'], cwd=ROOT)
@@ -34,7 +36,11 @@ def prepare(destination, revision=None):
                 if member.isfile() and target.suffix in ('.el', '.py'):
                     target.resolve().relative_to(destination.resolve())
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(tree.extractfile(member).read())
+                    source = tree.extractfile(member)
+                    if source is None:
+                        raise ValueError(f"Missing archive contents for {member.name}")
+                    with source:
+                        target.write_bytes(source.read())
     else:
         for directory in (ROOT, ROOT / 'src/data', ROOT / 'src/view'):
             for source in directory.iterdir():
@@ -147,7 +153,7 @@ def compare(baseline, current):
     return result
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name', nargs='?', default='all')
     parser.add_argument('--baseline', help='Git commit whose production libraries are measured')

@@ -3,8 +3,8 @@
 
 * Scope and verdict
 The initial repair passes the [[file:2026-12-15-settings-03-receipt-red.org][three regressions]].
-Request changes for one redundant caller read and false greens in existing
-work tests. Final acceptance awaits the next candidate and timing comparison.
+Remove one redundant caller read and fix work tests that pass incorrectly.
+Defer acceptance until the next candidate and timing comparison.
 The baseline is [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
 
 - [[file:../../src/data/org-glance-config.el][Settings owner]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=.

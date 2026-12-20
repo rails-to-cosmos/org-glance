@@ -1,23 +1,16 @@
 #+TITLE: Single-parse metadata — reuse the from-string parse
 #+DATE: 2026-07-06
 
-Status: *done* · performance audit 2026-07-06 · part of
-[[file:2026-07-06-performance-audit.org][Performance audit]]
+Part of the 2026-07-06 [[file:2026-07-06-performance-audit.org][Performance audit]]
 
 Status: *done* · 2026-07-27 · suite 339/339, compile warning-free.
 
-*Measured outcome, correcting this proposal's own estimate.*  The build is now
-ONE org-mode pass instead of two (counted by a test:
-=metadata-build-parses-once= asserts exactly 1 and reads 2 with the change
-backed out).  But the wall-clock gain is *≈7%*, not the ≈2× estimated here:
-2000 builds of a representative headline went 8396 ms → 7786 ms.
-
-The estimate assumed the two passes cost the same.  They do not.  The second
-pass was a fresh =with-contents= buffer + =org-mode= init over a string the
-first pass had already set up; the expensive part -- =org-element-parse-buffer=
-inside =--buffer-links=, plus the four content scans -- happens exactly once
-either way.  What this removed is the redundant BUFFER SETUP, which is real and
-permanent (every save, every reindexed headline) but not half the cost.
+=metadata-build-parses-once= counts 1 Org pass after the change and 2
+without it. For 2000 builds, time fell from 8396 ms to 7786 ms (≈7%).
+The ≈2× estimate assumed equal costs. The second pass repeated only
+=with-contents= buffer setup and =org-mode= initialization. Both versions
+run =org-element-parse-buffer= inside =--buffer-links= and the four content
+scans once. Each save and reindexed headline now avoids the extra setup.
 
 * Context
 

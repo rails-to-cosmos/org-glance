@@ -3,12 +3,9 @@
 
 Status: *proposed* · feature 2026-07-09
 
-Three ideas from [[file:../../org-glance.org][org-glance.org]] want the same missing datum -- a per-day
-count keyed by when a headline was CLOSED: "CLOSED entries partition by closed
-day" (=org-glance.org:104=), the GitHub-style activity grid
-(=org-glance.org:261-271=), and a done-activity view.  The headline already
-parses CLOSED, but the metadata projection every view reads drops it, so no view
-can group or count by closed day today.
+Three [[file:../../org-glance.org][backlog items]] need counts by CLOSED date. These are day partitions
+(=org-glance.org:104=), an activity grid (=org-glance.org:261-271=) and a
+done-activity view. The parser reads CLOSED but the projection omits it.
 
 * Problem
 

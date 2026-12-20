@@ -5,15 +5,13 @@
 ## Pattern
 
 The 11 metadata fields (`id state title tags hash schedule deadline priority
-linked? propertized? encrypted?`) are hand-written **four times in strict
-parallel** in `org-glance-graph-v2.el`: struct slots, the
+linked? propertized? encrypted?`) require **four coordinated definitions** in `org-glance-graph-v2.el`: struct slots, the
 `org-glance-headline-v2:metadata` constructor, `serialize`, and `deserialize`
 — with per-field quirks scattered across them (flags coerce `(and … t)` on
 write and `(eq t …)` on read; JSON keys drop the `?`; `:tags` vectorizes).
-**Deserialize is the trap:** forget its line for a new field and the field is
-silently always-nil on read (indistinguishable from "needs reindex"); forget
-serialize and it is silently never persisted. Nothing errors — a silent
-data-skew bug class.
+Omitting a field from deserialization always returns nil, indistinguishable
+from a pending reindex. Omitting it from serialization loses its value.
+Neither omission signals an error.
 
 ## Files
 

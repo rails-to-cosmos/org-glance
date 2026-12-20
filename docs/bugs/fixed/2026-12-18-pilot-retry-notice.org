@@ -2,7 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On an opted-in disposable graph, change a Material title. Interrupt the
+Change a Material title in a disposable graph enrolled in the pilot. Interrupt the
 save after the final Snapshot rename and retry the pending publication.
 The retry completes the same receipt. No put appears in the pilot log,
 so a waiting peer can miss the edit.

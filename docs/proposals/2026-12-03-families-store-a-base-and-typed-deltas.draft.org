@@ -2,7 +2,7 @@
 #+DATE: 2026-12-03
 #+STATUS: draft
 
-Origin: user brainstorm. A family should store an initial Org text and
+The user proposed that each family store initial Org text and
 compact, atomic, reproducible deltas such as =(set-state "DONE")=, then
 compact them.
 

@@ -1,0 +1,23 @@
+[project]
+name = "org-glance-benchmarks"
+version = "0.1.0"
+description = "Benchmark drivers and regression tests for org-glance"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.ty.src]
+include = [
+    "tools/bench.py",
+    "tools/bench-picker-terminal.py",
+    "test/bench-clipboard.py",
+    "test/test-bench-driver.py",
+    "test/test-picker-terminal.py",
+]
+
+[dependency-groups]
+dev = [
+    "ty>=1.5.0",
+]

@@ -1,15 +1,13 @@
 #+TITLE: org-glance
 #+AUTHOR: Dmitry Akatov
 
-Local package installation: [[file:docs/component-install.org][component build and migration]].
-
-org-glance is a metadata layer, query engine, and keyboard-driven Emacs UI for
-[[https://orgmode.org/][Org]] headlines. Org files remain the source of truth; indexes and views are
-derived and rebuildable.
+org-glance indexes [[https://orgmode.org/][Org]] headlines for keyboard-driven search and editing in
+Emacs. Org files remain authoritative. You can rebuild indexes and views.
 
 * Install
 
-Add the package archives and install with =use-package=:
+For local builds, see [[file:docs/component-install.org][component build and migration]].
+To install from package archives, configure =use-package= as follows.
 
 #+begin_src emacs-lisp
 (add-to-list 'package-archives
@@ -28,7 +26,7 @@ The =rails-to-cosmos= archive supplies =org-glance= and
 
 * Try it
 
-Press =C-x j +=, choose a tag, and capture an ordinary Org headline:
+Press =C-x j +=, choose a tag and enter an Org headline.
 
 #+begin_src org
 ,* TODO [#A] Order coffee :errands:
@@ -37,7 +35,7 @@ SCHEDULED: <2026-09-23 Wed>
 Try the Ethiopian roast.
 #+end_src
 
-Finish with =C-c C-c=. Press =C-x j o= and choose =errands= to open its table:
+Save with =C-c C-c=. Press =C-x j o= and choose =errands= to open the table.
 
 #+begin_example
 | State | Title        | Scheduled       | Pri | Tags    |
@@ -45,7 +43,7 @@ Finish with =C-c C-c=. Press =C-x j o= and choose =errands= to open its table:
 | TODO  | Order coffee | <2026-09-23 Wed> | A   | errands |
 #+end_example
 
-The main actions work on the row at point or on rows selected with =m=:
+Actions apply to the current row or rows marked with =m=.
 
 | Key               | Action                                      |
 |-------------------+---------------------------------------------|

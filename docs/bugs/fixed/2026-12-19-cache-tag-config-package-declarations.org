@@ -2,9 +2,9 @@
 #+DATE: 2026-12-19
 #+STATUS: fixed
 
-Install the packed org-glance release with =package-install-file= and
-=byte-compile-error-on-warn= set to =t= on GNU Emacs 30.1. Use a fresh
-=HOME= with the package dependencies already available. On Linux
+In a fresh =HOME= with dependencies installed, use GNU Emacs 30.1. Set
+=byte-compile-error-on-warn= to =t= and install the packed org-glance release
+using =package-install-file=. On Linux
 aarch64, after moving the refresh worker declaration, compilation
 stopped at =org-glance-tag-config:declaration-keywords=. A diagnostic run
 reported the same missing definition for =org-glance-tag-config:todo-declarations=.

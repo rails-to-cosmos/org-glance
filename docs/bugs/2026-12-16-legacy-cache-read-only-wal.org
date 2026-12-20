@@ -2,7 +2,7 @@
 #+DATE: 2026-12-16
 #+STATUS: fixed
 
-On macOS arm64 with Emacs 31.2 and SQLite 3.54.0, opening a graph can fail to import committed Rows from a legacy cache. The read-only attachment raises =sqlite-error "unable to open database file"= before migration can inspect the schema. [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L175][src/data/org-glance-cache.el:175]] performs this attachment during [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L2416][graph opening at src/data/org-glance-cache.el:2416]].
+On macOS arm64 with Emacs 31.2 and SQLite 3.54.0, graph startup can omit committed Rows from a legacy cache. The read-only attachment raises =sqlite-error "unable to open database file"= before migration can inspect the schema. [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L175][src/data/org-glance-cache.el:175]] performs this attachment during [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L2416][graph opening at src/data/org-glance-cache.el:2416]].
 
 * Reproduction
 

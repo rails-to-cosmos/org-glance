@@ -4,7 +4,7 @@
 * Candidate
 - [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][Baseline 16044a2]] to [[file:../../src/data/org-glance-config.el][org-glance-config.el]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=, 774 to 790 lines.
 - [[file:../../test/test-config.el][test-config.el]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=, 1,039 to 1,106 lines.
-- Static review of settings reuse and caller work. Build, run and mutation evidence belongs to the separate verification passes.
+- Static review covers settings reuse and caller work. Separate passes verify builds, execution and mutations.
 
 * Cross-module review
 No eligible generalization. The settings owner checks live observations and validated receipts with one predicate. Its =--prepare= builds both fingerprints and =--publish= handles successful refresh and recovered settings. The caller requests cache reconciliation after successful refresh only. The [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][layout receipt contract]] keeps the private pair separate from the public snapshot.
