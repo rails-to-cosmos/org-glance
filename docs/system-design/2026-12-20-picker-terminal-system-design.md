@@ -131,54 +131,120 @@ without edits. Direct access to the committed index excluded graph startup,
 user configuration and physical display. These measurements predate the
 progress bar.
 
-Both charts start at the prefix key and end at the first visible prompt.
-Each row represents an independent run. Labels give milliseconds and bars
-round to whole milliseconds. The axes use different scales.
+Each chart compares the same command before and after candidate reuse.
+Read each section from top to bottom. Stages run consecutively from the
+Transient prefix through cancellation. **First visible prompt** is the
+end of Display. The last two stages measure responsiveness after it appears.
+
+| Stage | Ends when |
+| --- | --- |
+| Menu | Emacs displays the Transient menu after `C-x j`. |
+| Dispatch | The suffix command reaches its pre-command hook. |
+| Prepare | The picker calls `completing-read`. |
+| Display | Vertico displays the initial choices. |
+| First input | Vertico displays the results for `z`. |
+| Exit | After `C-g`, Emacs returns to the outer command loop and redisplays. |
+
+Labels show stage durations in **milliseconds**. The horizontal axis uses
+**microseconds** to retain submillisecond dispatch times in Mermaid.
+Each pair shares a scale. Very short bars can be narrower than a pixel.
+Intervals include any delay between key groups.
 
 #### Cold prompts
 
-Each bar shows one observation. Both versions decoded 5,483 records per
-command. Overview took longer in this sample. Single runs cannot establish
-a change in cold latency.
+Each section shows one run. Both versions decoded 5,483 records per
+command. Preparation dominated all three runs. Overview took longer in
+this sample. Single runs cannot establish a change in cold latency.
+
+Times below are cumulative milliseconds from the prefix key, before → after.
+
+| Command | First display | First input | Exit |
+| --- | ---: | ---: | ---: |
+| Open | 1243.7 → 850.7 | 1252.4 → 858.6 | 1254.2 → 860.6 |
+| Overview | 496.6 → 510.8 | 497.8 → 512.0 | 498.8 → 512.9 |
+| Materialize | 1234.5 → 943.9 | 1241.1 → 952.6 | 1242.3 → 953.9 |
+
+##### Open (`C-x j j`)
 
 ```mermaid
 gantt
-    title Cold prompts — elapsed seconds
+    title Cold Open — elapsed microseconds
     dateFormat x
-    axisFormat %S.%L
+    axisFormat %Q
+    tickInterval 2minute
     todayMarker off
-    section Open
-    Before 1243.7 ms :done, t00, 0, 1244ms
-    After 850.7 ms :active, t01, 0, 851ms
-    section Overview
-    Before 496.6 ms :done, t10, 0, 497ms
-    After 510.8 ms :active, t11, 0, 511ms
-    section Materialize
-    Before 1234.5 ms :done, t20, 0, 1235ms
-    After 943.9 ms :active, t21, 0, 944ms
+    section Before
+    Menu 7.951 ms :done, t00, 0, 7951ms
+    Dispatch 0.124 ms :done, t01, after t00, 124ms
+    Prepare 1231.130 ms :done, t02, after t01, 1231130ms
+    Display 4.459 ms :done, t03, after t02, 4459ms
+    First input 8.688 ms :done, t04, after t03, 8688ms
+    Exit 1.882 ms :done, t05, after t04, 1882ms
+    section After
+    Menu 7.908 ms :active, t10, 0, 7908ms
+    Dispatch 0.213 ms :active, t11, after t10, 213ms
+    Prepare 838.466 ms :active, t12, after t11, 838466ms
+    Display 4.147 ms :active, t13, after t12, 4147ms
+    First input 7.841 ms :active, t14, after t13, 7841ms
+    Exit 2.058 ms :active, t15, after t14, 2058ms
+```
+
+##### Overview (`C-x j o`)
+
+```mermaid
+gantt
+    title Cold Overview — elapsed microseconds
+    dateFormat x
+    axisFormat %Q
+    tickInterval 2minute
+    todayMarker off
+    section Before
+    Menu 8.097 ms :done, t00, 0, 8097ms
+    Dispatch 0.216 ms :done, t01, after t00, 216ms
+    Prepare 486.536 ms :done, t02, after t01, 486536ms
+    Display 1.752 ms :done, t03, after t02, 1752ms
+    First input 1.243 ms :done, t04, after t03, 1243ms
+    Exit 0.956 ms :done, t05, after t04, 956ms
+    section After
+    Menu 8.681 ms :active, t10, 0, 8681ms
+    Dispatch 0.234 ms :active, t11, after t10, 234ms
+    Prepare 500.114 ms :active, t12, after t11, 500114ms
+    Display 1.758 ms :active, t13, after t12, 1758ms
+    First input 1.220 ms :active, t14, after t13, 1220ms
+    Exit 0.939 ms :active, t15, after t14, 939ms
+```
+
+##### Materialize (`C-x j m`)
+
+```mermaid
+gantt
+    title Cold Materialize — elapsed microseconds
+    dateFormat x
+    axisFormat %Q
+    tickInterval 2minute
+    todayMarker off
+    section Before
+    Menu 7.958 ms :done, t00, 0, 7958ms
+    Dispatch 0.135 ms :done, t01, after t00, 135ms
+    Prepare 1222.156 ms :done, t02, after t01, 1222156ms
+    Display 4.279 ms :done, t03, after t02, 4279ms
+    First input 6.535 ms :done, t04, after t03, 6535ms
+    Exit 1.254 ms :done, t05, after t04, 1254ms
+    section After
+    Menu 8.668 ms :active, t10, 0, 8668ms
+    Dispatch 0.185 ms :active, t11, after t10, 185ms
+    Prepare 928.863 ms :active, t12, after t11, 928863ms
+    Display 6.189 ms :active, t13, after t12, 6189ms
+    First input 8.682 ms :active, t14, after t13, 8682ms
+    Exit 1.285 ms :active, t15, after t14, 1285ms
 ```
 
 #### Warm prompts
 
-Each bar shows the median of six repeats. Candidate order matched and
-no warm prompt decoded metadata.
-
-```mermaid
-gantt
-    title Warm prompts — elapsed milliseconds
-    dateFormat x
-    axisFormat %L
-    todayMarker off
-    section Open
-    Before 81.5 ms :done, t00, 0, 81ms
-    After 14.5 ms :active, t01, 0, 14ms
-    section Overview
-    Before 92.3 ms :done, t10, 0, 92ms
-    After 13.1 ms :active, t11, 0, 13ms
-    section Materialize
-    Before 87.3 ms :done, t20, 0, 87ms
-    After 14.7 ms :active, t21, 0, 15ms
-```
+Each boundary is the median cumulative time across six repeats. Subtract
+adjacent boundaries to obtain the displayed stage durations. This preserves
+the median prompt and exit times, subject to rounding. Both versions
+returned the same ordered candidates with zero warm metadata decodes.
 
 Warm medians below include all time from the prefix key to each event,
 in milliseconds, before → after.
@@ -188,3 +254,75 @@ in milliseconds, before → after.
 | Open | 1,811 | 81.5 → 14.5 | 87.1 → 20.0 | 90.3 → 21.3 |
 | Overview | 149 | 92.3 → 13.1 | 93.5 → 14.2 | 94.4 → 15.2 |
 | Materialize | 2,606 | 87.3 → 14.7 | 93.7 → 21.1 | 95.0 → 22.3 |
+
+##### Open (`C-x j j`)
+
+```mermaid
+gantt
+    title Warm Open — elapsed microseconds
+    dateFormat x
+    axisFormat %Q
+    todayMarker off
+    section Before
+    Menu 6.487 ms :done, t00, 0, 6487ms
+    Dispatch 0.175 ms :done, t01, after t00, 175ms
+    Prepare 72.051 ms :done, t02, after t01, 72051ms
+    Display 2.744 ms :done, t03, after t02, 2744ms
+    First input 5.619 ms :done, t04, after t03, 5619ms
+    Exit 3.185 ms :done, t05, after t04, 3185ms
+    section After
+    Menu 9.629 ms :active, t10, 0, 9629ms
+    Dispatch 0.229 ms :active, t11, after t10, 229ms
+    Prepare 2.035 ms :active, t12, after t11, 2035ms
+    Display 2.600 ms :active, t13, after t12, 2600ms
+    First input 5.522 ms :active, t14, after t13, 5522ms
+    Exit 1.247 ms :active, t15, after t14, 1247ms
+```
+
+##### Overview (`C-x j o`)
+
+```mermaid
+gantt
+    title Warm Overview — elapsed microseconds
+    dateFormat x
+    axisFormat %Q
+    todayMarker off
+    section Before
+    Menu 9.291 ms :done, t00, 0, 9291ms
+    Dispatch 0.137 ms :done, t01, after t00, 137ms
+    Prepare 81.134 ms :done, t02, after t01, 81134ms
+    Display 1.735 ms :done, t03, after t02, 1735ms
+    First input 1.181 ms :done, t04, after t03, 1181ms
+    Exit 0.967 ms :done, t05, after t04, 967ms
+    section After
+    Menu 10.666 ms :active, t10, 0, 10666ms
+    Dispatch 0.134 ms :active, t11, after t10, 134ms
+    Prepare 0.816 ms :active, t12, after t11, 816ms
+    Display 1.473 ms :active, t13, after t12, 1473ms
+    First input 1.131 ms :active, t14, after t13, 1131ms
+    Exit 0.932 ms :active, t15, after t14, 932ms
+```
+
+##### Materialize (`C-x j m`)
+
+```mermaid
+gantt
+    title Warm Materialize — elapsed microseconds
+    dateFormat x
+    axisFormat %Q
+    todayMarker off
+    section Before
+    Menu 6.519 ms :done, t00, 0, 6519ms
+    Dispatch 0.165 ms :done, t01, after t00, 165ms
+    Prepare 77.656 ms :done, t02, after t01, 77656ms
+    Display 2.912 ms :done, t03, after t02, 2912ms
+    First input 6.410 ms :done, t04, after t03, 6410ms
+    Exit 1.320 ms :done, t05, after t04, 1320ms
+    section After
+    Menu 9.624 ms :active, t10, 0, 9624ms
+    Dispatch 0.227 ms :active, t11, after t10, 227ms
+    Prepare 2.190 ms :active, t12, after t11, 2190ms
+    Display 2.680 ms :active, t13, after t12, 2680ms
+    First input 6.331 ms :active, t14, after t13, 6331ms
+    Exit 1.259 ms :active, t15, after t14, 1259ms
+```
