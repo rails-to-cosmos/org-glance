@@ -9,6 +9,12 @@ import stat
 import sys
 import time
 
+IO_TIMEOUT_SECONDS = 5
+POLL_SECONDS = 0.05
+MAX_SECRET_BYTES = 16 * 1024 * 1024
+WRITE_CHUNK_BYTES = 4096
+PR_SET_DUMPABLE = 4
+
 
 class Deadline:
     def __init__(self, seconds, clock=None):
@@ -21,7 +27,7 @@ class Deadline:
 
 class Secret:
     def __init__(self, size):
-        if not 0 <= size <= 16 * 1024 * 1024:
+        if not 0 <= size <= MAX_SECRET_BYTES:
             raise ValueError("Unsupported clipboard size")
         self.size = size
         self.memory = mmap.mmap(-1, max(1, size),
@@ -35,14 +41,14 @@ class Secret:
             raise OSError("Cannot lock clipboard memory")
 
     def read(self, fd):
-        deadline = Deadline(5)
+        deadline = Deadline(IO_TIMEOUT_SECONDS)
         offset = 0
         os.set_blocking(fd, False)
         with memoryview(self.memory) as view:
             while offset < self.size:
                 if not deadline.remaining():
                     raise TimeoutError("Clipboard input timed out")
-                if not select.select([fd], [], [], min(.05, deadline.remaining()))[0]:
+                if not select.select([fd], [], [], min(POLL_SECONDS, deadline.remaining()))[0]:
                     continue
                 with view[offset:self.size] as part:
                     count = os.readv(fd, [part])
@@ -65,12 +71,12 @@ def send_fd(fd, data, deadline):
         os.set_blocking(fd, False)
         offset = 0
         while offset < len(data) and deadline.remaining():
-            if not select.select([], [fd], [], min(.05, deadline.remaining()))[1]:
+            if not select.select([], [fd], [], min(POLL_SECONDS, deadline.remaining()))[1]:
                 continue
             if not deadline.remaining():
                 break
             try:
-                offset += os.write(fd, data[offset:offset + 4096])
+                offset += os.write(fd, data[offset:offset + WRITE_CHUNK_BYTES])
             except BlockingIOError:
                 continue
     except (BrokenPipeError, OSError):
@@ -82,7 +88,7 @@ def send_fd(fd, data, deadline):
 def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     libc = ctypes.CDLL(None)
-    if libc.prctl(4, 0, 0, 0, 0) != 0:
+    if libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
         raise OSError("Cannot disable process dumps")
     backend, size, seconds, token = sys.argv[1:]
     size, seconds = int(size), float(seconds)

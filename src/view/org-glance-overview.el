@@ -27,6 +27,11 @@
 (declare-function org-glance-capture "org-glance-capture")
 (declare-function org-glance-capture:completing-read-tag "org-glance-capture")
 
+(defconst org-glance-overview--spec-prefix-length 12)
+(defconst org-glance-overview--header-slack-bytes 16)
+(defconst org-glance-overview--agenda-start "-7d")
+(defconst org-glance-overview--agenda-days 21)
+
 (defconst org-glance-overview:header
   "#    -*- mode: org; mode: org-glance-overview -*-\n#+TITLE: org-glance overview\n\n"
   "Prop-line header written at the top of the overview file.")
@@ -41,7 +46,7 @@ chars of the SHA-1 of its `org-glance-filter:identity'.
      ((null spec) "all")
      ((org-glance-filter:transient? spec) nil)   ; :where / relation views: never cached
      (t (substring (secure-hash 'sha1 (org-glance-filter:identity spec))
-                   0 12)))))
+                   0 org-glance-overview--spec-prefix-length)))))
 
 (cl-defun org-glance-overview--spec-sidecar (file)
   "Return the publication manifest path for anchor or artifact FILE."
@@ -274,7 +279,7 @@ Exports themselves are immutable artifacts resolved through the SPEC manifest."
   "Non-nil if FILE begins with the prop-line of `org-glance-overview:header'."
   (let ((prop-line (car (s-lines org-glance-overview:header))))
     (with-temp-buffer
-      (insert-file-contents file nil 0 (+ 16 (length prop-line)))
+      (insert-file-contents file nil 0 (+ org-glance-overview--header-slack-bytes (length prop-line)))
       (looking-at-p (regexp-quote prop-line)))))
 
 (cl-defun org-glance-overview:write (graph &optional filter)
@@ -611,7 +616,8 @@ the ambient `org-glance-filter-spec'; interactively, read it (empty = none).
          (org-agenda-files (list file))
          (org-agenda-start-on-weekday nil)
          (org-agenda-overriding-header "org-glance agenda"))
-    (org-agenda-list nil "-7d" 21)))
+    (org-agenda-list nil org-glance-overview--agenda-start
+                     org-glance-overview--agenda-days)))
 
 (provide 'org-glance-overview)
 ;;; org-glance-overview.el ends here

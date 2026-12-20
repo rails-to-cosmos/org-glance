@@ -1299,7 +1299,10 @@
                  (setq scheduled args)
                  'inventory-timer)))
       (org-glance-cache--start-inventory-timer nil)
-      (should (equal '(1 2.5 org-glance-cache--inventory-tick) scheduled)))))
+      (should (equal scheduled
+                     (list org-glance-cache--inventory-start-delay-seconds
+                           org-glance-cache-notification-interval
+                           #'org-glance-cache--inventory-tick))))))
 
 (ert-deftest org-glance-test:inventory-tick-prioritizes-an-external-hint ()
   "A pending relay wakes the isolated worker without waiting for its throttle."

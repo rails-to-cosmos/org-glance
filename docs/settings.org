@@ -73,6 +73,16 @@ can override saved Customize values. See [[file:guide.org::*Customize][Customize
 | [[file:../src/view/org-glance-material.el][Completed repeats]] | Drawer property =ORG_GLANCE_REPEAT_HISTORY_DEPTH= → =org-glance-repeat-history-depth= → 0. |
 | [[file:../src/data/org-glance-graph.el][Storage on creation]] | The exact =notification= tag or any matching tag with =storage= set to =local= requires local storage. Policy changes leave existing families in place. |
 
+* Experimental title delivery
+
+Set =org-glance-change-log-pilot-directory= to one disposable graph’s
+absolute directory before =org-glance-init=. To select your configured
+graph, use =(setq org-glance-change-log-pilot-directory org-glance-directory)=
+after setting =org-glance-directory=. The default =nil= keeps ordinary
+delivery. Restart Emacs after changing the option.
+
+Glance publishes both kinds of notice automatically. See the [[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]] for delivery limits.
+
 * Workflow and Org context
 
 The [[file:../src/data/org-glance-config.el][shared decoder]] reads =todoCycles=, =tags= and =workflowGraphTags=.

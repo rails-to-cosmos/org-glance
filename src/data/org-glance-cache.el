@@ -44,6 +44,9 @@
 (defconst org-glance-cache:version 12
   "Private org-glance cache schema version.")
 
+(defconst org-glance-cache--legacy-shared-version 6)
+(defconst org-glance-cache--first-configuration-version 10)
+
 (defconst org-glance-cache--log-cursor-table "org_glance_change_log_cursor_v1"
   "Machine-local table for committed change-log offsets.")
 
@@ -109,6 +112,10 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
 
 (defvar org-glance-cache--classification-settings nil
   "Shared settings pinned for the current classified read.")
+
+(defconst org-glance-cache--classification-context-limit 128)
+(defconst org-glance-cache--classification-entry-limit 32768)
+(defconst org-glance-cache--classification-frame-limit 8)
 
 (defvar org-glance-cache--classification-contexts nil
   "Org TODO regexps memoized by heading scope on the leased reader.")
@@ -218,7 +225,8 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
           (unwind-protect
               (progn
                 (org-glance-cache--attach-legacy db legacy directory)
-                (when (= 6 (caar (sqlite-select db "PRAGMA legacy.user_version")))
+                (when (= org-glance-cache--legacy-shared-version
+                         (caar (sqlite-select db "PRAGMA legacy.user_version")))
                   (sqlite-execute db "VACUUM legacy INTO ?" (vector stage))
                   (sqlite-close db)
                   (setq db (sqlite-open stage))
@@ -323,7 +331,9 @@ arguments in the same immediate transaction."
 
 (defun org-glance-cache--ensure-log-cursor-table (db)
   "Install DB's private log cursor table."
-  (sqlite-execute db "CREATE TABLE IF NOT EXISTS org_glance_change_log_cursor_v1 (segment TEXT NOT NULL PRIMARY KEY, byte_offset INTEGER NOT NULL CHECK(typeof(byte_offset)='integer' AND byte_offset BETWEEN 0 AND 65536))"))
+  (sqlite-execute
+   db (format "CREATE TABLE IF NOT EXISTS org_glance_change_log_cursor_v1 (segment TEXT NOT NULL PRIMARY KEY, byte_offset INTEGER NOT NULL CHECK(typeof(byte_offset)='integer' AND byte_offset BETWEEN 0 AND %d))"
+              org-glance-change-log:segment-limit)))
 
 (cl-defun org-glance-cache:consume-log-segment (graph segment bytes &optional committed)
   "Consume a verified prefix of bounded SEGMENT BYTES for GRAPH.
@@ -1490,6 +1500,8 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
   "Return non-nil when GRAPH's committed cache uses its current configuration."
   (eq 'current (org-glance-cache--configuration-state graph)))
 
+(defconst org-glance-cache--refresh-poll-seconds 0.1)
+
 (defcustom org-glance-cache-refresh-wait-timeout 5
   "Maximum seconds to wait when an operation needs a refresh to finish."
   :type 'number
@@ -1510,7 +1522,7 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
           (org-glance-cache-refresh-wait-timeout
            (user-error "%s" org-glance-cache--refresh-timeout-message))
         (while (process-live-p active)
-          (accept-process-output active 0.1))))))
+          (accept-process-output active org-glance-cache--refresh-poll-seconds))))))
 
 (cl-defun org-glance-cache--inventory-proof-current-p (graph)
   "Return non-nil when GRAPH's last directory-entry proof remains current."
@@ -1827,7 +1839,8 @@ Preserve admitted evidence; reconstruct pre-configuration projections."
                   (org-glance-cache--require-supported-version db)
                 (sqlite-close db))))))
     (cond
-     ((or (null version) (< version 10)) (org-glance-cache:recover graph))
+     ((or (null version) (< version org-glance-cache--first-configuration-version))
+      (org-glance-cache:recover graph))
      ((< version org-glance-cache:version)
       (org-glance-cache--with-staged-generation
        graph (lambda () (org-glance-cache--with-db graph #'ignore)))))))
@@ -2169,7 +2182,8 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
   "Return Org's TODO regexp and its heading match for SCOPE."
   (or (gethash scope org-glance-cache--classification-contexts)
       (progn
-        (when (>= (hash-table-count org-glance-cache--classification-contexts) 128)
+        (when (>= (hash-table-count org-glance-cache--classification-contexts)
+                  org-glance-cache--classification-context-limit)
           (clrhash org-glance-cache--classification-contexts))
         (let* ((declarations (cdr scope))
                (file (org-glance-tag-config:declaration-keywords declarations))
@@ -2226,7 +2240,7 @@ CONFIGURATION-INDEPENDENT bypasses dependency validation."
                   :scope (cons (and usable (aref heading 2)) declarations)
                   :source-state (or (if source (aref source 0)
                                      (org-glance-headline-metadata:state base)) ""))))))
-        (when (< (hash-table-count entries) 32768)
+        (when (< (hash-table-count entries) org-glance-cache--classification-entry-limit)
           (puthash payload entry entries))
         entry))))
 
@@ -2799,6 +2813,8 @@ Return the number of families folded."
                      (org-glance-cache--project-edges db metadata))))
                 (+ (length changed) (length legacy-metadata))))))))))))
 
+(defconst org-glance-cache--inventory-start-delay-seconds 1)
+
 (defvar org-glance-cache--inventory-timer nil
   "Timer that reconciles immutable inventories for open graphs.")
 
@@ -2980,6 +2996,9 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
 (defvar org-glance-cache-change-log-commit-functions nil
   "Functions called with graph and changed IDs after pilot catch-up.")
 
+(defconst org-glance-cache--change-log-poll-seconds 0.065
+  "Initial delay and interval in seconds for change-log polling.")
+
 (defvar org-glance-cache--change-log-timer nil
   "Timer polling the selected change-log graph.")
 
@@ -3006,10 +3025,10 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
       (org-glance-graph--notify-commit graph changed)
       (run-hook-with-args 'org-glance-cache-change-log-commit-functions graph changed))))
 
-(defun org-glance-cache--change-log-tick ()
-  "Poll the selected live graph."
-  (when-let* ((selected (getenv "GLANCE_CHANGE_LOG_PILOT"))
-              (graph (gethash (file-name-as-directory selected) org-glance-graph:list)))
+(defun org-glance-cache--change-log-tick (directory)
+  "Poll the verified graph registered under DIRECTORY."
+  (when-let* ((graph (gethash directory org-glance-graph:list))
+              ((org-glance-change-log:pilot-p directory)))
     (org-glance--with-demoted-errors "org-glance: change-log poll: %S"
       (org-glance-cache--poll-change-log graph))))
 
@@ -3028,9 +3047,12 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
       (if cold
           (org-glance-cache:bootstrap-log-cache graph capture)
 	(org-glance-cache:reconcile-log-cache graph capture))
-      (unless (timerp org-glance-cache--change-log-timer)
-	(setq org-glance-cache--change-log-timer
-              (run-with-timer 0.065 0.065 #'org-glance-cache--change-log-tick))))))
+      (when (timerp org-glance-cache--change-log-timer)
+        (cancel-timer org-glance-cache--change-log-timer))
+      (setq org-glance-cache--change-log-timer
+            (run-with-timer org-glance-cache--change-log-poll-seconds
+                            org-glance-cache--change-log-poll-seconds
+                            #'org-glance-cache--change-log-tick root)))))
 
 (cl-defun org-glance-cache--refresh-on-open (graph)
   "Refresh GRAPH according to the current startup execution policy."
@@ -3058,7 +3080,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
   "Start the session-wide immutable-family inventory timer."
   (unless (timerp org-glance-cache--inventory-timer)
     (setq org-glance-cache--inventory-timer
-          (run-with-timer 1 org-glance-cache-notification-interval
+          (run-with-timer org-glance-cache--inventory-start-delay-seconds
+                          org-glance-cache-notification-interval
                           #'org-glance-cache--inventory-tick))))
 
 (defconst org-glance-cache--visible-family-projection
@@ -3135,7 +3158,8 @@ Keep the first stored row, matching the ordinary point-read policy."
              (org-glance-cache--decoded-records (make-hash-table :test #'equal))
              (rows (funcall select db)))
         (setq frame (list (mapcar (lambda (row) (gethash row org-glance-cache--classification-bases)) rows)))
-        (when (>= (hash-table-count frames) 8) (clrhash frames))
+        (when (>= (hash-table-count frames) org-glance-cache--classification-frame-limit)
+          (clrhash frames))
         (puthash key frame frames)))
     (if org-glance-cache--context-receipts
         (org-glance-cache--classify-frame-entries (car frame))

@@ -5,6 +5,12 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.70.0.0.20261220.0
+
+** Changed
+
+- Set =org-glance-change-log-pilot-directory= before =org-glance-init= to enable experimental title delivery for one graph. This option replaces =GLANCE_CHANGE_LOG_PILOT=.
+
 * 1.69.0.0.20261220.0
 
 ** Changed

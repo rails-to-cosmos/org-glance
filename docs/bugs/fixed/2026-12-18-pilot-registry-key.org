@@ -2,13 +2,12 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-Set =GLANCE_CHANGE_LOG_PILOT= to a disposable graph's canonical absolute
-path. Open it, deliver a valid peer Snapshot and put, and call
-=org-glance-cache--change-log-tick=. The timer is active but the
-segment has no committed position.
+Set =org-glance-change-log-pilot-directory= to the absolute path of a
+disposable graph. Open it, deliver a valid peer Snapshot and put, and
+let the timer fire. Before the fix, the segment had no committed position.
 
 The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-graph.el#L283-L288][graph lookup at src/data/org-glance-graph.el:283–288]] uses a directory
 key ending in a slash. A direct lookup using the selected path omitted
-that slash. The timer now uses =file-name-as-directory=. The
+that slash. The timer receives the verified graph’s registry key at startup. The
 =org-glance-change-log-wire-pilot-reopen= regression calls the real
 timer callback and checks both committed offset and title.

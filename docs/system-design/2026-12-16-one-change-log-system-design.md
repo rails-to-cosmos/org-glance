@@ -189,11 +189,6 @@ changes from that session, and its log consumer can also verify peer
 notices when an opted-in writer supplies them. The autosync,
 configuration and inventory watchers continue to run.
 
-An unset `GLANCE_CHANGE_LOG_PILOT` selects Glance's default dual
-delivery. Set it to `0` and restart Glance to use legacy delivery alone.
-A canonical graph path selects the isolated proof mode for that graph.
-Glance uses legacy delivery for other roots when that selection is set.
-
 ## Paired Linux gate
 
 Leave Glance on its defaults. Select the disposable graph only in org-glance.
@@ -212,8 +207,9 @@ Read the numbered actions in Glance’s `test/interop/change-log-title.mjs`.
 
 ## Try a paired title edit on a disposable graph
 
-Start both clients with `GLANCE_CHANGE_LOG_PILOT` set to the absolute
-canonical directory of the same disposable graph. Open “Book train” in
+In Emacs, set `org-glance-change-log-pilot-directory` to the disposable
+graph’s absolute directory before `org-glance-init`. The timer uses the
+verified graph’s canonical registry key. Open “Book train” in
 Emacs Material and Main. In Glance send `set-title` for that managed
 Headline with the title “Book night train”. Glance commits a child
 Snapshot, then adds a bounded `put` notice. The next Emacs poll verifies
@@ -231,7 +227,7 @@ projections remain part of each write.
 The writer incarnation is unique to the writer process. Each scope
 stores segments below `.org-glance/log` or `.org-glance/local/log`.
 The first segment is `00000000.jsonl`. A writer rolls to a new segment
-before adding bytes past 65,536. The pilot polls every 65 ms. Readers
+before adding bytes past 65,536. Emacs polls every 65 ms (`org-glance-cache--change-log-poll-seconds`). Readers
 skip settled file identities and revisit held records on later ticks.
 They skip their current writer incarnation during steady polling
 because each save publishes its own local changes. Startup still
@@ -240,13 +236,11 @@ retires its writer incarnations so their earlier notices can replay.
 A torn tail or missing payload holds its segment while other segments
 can advance.
 
-The pilot's Glance watcher replaces the ordinary WAL tail, autosync,
-configuration and filesystem watch, and periodic inventory reconciliation.
 Emacs bypasses legacy external notification polling and periodic inventory
 reconciliation for the selected graph. The local org-glance metadata WAL
 continues to record its own commits. The exercised directions are Glance's
-managed `set-title` and the existing Material save path. Restart both
-clients with `GLANCE_CHANGE_LOG_PILOT` unset to restore ordinary delivery.
+managed `set-title` and the existing Material save path. To restore
+defaults, set `org-glance-change-log-pilot-directory` to `nil` and restart Emacs.
 
 Start or restart through source verification. Glance builds Main from
 the verified census rows. If the startup drain advanced a position,

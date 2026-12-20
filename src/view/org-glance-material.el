@@ -68,7 +68,7 @@
   "Return GRAPH's (TOTAL . CANDIDATES) accepted by FILTER.
 Allow 64 MiB of allocation between collections during picker preparation."
   (cl-check-type graph org-glance-graph)
-  (let* ((gc-cons-threshold (max gc-cons-threshold (* 64 1024 1024)))
+  (let* ((gc-cons-threshold (max gc-cons-threshold org-glance-view:picker-gc-threshold-bytes))
          (org-done-keywords (org-glance--done-keywords))
          (metas (org-glance-cache:headlines graph)))
     (cons (length metas) (org-glance-material--candidates metas filter))))
@@ -1749,6 +1749,8 @@ any draft whose publication fails."
       (when (and (not existing) (not (org-glance-material--outstanding-p buffer)))
         (org-glance--discard-buffer buffer)))))
 
+(defconst org-glance-material--referrer-preview-width 30)
+
 (cl-defun org-glance-material:delete (graph id)
   "Tombstone headline ID in GRAPH after confirmation; return t when deleted.
 The prompt names referrers and unsaved edits; ID's open buffer is discarded
@@ -1765,7 +1767,9 @@ and views flagged stale."
            (if referrers
                (format "Delete \"%s\"? %d headline(s) reference it (%s) -- their links will dangle"
                        title (length referrers)
-                       (s-join ", " (mapcar (lambda (r) (s-truncate 30 r)) referrers)))
+                       (s-join ", " (mapcar (lambda (title)
+                                             (s-truncate org-glance-material--referrer-preview-width title))
+                                           referrers)))
              (format "Delete \"%s\"?" title))
            (if (and buf (org-glance-material--outstanding-p buf))
                " (its open buffer has UNSAVED edits or pending publication, which will be discarded)"
@@ -1824,9 +1828,9 @@ The blob is copied verbatim minus ORG_GLANCE_HASH; snapshots stay behind."
             (cookie (when value
                       (unless (and (integerp value)
                                    (<= org-priority-highest value org-priority-lowest)
-                                   (or (<= 0 value 64) (<= ?A value ?Z)))
+                                   (<= 0 value ?Z))
                         (user-error "Invalid priority: %s" priority))
-                      (if (<= value 64)
+                      (if (< value ?A)
                           (number-to-string value)
                         (char-to-string value)))))
        (org-glance-headline--goto-priority headline)
