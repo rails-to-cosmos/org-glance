@@ -3,10 +3,9 @@
 
 Status: *living index* · performance audit 2026-07-06
 
-A deep-dive audit (per-subsystem analysis + adversarial verification of each
-finding) of where org-glance spends time at realistic scale (10^2–10^4
-headlines, frequent save→refresh, occasional bulk/reindex). This file is the
-entry point; each non-trivial optimization has its own proposal, linked below.
+The audit tested each subsystem and challenged each finding at 10^2–10^4
+headlines with frequent save→refresh cycles and occasional bulk operations
+or reindexing. Linked proposals cover individual optimizations.
 
 * Three structural themes
 

@@ -1,8 +1,8 @@
 # Managed-family change-log wire
 
-History determines visible Headline versions. A hint tells a reader which
-family to check. Both clients support caller-supplied segments and a
-graph-specific title delivery pilot.
+History determines which Headline versions appear. Hints identify families
+to check. Both clients accept caller-supplied segments and support the title
+delivery pilot per graph.
 
 ## You save a headline while a peer edits it
 

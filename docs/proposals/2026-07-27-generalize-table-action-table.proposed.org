@@ -5,8 +5,7 @@ Status: *proposed*.
 
 * Problem
 
-Every table view declares its action vocabulary *twice*, in two functions,
-joined only by an untyped string:
+Each table view declares actions in two functions linked by an untyped string.
 
 - [[file:../../src/view/org-glance-table.el][=table.el:161-177=]] — the =actions= cell of =--spec=: 17 rows of
   =((key . K) (command . C) (label . L))=

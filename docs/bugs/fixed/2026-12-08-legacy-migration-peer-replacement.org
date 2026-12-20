@@ -1,8 +1,8 @@
 #+TITLE: Legacy migration could delete a peer replacement
 #+STATUS: fixed
 
-At [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]], a writer could replace =data.org= between migration's immutable
-publication and its deletion of the legacy pathname. That replacement vanished.
+At [[https://github.com/rails-to-cosmos/org-glance/commit/692b48e3f8e2c233e17d790ebcb1578fdbd7ade9][692b48e]], a peer could replace =data.org= after immutable publication. Retiring the
+legacy path then deleted the replacement.
 
 Migration now atomically claims the original file and retires only that
 claim after verifying the deterministic root. Interrupted claims remain

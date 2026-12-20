@@ -5,7 +5,7 @@
 The first merge with [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]] has SHA-256
 =01f556e1999dc1820c22e9d354d28f6bae35f97a32bd79583c904fa0ff98a1ec=
 for [[file:../../src/data/org-glance-config.el][the settings owner]].
-The new notification boundary uses a macro absent from
+The notification boundary requires a macro missing from
 [[https://github.com/rails-to-cosmos/org-glance/blob/820372a12b8064728a50a63284c02d79a78113d6/src/data/org-glance-utils.el][the earlier utility module]].
 
 I extracted the earlier package with =git archive=, opened a graph with a

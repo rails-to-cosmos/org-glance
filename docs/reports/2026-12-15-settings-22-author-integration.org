@@ -2,10 +2,10 @@
 #+date: 2026-12-15
 
 * Integration
-The release is based on
+The release builds on
 [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][origin/master at a5158a1]].
-=make patch= set =1.65.3.0.20261215.0=. The changelog opens a fresh
-Unreleased section and records the settings fix in the patch release.
+=make patch= set =1.65.3.0.20261215.0=. The changelog records the patch and
+opens a new Unreleased section.
 The release uses origin's native context and header rendering and its
 [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][ordered tree-setting keys]]
 for decoder validation, writes, completion and the =policy/1= fingerprint.

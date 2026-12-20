@@ -7,7 +7,7 @@ Status: *done* · 2026-07-19
 
 Reference tables (=C-c @= references, =C-u C-c @= back-references) are
 transient filters (=:id-any= / =:refers-to=,
-[[file:../invariants.org][invariant 17]]): they persist no layout.  Every
+[[file:../invariants.org][invariant 17]]): they save no layout.  Every
 visit rebuilds the default columns; the user's column/sort edits are lost.
 The guard exists for a reason -- their filter identity embeds another
 headline's id or link set, so auto-persisting would accrete one config

@@ -9,7 +9,7 @@ is a product decision.
 * Problem
 
 [[file:../../src/data/org-glance-tag-config.el][=org-glance-tag-config.el=]] parses two pragmas today (=#+TITLE:=, =#+TODO:=),
-and the stub it generates already advertises two more as PLANNED
+and its generated stub advertises two more as PLANNED
 (=tag-config.el:342-343=):
 
 #+begin_example

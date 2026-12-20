@@ -1,7 +1,7 @@
 #+TITLE: Changelog
 
-Notable user-facing changes.  Versions date-based
-=MAJOR.MINOR.PATCH.BUILD.YYYYMMDD.REV=.  Detail: [[file:docs/proposals/][docs/proposals/]].
+User-visible changes follow =MAJOR.MINOR.PATCH.BUILD.YYYYMMDD.REV=.
+See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
@@ -13,7 +13,7 @@ Notable user-facing changes.  Versions date-based
 
 ** Changed
 
-- Repeated =C-x j j=, =C-x j o= and =C-x j m= prompts reuse prepared labels and tags while the graph and relevant settings stay unchanged.
+- =C-x j j=, =C-x j o= and =C-x j m= reuse labels and tags until the graph or relevant settings change.
 
 * 1.70.0.0.20261220.1
 

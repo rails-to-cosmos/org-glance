@@ -4,7 +4,7 @@
 
 * Finding
 
-The reported =Messaging House= failure is client capability skew.  The live
+Different client capabilities caused the =Messaging House= failure.  The live
 headline =84c23511-b2b6-42da-aba6-e9a73f045db4= contains seven immutable
 snapshots in one parent chain and has one current leaf,
 =01a11b15-7ba0-7b33-9630-193c40dc555b=.  Its history requires no merge.

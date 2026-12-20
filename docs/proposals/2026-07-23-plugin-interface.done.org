@@ -11,8 +11,7 @@ the package manager installed; the plugin lives in
 
 * Problem
 
-org-glance's core is a store + views.  The LLM integration is a feature on
-top: it pulls the heaviest dependency chain in the package
+The core provides storage and views. LLM integration adds the heaviest dependency chain in the package
 (=agnostic-llm= → =vterm=, a module-compiling C dependency), most users
 never touch it, and it is currently gated by a bespoke boolean
 (=org-glance-llm-enabled=) while still loading eagerly and still weighing

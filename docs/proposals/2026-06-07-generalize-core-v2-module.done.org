@@ -7,8 +7,8 @@ suffix — phase 3 deleted v1 and the suffix with it).
 
 * Problem
 
-Every command module depended on three session primitives that physically
-lived in the top-level =org-glance.el= that loads them — a genuine load cycle
+Each command module relied on three session primitives in the top-level
+=org-glance.el= that loads them — a genuine load cycle
 papered over with declarations:
 
 - the global =(defvar org-glance-graph …)= was re-declared bare in the

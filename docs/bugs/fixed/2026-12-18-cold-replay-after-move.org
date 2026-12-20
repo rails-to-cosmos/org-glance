@@ -2,7 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On a disposable graph with no saved positions, deliver the =café-β= root
+In a disposable graph without saved positions, deliver the =café-β= root
 Snapshot only to local storage. Supply its old portable put to
 =org-glance-cache:consume-log-segment=. The reader returns nil and cannot
 reach the later delete even though History verifies the local Snapshot.

@@ -5,10 +5,9 @@ Status: *done* · 2026-07-21
 
 * Problem
 
-A travel-style headline spans dates: =<2021-12-18 Sat>--<2021-12-19 Sun>=.
-The org-native range already sits in bodies (the travel data proves it),
-but org-glance ignores it: no metadata, nothing in the overview (so agenda
-over the overview misses the span) and nothing in the table.
+A trip can span dates, as in =<2021-12-18 Sat>--<2021-12-19 Sun>=.
+Org already stores the range in the body. Omitting it from metadata hides the
+span from Overview, its agenda and the table.
 
 * Design
 

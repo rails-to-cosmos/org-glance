@@ -3,9 +3,8 @@
 **Status** Fixed
 
 [The shared configuration change](https://github.com/rails-to-cosmos/org-glance/commit/7eed19fc07d4a859eee05a174e6406ea3559c93f)
-made checkpoint sealing fail after ordinary initialization. The selected user
-configuration lives outside the graph, while the portable authority inventory
-requires graph-relative paths. Both inventory readers now include graph-local
+made checkpoint sealing fail after ordinary initialization. The portable authority inventory requires graph-relative paths. The selected
+user configuration lies outside the graph. Both inventory readers now include graph-local
 configuration and bind external configuration through the projection digest.
 
 `org-glance-test:checkpoint-shared-user-configuration` reproduced the seal

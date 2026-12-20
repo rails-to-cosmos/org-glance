@@ -6,33 +6,24 @@ Status: *proposed* · performance audit 2026-07-06 · part of
 
 * Problem
 
-The org-glance table is *flat and non-paged*: ~org-glance-table:visit~ calls
-~table-view-display~ with a ~fill-fn~ (no ~page-fn~), so every render
-materializes the *entire* matching set — an =O(cols · M)= width scan plus
-=O(M)= line inserts — for M matching headlines.
-
-A render fires on *every* mark toggle, sort, reload, and display-boundary pull.
-So on a large tag, each of those re-materializes the whole set.
+~org-glance-table:visit~ calls ~table-view-display~ with ~fill-fn~ and no
+~page-fn~. For M matches, each full render scans widths in =O(cols · M)=
+and inserts =O(M)= lines. Mark toggles, sorting, reloads and refreshes at
+display boundaries originally repeated this work.
 
 ** Already mitigated upstream
 
-The ~table-view~ "link cache" commit added a *column-width cache*
-(invalidated only when the row set / values / columns change — not on sort, mark,
-or point-restoration) and a *targeted mark re-render*. That removes the repeat
-width scan and the mark-toggle full redraw. What remains is the *first* render
-and any render after a genuine row-set change still building the whole set.
+The ~table-view~ “link cache” change caches column widths and redraws only
+the affected mark. Row, value or column changes invalidate widths. Sorting,
+marking and restoring point preserve them. The first render and actual
+row-set changes still materialize the full set.
 
 * Proposed change
 
-Adopt table-view's *paging* path so only a screen-sized page is width-scanned and
-inserted:
-
-- Replace the ~fill-fn~ with a ~page-fn~ over the filtered+sorted headline list
-  (offset paging), delivering pages via ~table-view-set-page~.
-- The "server" is org-glance's in-memory filtered+sorted list; the page-fn
-  slices it by offset/limit. Sort and filter are applied to the *whole* list
-  (in memory) and paging slices the result — matching table-view's paged model,
-  where sort/filter live in the page *request*.
+Replace ~fill-fn~ with ~page-fn~. Apply the requested sort and filter to
+the entire in-memory list before slicing by offset and limit. Deliver the
+slice through ~table-view-set-page~. Scan widths and insert lines only for
+that screen-sized page.
 
 * Interactions to design
 

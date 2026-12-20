@@ -3,7 +3,7 @@
 
 * Inputs and method
 Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] and the uncommitted [[file:../../src/data/org-glance-config.el][settings owner]] use the same graph fixture, dependency versions and GNU Emacs 31.1.90 build on Linux x86-64.
-The host is an Intel Core i9-10980XE. Only the benchmark process and its children are pinned to CPU 17. No CPU governor or system configuration changed.
+The host uses an Intel Core i9-10980XE. Only the benchmark process and its children are pinned to CPU 17. No CPU governor or system configuration changed.
 
 | Input | SHA-256 |
 | Baseline source | 3776ba5f8ca7a985b877a37c270ee2657fe3fe2b3c536dcfe56bf1badc8a1c13 |

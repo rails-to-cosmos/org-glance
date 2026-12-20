@@ -3,8 +3,8 @@
 
 * Replay
 Use the [[file:review-fixtures.org][review fixtures]] with the optimized owner in a fresh directory
-=R=. The live and damaged-JSON runs each load the earlier decoder before
-creating the graph. The additional test invokes the helper as a runtime
+=R=. For both live and damaged-JSON runs, load the earlier decoder before creating
+the graph. The additional test invokes the helper as a runtime
 function and uses each public accessor as the first cold and stale read.
 
 #+begin_src sh

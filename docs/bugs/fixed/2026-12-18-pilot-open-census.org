@@ -2,9 +2,9 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On a disposable pilot graph with an existing Snapshot, interrupt the
-first recovery just before publication. Clear the interruption and open
-the same directory again. The initial call returned a graph despite
+In a disposable pilot graph with an existing Snapshot, interrupt initial
+recovery immediately before publication. Clear the interruption and reopen the
+directory. The initial call returned a graph despite
 failing source verification. The second returned the cached instance
 without retrying the census or starting the pilot timer.
 

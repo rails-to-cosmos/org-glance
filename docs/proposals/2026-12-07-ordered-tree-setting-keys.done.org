@@ -4,8 +4,8 @@
 
 * Pattern
 
-Tree validation, policy fingerprinting, writes and completion maintain the
-same six key names independently in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-config.el#L273][=src/data/org-glance-config.el=]].
+Tree validation, policy fingerprinting, writes and completion duplicate six
+key names in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-config.el#L273][=src/data/org-glance-config.el=]].
 
 * Change
 

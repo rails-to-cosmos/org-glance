@@ -1,8 +1,7 @@
 #+TITLE: Which setting wins in org-glance and Glance?
 #+OPTIONS: toc:2
 
-If the clients disagree, check the graph, then the settings file, then the
-operation. Changing =org-todo-keywords= in Emacs leaves shared JSON unchanged.
+If clients disagree, check the graph, settings file and operation in order. Changing =org-todo-keywords= in Emacs leaves shared JSON unchanged.
 
 * Check a running Emacs
 
@@ -24,7 +23,7 @@ use =C-h v= to compare =org-todo-keywords= and =org-done-keywords= with
 
 * Startup and file selection
 
-Read each row from left to right. The first applicable source wins.
+Use the first applicable source in each row, from left to right.
 
 | Selection | Priority |
 |-----------+----------|

@@ -5,10 +5,9 @@ Status: *done* for measurement and reuse. Further experiments remain optional.
 
 * Findings
 
-The production benchmark measures Open, Overview and Materialize through entry
-into =completing-read=. It verifies ordered candidate fingerprints and counts
-metadata deserializations. Time through rendering and input remains unmeasured
-by that benchmark. See [[file:../invariants.org::*Warm interactive measurement contracts][Warm interactive measurement contracts]].
+The [[file:../invariants.org::*Warm interactive measurement contracts][production benchmark]] checks ordered fingerprints and metadata decode
+counts for Open, Overview and Materialize. It stops at =completing-read=
+entry, before rendering and input.
 
 Exploratory runs on one graph used separate macOS terminal Emacs 29.2 processes
 and invoked each command directly through forced first Vertico redisplay. The
@@ -41,7 +40,7 @@ Each retained searchable projection can supply the last Open labels,
 Materialize labels and sorted tags. Each prompt owns fresh list cells and
 strings. The two headline pickers accept the default exclusions and their
 relaxed variants. Arbitrary predicates and other filters rebuild choices.
-See [[file:../system-design/2026-12-20-picker-terminal-system-design.md#repeating-a-picker][Repeating a picker]] for snapshot lifetime and duplicate handling.
+See [[file:../system-design/2026-12-20-picker-terminal-system-design.md::Repeating a picker][Repeating a picker]] for snapshot lifetime and duplicate handling.
 
 The first default filter outside Org can initialize a scratch Org buffer.
 The two headline pickers derive done keywords once inside the existing
@@ -60,7 +59,7 @@ allocation budget. They restore the caller's policy at prompt entry.
 
 * Firstpick and the next cold-read experiment
 
-The current [[file:../system-design/2026-12-20-picker-terminal-system-design.md#repeating-a-picker][prompt path]] admits a snapshot before offering a choice. The
+The current [[file:../system-design/2026-12-20-picker-terminal-system-design.md::Repeating a picker][prompt path]] admits a snapshot before offering a choice. The
 Firstpick benchmark adapter receives the complete collection at that point.
 Paging there leaves the first metadata read and label construction on the
 critical path. Keep the adapter in tests.

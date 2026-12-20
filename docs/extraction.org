@@ -1,32 +1,17 @@
 #+TITLE: Extraction — what leaves this repo
 #+DATE: 2026-07-29
 
-org-glance doubles as a sandbox: designs get invented here, proven against one
-demanding user, and some of them turn out to be about durable stores in general
-rather than about org-mode.  This file is the ledger for that — what has been
-proven, what is a candidate, and what stays.
-
-The sandbox only earns its keep if extraction is deliberate.  A research vehicle
-with no export path is a hobby with a flattering name, so this file exists to be
-re-read.
+Review these designs at each release and whenever an invariant changes.
 
 * Criterion
 
-Elapsed time is a proxy.  Four tests are the criterion, and the fourth is the
-cheap one to apply first.
+Extract a design only if it passes all four tests. Start with test 4 because
+it costs least. Age alone cannot establish suitability.
 
-1. *Survived a restructure.*  The rewrite had every incentive to drop it and did
-   not.  Stronger evidence than any duration.
-2. *Caught something.*  =invariants.org= already records what breaks on
-   violation; an entry with a real incident behind it has evidence rather than
-   intent.
-3. *Generalised past its origin.*  It answers a question it was not written for.
-   =:purpose= qualified by acquiring three unrelated consumers.
-4. *States without org-mode.*  If it cannot be written down without headlines,
-   tags or drawers, it is org-glance-specific.  If it can, it is about stores.
-
-Cadence: review at each release, and whenever an invariant changes.  The tests
-decide what qualifies; the cadence decides when to look.
+1. *Survived restructuring.* A rewrite retained the design despite incentives to remove it.
+2. *Exposed a real failure.* Match the failure mode in =invariants.org= to an incident.
+3. *Served another purpose.* For example, =:purpose= acquired three unrelated consumers.
+4. *Applies beyond Org.* State the storage rule without relying on headlines, tags or drawers.
 
 * Proven
 
@@ -42,20 +27,19 @@ Ideas that pass all four and have a use outside this repo.
   by what a record says, never by its bytes", which is what makes dedup and
   cache invalidation correct anywhere.
 - *Commutative, non-inflating sidecar merges.*  Invariant 8.  Earliest / latest /
-  =max=, never a sum; =nil= never shadows a populated side.  CRDT reasoning
-  applied to plain files under git, and the hardest part of local-first sync.
+  =max=, never a sum; =nil= never shadows a populated side.  These CRDT rules apply to plain files under Git.
 - *Schema tables as the single source of truth.*  Invariant 4.  Row order is
   wire order, fields append at the end only, guards run at load.  A
   forward-compatible on-disk format with no code generation.
 
 * Candidates
 
-Passing some tests, wanting more use before they leave.
+These designs need more evidence before extraction.
 
 - *Views as projections; push-flag, pull-refresh.*  Invariant 10.  Proven here;
   untested against a store with more than one writer.
 - *Per-block secrecy with an indexed public remainder.*  Invariant 14.  Passes
-  test 4 cleanly and has seen light use.  Wants a second consumer.
+  test 4 cleanly and has seen light use.  A second consumer would test reuse.
 - *Effect-freedom for agents.*  From
   [[file:proposals/2026-07-27-agent-delegation.proposed.org][agent delegation]]:
   an agent's total effect on the world is its return value; effects inside its
@@ -88,22 +72,14 @@ Passing some tests, wanting more use before they leave.
 
 * The methodology itself
 
-=invariants.org= — a numbered rule, a symbol anchor stable across refactors, and
-what breaks on violation — may outlast every feature listed above.  It is a
-machine-checkable specification of what must not break, which is the missing
-piece for any codebase where agents write the code.
-
-Recorded here because it is the least org-specific thing in the repository and
-the easiest to underestimate.
+Each numbered rule in =invariants.org= identifies a stable symbol and the
+failure a violation causes. This gives agents a checkable specification
+that survives refactoring.
 
 * Stays
 
-Not everything wants to leave.
-
-- The org-mode surface: headlines as the unit, tags as zero-ceremony
-  collections, capture, the material buffer.  These *are* org-glance.
-- Elisp as the host.  The designs travel; this implementation does not.
-- The transient UI and =table-view= integration.
+Keep Org headlines, tags as collections, capture, Material, the Elisp host,
+the Transient UI and =table-view= integration in org-glance.
 
 * Open
 

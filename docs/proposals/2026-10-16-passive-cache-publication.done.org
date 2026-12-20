@@ -1,7 +1,7 @@
 #+TITLE: Passive reads and atomic cache publication
 #+DATE: 2026-10-16
 
-Shared-schema ownership is superseded by
+Shared-schema ownership ended with
 [[file:2026-10-17-applications-own-their-caches.done.org][independent application caches]].
 Passive reads and atomic generation publication continue within each cache.
 The implementation below records the original shared-writer repair.

@@ -8,8 +8,7 @@ deliberately broken ones, so a test can prove each one fires.  Suite 335/335, co
 
 * Problem
 
-The two schema tables each carry a load-time guard, and each guard has a hole
-that the table's own docstring claims to have closed.
+Both load-time guards omit a check promised by their schema table’s docstring.
 
 ** Filter keys: a nil =:match= makes the filter match EVERYTHING
 

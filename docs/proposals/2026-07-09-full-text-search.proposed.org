@@ -5,13 +5,13 @@ Status: *proposed* · search 2026-07-09
 
 * Problem
 
-The filter language matches only the *metadata projection*.  ~org-glance-filter:table~
+Filters match only projected metadata.  ~org-glance-filter:table~
 (~src/data/org-glance-filter.el:44~) enumerates every recognised key -- ~:tags~,
 ~:state~, ~:done~, ~:id~, ~:title~ / ~:title-contains~, ~:hash~, ~:priority~, the
 ~:linked~ / ~:propertized~ / ~:encrypted~ flags, ~:schedule~ / ~:deadline~ -- and
 every clause tests a metadata accessor (~:accessor~ column), never the headline's
 prose.  ~org-glance-filter:tags~ (~src/data/org-glance-filter.el:274~) is the last
-clause; there is no way to find a headline by *words in its body*.
+clause; filters cannot search headline bodies.
 
 Bodies are not in the metadata index.  ~org-glance-graph:headlines~
 (~src/data/org-glance-graph.el:620~) serves the in-memory projection cache; the full

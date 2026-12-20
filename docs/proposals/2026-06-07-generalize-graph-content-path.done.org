@@ -1,8 +1,7 @@
 #+TITLE: A graph-owned content-path accessor
 #+DATE: 2026-06-07
 
-Status: *done* · shipped verbatim to the proposed signature, verified against
-the tree 2026-07-27.
+Status: *done* · the implementation matches the proposed signature as verified on 2026-07-27.
 
 * Problem
 

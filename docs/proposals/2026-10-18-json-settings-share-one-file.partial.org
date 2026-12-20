@@ -1,5 +1,5 @@
 #+TITLE: Shared JSON settings decision moved
 #+DATE: 2026-10-18
 
-Compatibility redirect for historical references. The completed decision is
+For the completed decision, see
 [[file:2026-10-18-json-settings-share-one-file.done.org][JSON settings share one file with Glance]].

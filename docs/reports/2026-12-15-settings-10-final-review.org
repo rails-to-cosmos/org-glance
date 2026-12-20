@@ -3,10 +3,10 @@
 
 * Verdict
 PASS for the settings cache, reload recovery, delayed layout receipts and their
-Org callers on [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] with the following SHA-256 identities.
+Org callers on [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] at the SHA-256 digests below.
 I recomputed all 17 entries in the [[file:2026-12-15-settings-evidence/candidate-manifest.json][candidate manifest]] and its compact JSON
 file-list SHA-256 =56f5e97276ccb876dd8c9fa69bcd81ade67a7139b6b4d90553baf78ce2b42d62=.
-The [[file:2026-12-15-settings-08-initial-review.org][first review]] findings are closed.
+All [[file:2026-12-15-settings-08-initial-review.org][first review]] findings are closed.
 
 | File | SHA-256 | Lines |
 |---+---+---|

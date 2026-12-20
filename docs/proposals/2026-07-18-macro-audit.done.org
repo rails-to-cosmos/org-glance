@@ -2,8 +2,7 @@
 #+DATE: 2026-07-18
 
 Status: *done* · 4 pattern hunters + one adversarial judge per candidate (27
-agents).  Bar: a macro must beat BOTH the status quo AND the best function
-alternative; body-wrapping / binding-introduction / unevaluated args required.
+agents).  Bar: a macro must improve on both existing code and the best function alternative; body-wrapping / binding-introduction / unevaluated args required.
 
 * Adopted (test-helpers.el)
 

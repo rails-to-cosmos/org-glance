@@ -4,10 +4,9 @@
 
 * Decision
 
-A material buffer edits one logical headline. Its identity is the canonical
-graph directory plus logical headline ID. Its editing base is an explicit
-version reference. Saving publishes a child and advances that reference in
-the existing buffer, preserving its text, point, windows, folding and undo.
+Key each Material buffer by canonical graph directory and logical headline
+ID. Store the base version explicitly. Saving publishes a child and advances
+the base in place, preserving text, point, windows, folding and undo.
 
 The material buffer has =buffer-file-name=nil=. Snapshot paths are private
 storage references. History previews are separate, read-only buffers keyed by

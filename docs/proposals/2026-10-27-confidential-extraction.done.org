@@ -3,8 +3,8 @@
 
 * Contract
 
-Existing extract commands retain their names and keys.  Every body =KEY: value=
-property uses the same confidential copy operation, including ordinary text.
+Keep existing extraction commands and keys. Apply confidential copy to every
+body =KEY: value= property, including ordinary text.
 The selected value remains the helper API's return value.
 
 Sealed content prompts before property selection and decrypts only in a

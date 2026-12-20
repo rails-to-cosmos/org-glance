@@ -5,7 +5,7 @@ Status: *done*
 
 * Scope
 
-The warm cache reader previously opened SQLite, set query-only mode and a busy
+Previously, the warm reader opened SQLite, set query-only mode and a busy
 timeout, began a transaction, validated schema/configuration, called its consumer,
 committed and closed the connection for every operation. Baseline:
 [[https://github.com/rails-to-cosmos/org-glance/commit/39ac2bc12337e6acaa30b1f6ef8149c54b1fc394][39ac2bc]],

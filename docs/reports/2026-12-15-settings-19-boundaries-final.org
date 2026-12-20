@@ -2,8 +2,8 @@
 #+date: 2026-12-15
 
 * PASS
-No outstanding defect, generalization or simplification in the reviewed settings boundary.
-This independent dry pass inspected the source, callers, tests and recorded comparison data against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+Independent static review found no outstanding defect, generalization or
+simplification within the settings boundary. It covered the source, callers, tests and recorded comparison data against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
 It ran no builds, tests, mutations or timings.
 
 * Candidate

@@ -3,8 +3,8 @@
 
 * Status
 
-Done: the live configuration cutover, native package activation, runtime checks
-and independent source review pass. Delivery receipts record the commits. The current contract
+The live configuration cutover, native package activation, runtime checks and
+independent source review passed. Delivery receipts record the commits. The current contract
 is in [[file:../../../glance/docs/proposals/done/2026-10-18-settings-use-json-and-table-view.md][Glance's proposal]].
 
 Both clients use =.org-glance/config.json=. All nine legacy inputs were verified

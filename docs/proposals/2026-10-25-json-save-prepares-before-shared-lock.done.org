@@ -3,8 +3,8 @@
 #+STATUS: done
 
 * Contract
-The writer pins exact source bytes and the expected SHA-256 revision, then runs
-the callback, envelope validation, encoding and strict decoding before acquiring
+Pin exact source bytes and the expected SHA-256 revision. Run the callback,
+validate the envelope, encode and strictly decode before acquiring
 =config.json.lock=. Known busy and stale requests refuse before the callback.
 The locked transaction rechecks path safety and the exact current revision for
 changed, no-op and absent-file saves. A peer change refuses publication without
