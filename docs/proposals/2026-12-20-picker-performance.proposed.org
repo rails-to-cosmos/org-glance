@@ -1,0 +1,51 @@
+#+TITLE: Picker response through first input
+#+DATE: 2026-12-20
+
+Status: *proposed*
+
+* Findings
+
+The production benchmark measures Open, Overview and Materialize through entry
+into =completing-read=. It verifies ordered candidate fingerprints and counts
+metadata deserializations. Time through rendering and input remains unmeasured
+by that benchmark. See [[file:../invariants.org::*Warm interactive measurement contracts][Warm interactive measurement contracts]].
+
+Exploratory runs on one graph used separate macOS terminal Emacs 29.2 processes
+and invoked each command directly through forced first Vertico redisplay. The
+experiment source corresponds to [[https://github.com/rails-to-cosmos/org-glance/commit/58f305d3c6e3aa98cd1829062d64de32d29d4752][58f305d]] apart from the package version header.
+Byte compilation reduced warm delay for all three commands. Experimental reuse
+of final candidates improved warm response further. Materialize still collected
+garbage in most reuse-only samples. Combining reuse with a higher GC threshold
+through first redisplay removed collections in the measured interval. The
+experiment assumed unchanged inputs and checked candidate counts. Ordered
+candidate equality, deferred GC and subsequent input still need verification.
+The Emacs 31.2 runs also differed in dependencies and build, leaving the effect
+of the Emacs version unresolved.
+
+* P0 — Measure the full key sequence
+
+Drive =C-x j j= (Open), =C-x j o= (Overview) and =C-x j m= (Materialize) in
+isolated Emacs terminal processes on a disposable synthetic graph. Measure
+initial use, unchanged repeats and the first call after one external edit.
+Record elapsed and GC time through menu dispatch, completion entry, first
+rendered prompt, first handled input and exit. Specify how the terminal driver
+observes each boundary. Compare candidate counts, ordered fingerprints and work
+counters. Keep candidate hashing and fixture setup outside measured phases.
+Retain the existing pre-prompt benchmark for paired source comparisons.
+
+* Follow-up experiments
+
+- Reuse final labels, duplicate disambiguation and sorted tags on an admitted
+  unchanged projection. Bound retention and account for graph, snapshot,
+  filters, done keywords and label settings. Bypass reuse for arbitrary
+  predicates. Preserve private data, pinned reads and empty-index verification.
+  Test order and work counters across edits, settings changes, duplicate labels
+  and filtering. Measure misses before considering incremental rebuilding.
+- Preserve caller GC policy at prompt entry. Treat any extension of the
+  preparation budget as a separate design change. Measure first input and exit
+  to detect pauses displaced from initial rendering.
+- Consider a persistent WebAssembly index only after measuring Lisp reuse and
+  misses. Exploratory bridge probes covered a bulk byte scan and repeated
+  per-item reads. A picker comparison needs packing, batched updates, matching
+  ID transfer and Lisp label reconstruction. Discard asynchronous results when
+  their snapshot has become stale.
