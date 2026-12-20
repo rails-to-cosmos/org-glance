@@ -4,7 +4,8 @@
                         (file-name-directory (or load-file-name buffer-file-name)))))
 
 (dolist (directory '("" "src/data" "src/view"))
-  (add-to-list 'load-path (expand-file-name directory org-glance-test--root)))
+  (let ((path (expand-file-name directory org-glance-test--root)))
+    (setq load-path (cons path (delete path load-path)))))
 (setq load-prefer-newer t)
 
 (require 'ert)

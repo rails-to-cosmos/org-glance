@@ -99,6 +99,8 @@ overview line carries preceding comments naming its source config files.
 Org editor. Reopening the headline returns the same buffer and preserves its
 draft. =C-x C-s= publishes an immutable child and advances the editor's base
 while retaining text, location, folding and undo. =C-x s= includes these editors.
+Check =*Messages*= for =org-glance: Changes applied= or
+=org-glance: Material save failed=. If publication fails, save again to retry.
 Closing a dirty editor offers save, discard or cancel; normal Emacs exit
 requires consent before discarding any remaining drafts.
 Pending publication counts as unsaved work even when undo restores the
@@ -394,6 +396,10 @@ recovery evidence.  Progress appears in =*Messages*=; worker failures name their
 diagnostics buffer.  Rebuild requires the canonical files to be present locally.
 
 * Hacking
+
+Run =make test= from the checkout. It runs =make init= first to install
+dependencies for the active Emacs version, rebuild the package and verify
+activation. If initialization fails, Make stops before running ERT.
 
 Conventions, invariants and the build/test commands: [[file:../AGENTS.md][AGENTS.md]].
 

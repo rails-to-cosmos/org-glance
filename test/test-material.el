@@ -44,25 +44,31 @@
       (should-not (org-glance-cache:headlines graph)))
     (cl-letf (((symbol-function 'org-glance-cache:recover)
                (lambda (&rest _) (ert-fail "verified empty graph rebuilt"))))
-      (let ((err (should-error (org-glance-material:completing-read graph)
+      (let ((directory (org-glance-graph:directory graph))
+            (err (should-error (org-glance-material:completing-read graph)
                                :type 'user-error)))
-        (should (string-match-p "no searchable headlines" (error-message-string err)))
+        (should (equal (org-glance-material--empty-graph-message :directory directory)
+                       (error-message-string err)))
         (should-not (string-match-p "reindex" (error-message-string err)))))
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (cl-letf (((symbol-function 'org-glance-cache:recover)
                (lambda (&rest _) (ert-fail "filtered graph rebuilt"))))
-      (let ((err (should-error
+      (let ((directory (org-glance-graph:directory graph))
+            (filter (org-glance-filter:describe org-glance-filter-spec))
+            (err (should-error
                   (org-glance-material:completing-read graph :filter #'ignore)
                   :type 'user-error)))
-        (should (string-match-p "no headlines match" (error-message-string err)))))
+        (should (equal (org-glance-material--empty-filter-message
+                        :filter filter :total 1 :directory directory)
+                       (error-message-string err)))))
     (org-glance-cache:close-readers graph)
     (delete-file (org-glance-cache:path graph))
     (cl-letf (((symbol-function 'org-glance-cache:recover)
                (lambda (&rest _) (error "source unavailable"))))
       (let ((err (should-error (org-glance-material:completing-read graph)
                                :type 'user-error)))
-        (should (string-match-p "Automatic .* failed.*source unavailable"
-                                (error-message-string err)))))))
+        (should (equal (format org-glance-cache--migration-failed-format "source unavailable")
+                       (error-message-string err)))))))
 
 (ert-deftest org-glance-test:material-picker-waits-for-the-startup-worker ()
   "Use the worker's completed projection before deciding on recovery."
@@ -901,7 +907,8 @@ synchronously, discarding none, and leaves `post-command-hook' clean."
           (org-glance-material:set-todo-bulk
            graph '("u1") "DONE" (lambda (c s) (setq result (list c s))))
           (should (null (car result)))                       ; not changed
-          (should (equal '("u1" . "unsaved changes") (car (cadr result))))
+          (should (equal (cons "u1" org-glance-material--unsaved-reason)
+                         (car (cadr result))))
           (should (equal "TODO" (org-glance-test:field graph "u1" state)))
           (should (buffer-modified-p buf)))))))               ; edits preserved
 

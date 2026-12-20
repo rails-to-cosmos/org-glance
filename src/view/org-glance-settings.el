@@ -96,6 +96,15 @@
         ((org-glance-settings--dirty org-glance-settings--session) "changed")
         (t "saved")))
 
+(defconst org-glance-settings--inherited-label "inherited / production default")
+(defconst org-glance-settings--todo-cycles-label "TODO cycles")
+
+(defconst org-glance-settings--field-labels
+  `(("title" . "Title")
+    ("todoCycles" . ,org-glance-settings--todo-cycles-label)
+    ("template" . "Capture template")
+    ("storage" . "Storage")))
+
 (defun org-glance-settings--rows ()
   "Project the current scope or child table."
   (let* ((session org-glance-settings--session)
@@ -106,15 +115,15 @@
          (lambda (field)
            (let ((value (gethash field values :missing)))
              (org-glance-settings--row
-              field (cons 'setting (cdr (assoc field '(("title" . "Title") ("todoCycles" . "TODO cycles")
-                                                       ("template" . "Capture template") ("storage" . "Storage")))))
-              (cons 'value (if (eq value :missing) "inherited / production default"
+              field
+              (cons 'setting (cdr (assoc field org-glance-settings--field-labels)))
+              (cons 'value (if (eq value :missing) org-glance-settings--inherited-label
                              (if (member field '("todoCycles" "template")) "open table" value)))
               (cons 'area (cdr (assoc field '(("title" . "Tags") ("todoCycles" . "Keywords")
                                               ("template" . "Capture") ("storage" . "Storage")))))
               (cons 'applies (if (org-glance-settings-draft-tag session)
                                 (concat "tag:" (org-glance-settings-draft-tag session)) "whole tree"))
-              (cons 'source (if (eq value :missing) "inherited / production default"
+              (cons 'source (if (eq value :missing) org-glance-settings--inherited-label
                               (concat (org-glance-config-file:path
                                        (org-glance-graph:directory (org-glance-settings-draft-graph session)))
                                       "#/" (when (org-glance-settings-draft-tag session)
@@ -139,13 +148,16 @@
        (list (org-glance-settings--row "new" (cons 'order "+") (cons 'active "Add cycle")
                                      (cons 'text "Add line")))))))
 
+(defconst org-glance-settings--draft-footer
+  "Draft · C-c C-c saves · g reloads · R resets override · q goes back")
+
 (defun org-glance-settings--spec ()
   "Return the current settings table schema."
   `((title . ,(concat "Settings · " (if (org-glance-settings-draft-tag org-glance-settings--session)
                                        (concat "tag:" (org-glance-settings-draft-tag org-glance-settings--session)) "system")
                       (when org-glance-settings--page (concat " → " org-glance-settings--page))))
     (subtitle . ,(or (org-glance-settings-draft-error org-glance-settings--session)
-                     "Draft · C-c C-c saves · g reloads · R resets override · q goes back"))
+                     org-glance-settings--draft-footer))
     (columns . ,(mapcar (lambda (pair) `((key . ,(car pair)) (header . ,(cdr pair)) (type . "text")))
                         (cond ((null org-glance-settings--page)
                                '(("setting" . "Setting") ("value" . "Value") ("area" . "Area")
@@ -167,7 +179,7 @@
   (let ((point (org-glance-view:point-context)))
     (setf (alist-get 'subtitle table-view--spec)
           (or (org-glance-settings-draft-error org-glance-settings--session)
-              "Draft · C-c C-c saves · g reloads · R resets override · q goes back"))
+              org-glance-settings--draft-footer))
     (table-view-set-rows (current-buffer) (org-glance-settings--rows))
     (apply #'org-glance-view:restore-point point)))
 
@@ -198,6 +210,8 @@
   (dolist (key '("<escape>" "DEL"))
     (local-set-key (kbd key) (lambda () (interactive) (org-glance-settings--back nil nil)))))
 
+(defconst org-glance-settings--override-required-message "Use + to create an override")
+
 (defun org-glance-settings--edit (id _row)
   "Edit the setting or child cell at ID."
   (when id
@@ -212,10 +226,10 @@
                (previous (gethash id values ""))
                (value (if (equal id "storage")
                           (org-glance-settings--choose "Storage: " '("local" "portable") previous)
-                        (read-string "Title: " previous))))
+                        (read-string org-glance-view:title-prompt previous))))
           (puthash id value values)
           (org-glance-settings--fill))))
-     ((equal id "inherited") (user-error "Use + to create an override"))
+     ((equal id "inherited") (user-error "%s" org-glance-settings--override-required-message))
      ((equal id "new") (org-glance-settings--add nil nil))
      (t
       (let* ((items (org-glance-settings--items)) (index (string-to-number id))
@@ -274,7 +288,7 @@
 (defun org-glance-settings--delete (id _row)
   "Delete child item ID from the draft."
   (unless org-glance-settings--page (user-error "Use R to reset a setting override"))
-  (when (equal id "inherited") (user-error "Use + to create an override"))
+  (when (equal id "inherited") (user-error "%s" org-glance-settings--override-required-message))
   (when (and id (not (equal id "new")))
     (let ((items (org-glance-settings--items)) (n (string-to-number id)))
       (org-glance-settings--set-items (append (cl-subseq items 0 n) (nthcdr (1+ n) items)))
@@ -308,6 +322,9 @@
        (org-glance-settings--fill)
        (signal (car err) (cdr err))))))
 
+(defconst org-glance-settings--current-label "current")
+(defconst org-glance-settings--draft-label "draft")
+
 (defun org-glance-settings--reload (_id _row)
   "Reconcile a fresh observation, explicitly choosing overlapping edits."
   (let* ((old org-glance-settings--session)
@@ -321,9 +338,11 @@
         (unless (org-glance-config-file--equal before draft)
           (when (or (org-glance-config-file--equal before current)
                     (org-glance-config-file--equal draft current)
-                    (equal "draft" (org-glance-settings--choose
-                                     (format "%s changed concurrently; keep: " field)
-                                     '("current" "draft"))))
+                    (equal org-glance-settings--draft-label
+                           (org-glance-settings--choose
+                            (format "%s changed concurrently; keep: " field)
+                            (list org-glance-settings--current-label
+                                  org-glance-settings--draft-label))))
             (if (eq draft :missing) (remhash field values) (puthash field draft values))))))
     (org-glance-config:refresh (org-glance-settings-draft-graph old))
     (when-let* ((failure (org-glance-graph:-config-error (org-glance-settings-draft-graph old))))

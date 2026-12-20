@@ -890,6 +890,11 @@ Ids longer than two characters shard by their first two."
         (`(,id) (when (<= (length id) 2) id))
         (`(,prefix ,suffix) (when (= (length prefix) 2) (concat prefix suffix)))))))
 
+(defconst org-glance-graph--current-variants-format "Headline %s has %d current variants")
+
+(defconst org-glance-graph--localization-required-format
+  "Local tags require explicit localization of family %s")
+
 (cl-defun org-glance-graph:content-path (graph id)
   "Return ID's sole current snapshot path in GRAPH, or its legacy creation path.
 Return nil for a legacy path belonging to another logical ID.
@@ -899,7 +904,7 @@ Signal a `user-error' when ID has concurrent leaves of either kind."
          (leaves (org-glance-version:current dir id))
          (legacy (f-join dir "data.org")))
     (when (cdr leaves)
-      (user-error "Headline %s has %d current variants" id (length leaves)))
+      (user-error org-glance-graph--current-variants-format id (length leaves)))
     (let ((path (if (and leaves (eq 'snapshot (org-glance-version:kind (car leaves))))
                     (f-join (org-glance-version:directory (car leaves)) "data.org")
                   legacy)))
@@ -945,7 +950,7 @@ REQUIRE-CANDIDATE refuses a source rejected before publication."
                (org-glance-config:local-tags-p
                 settings (append (org-glance-headline-metadata:tags metadata) nil))
                (file-in-directory-p dir (org-glance-graph:data-path graph)))
-      (user-error "Local tags require explicit localization of family %s" id))
+      (user-error org-glance-graph--localization-required-format id))
     (make-org-glance-publication
      :graph graph :id id :contents contents :metadata metadata :revision revision
      :source-version source-version :source-digest source-digest
@@ -967,7 +972,7 @@ REQUIRE-CANDIDATE refuses a source rejected before publication."
                      (memq source (org-glance-version:candidates history :leaves leaves)))
                  (equal (org-glance-publication:source-digest receipt)
                         (org-glance-version:content-sha256 source)))
-      (user-error "Headline %s changed; save refused" (org-glance-publication:id receipt)))))
+      (user-error org-glance-version:save-refused-format (org-glance-publication:id receipt)))))
 
 (cl-defun org-glance-graph:publish-edit (receipt)
   "Publish or complete RECEIPT's exact event and return RECEIPT.
@@ -1028,7 +1033,7 @@ Return the file path, or nil if HEADLINE has no id."
                              (org-glance-graph--exact-family-path-p path id)))
            (_ (when (and established
                          (file-in-directory-p path (org-glance-graph:data-path graph)))
-                (user-error "Local tags require explicit localization of family %s" id)))
+                (user-error org-glance-graph--localization-required-format id)))
            (path (if (and local (not established))
                      (org-glance-graph--family-path (org-glance-graph:local-data-path graph) id)
                    path))
@@ -1039,7 +1044,7 @@ Return the file path, or nil if HEADLINE has no id."
            (leaves (org-glance-version-observation:leaves observation)))
       (let* ((candidates (org-glance-version:candidates history :leaves leaves))
              (_ (when (> (length candidates) 1)
-                  (user-error "Headline %s has %d current variants"
+                  (user-error org-glance-graph--current-variants-format
                               id (length candidates))))
              (parents (mapcar #'org-glance-version:id leaves))
              (contents (org-glance-headline:contents headline))
@@ -1182,7 +1187,7 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
            (leaves (org-glance-version-observation:leaves observation)))
       (let ((candidates (org-glance-version:candidates history :leaves leaves)))
         (when (> (length candidates) 1)
-          (user-error "Headline %s has %d current variants" id
+          (user-error org-glance-graph--current-variants-format id
                       (length candidates)))
         (org-glance-version:write-tombstone
          dir id (mapcar #'org-glance-version:id leaves) "org-glance"
@@ -1829,6 +1834,8 @@ move to the next generation (invariant 34)."
           (when key (puthash key headline org-glance-graph--parsed-blobs))
           headline))))
 
+(defconst org-glance-graph--unknown-or-deleted-reason "unknown or deleted")
+
 (cl-defun org-glance-graph:refresh-external (&optional (graph (org-glance-ensure-init))
                                                        survey)
   "Fold the entries an external writer moved back into GRAPH's metadata.
@@ -1856,7 +1863,7 @@ then the file may rotate.  Return the number of entries refreshed."
             spec reason)
         (if (eq kind 'tombstone)
             (setq spec (org-glance-graph--wal-tombstone-spec graph id)
-                  reason "unknown or deleted")
+                  reason org-glance-graph--unknown-or-deleted-reason)
           ;; invariant 30; an unknown id parses first to pick its todo cycle.
           (if (eq cached 'tombstone)
               (setq spec nil reason "already deleted")
@@ -1873,7 +1880,7 @@ then the file may rotate.  Return the number of entries refreshed."
               (setq spec (and record (org-glance-headline:metadata* record))
                     reason (cond ((not contents) "no stored blob")
                                   ((not basis) "the blob did not parse")
-                                  (t "unknown or deleted"))))))
+                                  (t org-glance-graph--unknown-or-deleted-reason))))))
         (if spec
             (push spec specs)
           (cl-incf skipped)

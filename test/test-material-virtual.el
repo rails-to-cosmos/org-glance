@@ -1,5 +1,6 @@
 ;;; test-material-virtual.el --- Virtual material lifecycle -*- lexical-binding: t; -*-
 
+(require 'ert-x)
 (require 'test-helpers)
 
 (ert-deftest org-glance-test:virtual-save-preserves-editor-state ()
@@ -145,16 +146,23 @@
     (org-glance-graph:add graph (org-glance-test:headline "a" "* A"))
     (org-glance-test:with-material (buffer graph "a")
       (goto-char (point-max)) (insert "\nEdit")
-      (let ((org-glance-version--publication-hook
-             (lambda (phase) (when (eq phase 'before-temp-write) (error "Injected")))))
-        (should-error (org-glance-material:save)))
+      (let* ((failure "Injected")
+             (org-glance-version--publication-hook
+              (lambda (phase) (when (eq phase 'before-temp-write) (error "%s" failure)))))
+        (ert-with-message-capture messages
+          (should (equal (list 'error failure) (should-error (org-glance-material:save))))
+          (should (string-search org-glance-material--save-failure-message messages))
+          (should-not (string-search org-glance-material--save-success-message messages))))
       (should-not org-glance-material--pending)
       (should (buffer-modified-p))
       (let ((org-glance-version--publication-hook
              (lambda (phase) (when (eq phase 'after-final-rename) (signal 'quit nil)))))
         (should (eq 'quit (condition-case nil (org-glance-material:save) (quit 'quit)))))
       (should org-glance-material--pending)
-      (org-glance-material:save)
+      (ert-with-message-capture messages
+        (org-glance-material:save)
+        (should (string-search org-glance-material--save-success-message messages))
+        (should-not (string-search org-glance-material--save-failure-message messages)))
       (should-not (buffer-modified-p)))))
 
 (ert-deftest org-glance-test:virtual-stale-frontier-preserves-draft ()

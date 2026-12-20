@@ -546,8 +546,8 @@
                   (should (= 2 (length (org-glance-cache:headlines graph))))
                   (dolist (filter filters)
                     (let ((failure (should-error (org-glance-overview--json-rows graph filter settings))))
-                      (should (string-match-p "requires a complete cache census for a"
-                                              (error-message-string failure))))))
+                      (should (string-search (format org-glance-cache--census-required-format "a")
+                                             (error-message-string failure))))))
               (sqlite-close writer))))))))
 
 (ert-deftest org-glance-test:classified-receipts-follow-local-bare-keyword-syntax ()

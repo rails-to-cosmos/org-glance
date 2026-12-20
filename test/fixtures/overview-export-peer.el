@@ -44,7 +44,8 @@
                              (apply write path text arguments))))
                   (org-glance-overview:write graph filter))
               (user-error
-               (unless (string-prefix-p "Overview inputs changed" (error-message-string error))
+               (unless (string-prefix-p org-glance-overview--inputs-changed-prefix
+                                        (error-message-string error))
                  (signal (car error) (cdr error)))
                (princ (format "OLD_REFUSED %s\n" (error-message-string error)))))
           (org-glance-test-overview-signal root "old-finished"))

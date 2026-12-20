@@ -266,8 +266,9 @@ Delegate to `org-glance-material:change-todo-live'; any note commits first."
       (org-glance-material:change-todo-live
        graph id arg
        (lambda (state)
-         (org-glance-table--finish id line "State: %s"
-                                   (if (s-present? state) state "(none)")))))))
+         (org-glance-table--finish id line org-glance-view:state-message-format
+                                   (if (s-present? state) state
+                                     org-glance-view:no-state-label)))))))
 
 (cl-defun org-glance-table--read-state-native (graph filter)
   "Read a TODO state by org's fast selection, under FILTER's cycle in GRAPH.
@@ -378,6 +379,13 @@ Prompt for passwords, confirming new ones; plaintext cannot be re-keyed."
   (org-glance-table-config:entries
    (org-glance-table--json-snapshot graph) :section section))
 
+(defconst org-glance-table--layout-application-error-format
+  "JSON saved at %s; live application failed: %s")
+
+(cl-defun org-glance-table--layout-application-error-message (&key revision reason)
+  "Describe why saved REVISION could not be applied, given REASON."
+  (format-message org-glance-table--layout-application-error-format revision reason))
+
 (defun org-glance-table--write-json-layout (graph edits)
   "Commit GRAPH's layout EDITS and retain their exact saved observation."
   (let* ((receipt (org-glance-table-config--write
@@ -390,9 +398,9 @@ Prompt for passwords, confirming new ones; plaintext cannot be re-keyed."
       (setq org-glance-table--reading-source (cons graph saved)))
     (org-glance-config:refresh graph receipt)
     (when (org-glance-graph:-config-error graph)
-      (user-error "JSON saved at %s; live application failed: %s"
-                  (org-glance-config-file:revision saved)
-                  (org-glance-graph:-config-error graph)))
+      (user-error "%s" (org-glance-table--layout-application-error-message
+                        :revision (org-glance-config-file:revision saved)
+                        :reason (org-glance-graph:-config-error graph))))
     saved))
 
 (cl-defun org-glance-table--layout-write (graph &key section key value)
@@ -792,7 +800,7 @@ columns signal `user-error'."
       ("title"
        (let* ((current (org-glance-headline-metadata:title
                         (org-glance-view:live-metadata graph id)))
-              (title (org-trim (read-string "Title: " current))))
+              (title (org-trim (read-string org-glance-view:title-prompt current))))
          (unless (equal title (org-trim (or current "")))
            (org-glance-material:set-title graph id title)
            (org-glance-table--finish id line "Title set"))))

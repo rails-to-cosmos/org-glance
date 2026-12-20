@@ -5,6 +5,16 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.68.1.0.20261220.0
+
+** Added
+
+- =C-x C-s= in Material mode reports save success or failure in =*Messages*=.
+
+** Fixed
+
+- =make test= now runs =make init= before ERT, including on a fresh checkout or after switching Emacs versions.
+
 * 1.68.0.0.20261216.0
 
 ** Added

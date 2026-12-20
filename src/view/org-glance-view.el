@@ -14,6 +14,10 @@
 (require 'org-glance-graph)
 (require 'org-glance-cache)
 
+(defconst org-glance-view:state-message-format "State: %s")
+(defconst org-glance-view:no-state-label "(none)")
+(defconst org-glance-view:title-prompt "Title: ")
+
 (defvar-local org-glance-view--graph nil
   "The graph this buffer is a view of; its presence marks an org-glance view.")
 

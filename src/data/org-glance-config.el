@@ -204,9 +204,12 @@ NEL, line/paragraph separators and format characters are excluded.")
   (string-trim text (concat org-glance-config--space "+")
                (concat org-glance-config--space "+")))
 
+(defconst org-glance-config--invalid-todo-keyword-message
+  "Invalid TODO keyword or metadata")
+
 (defun org-glance-config--token (text)
   "Return TEXT's keyword name, refusing malformed tokens and metadata."
-  (unless (stringp text) (org-glance-config--error "Invalid TODO keyword or metadata"))
+  (unless (stringp text) (org-glance-config--error org-glance-config--invalid-todo-keyword-message))
   (let ((end 0))
     (while (and (< end (length text))
                 (let ((char (aref text end)))
@@ -216,7 +219,7 @@ NEL, line/paragraph separators and format characters are excluded.")
     (let ((suffix (substring text end)))
       (unless (and (> end 0) (not (string-match-p org-glance-config--space text))
                    (or (equal suffix "") (string-match-p "\\`([^()]*)\\'" suffix)))
-        (org-glance-config--error "Invalid TODO keyword or metadata")))
+        (org-glance-config--error org-glance-config--invalid-todo-keyword-message)))
     (substring text 0 end)))
 
 (defun org-glance-config--cycles (value)
@@ -274,6 +277,8 @@ NEL, line/paragraph separators and format characters are excluded.")
         (push (cons (car entry) (nth 2 entry)) scopes)))
     (sort (append roles scopes) (lambda (a b) (string< (car a) (car b))))))
 
+(defconst org-glance-config--unknown-setting-prefix "unknown setting: ")
+
 (defun org-glance-config:decode (snapshot)
   "Decode SNAPSHOT into typed shared settings without observing the filesystem."
   (let* ((object (org-glance-config-file--envelope (org-glance-config-file:object snapshot)))
@@ -326,7 +331,8 @@ NEL, line/paragraph separators and format characters are excluded.")
     (maphash (lambda (key _) (unless (member key '("format" "tree" "todoCycles" "tags" "views"
                                                    "template" "stateColors" "application" "actions" "datasets" "clients"
                                                    "workflowGraphTags"))
-                               (push (concat "unknown setting: " key) diagnostics))) object)
+                               (push (concat org-glance-config--unknown-setting-prefix key)
+                                     diagnostics))) object)
     (let ((views (org-glance-config--field object "views" #'hash-table-p (make-hash-table :test 'equal)))
           (colors (org-glance-config--field object "stateColors" #'hash-table-p (make-hash-table :test 'equal))))
       (org-glance-config--known views '("default" "agenda" "archive" "notifications"))
@@ -471,6 +477,15 @@ NEL, line/paragraph separators and format characters are excluded.")
                            '(read-only t front-sticky (read-only) rear-nonsticky (read-only)))
       (set-buffer-modified-p nil))))
 
+(defconst org-glance-config--incompatible-context-format
+  "Incompatible Org context: %s and %s; active/done keywords, order or metadata differ; export compatible scopes separately")
+
+(cl-defun org-glance-config--incompatible-context-message
+    (&key first-scope conflicting-scope)
+  "Describe the incompatibility between FIRST-SCOPE and CONFLICTING-SCOPE."
+  (format org-glance-config--incompatible-context-format
+          first-scope conflicting-scope))
+
 (defun org-glance-config:compatible-header (scopes)
   "Return SCOPES' common Org header, refusing incompatible named contexts.
 SCOPES contains (NAME . PRESENTATION) pairs."
@@ -479,8 +494,8 @@ SCOPES contains (NAME . PRESENTATION) pairs."
       (dolist (scope (cdr scopes))
         (unless (equal first (org-glance-org-presentation:header (cdr scope)))
           (org-glance-config--error
-           (format "Incompatible Org context: %s and %s; active/done keywords, order or metadata differ; export compatible scopes separately"
-                   (caar scopes) (car scope)))))
+           (org-glance-config--incompatible-context-message
+            :first-scope (caar scopes) :conflicting-scope (car scope)))))
       first)))
 
 (defun org-glance-config:canonical-body (presentation text)

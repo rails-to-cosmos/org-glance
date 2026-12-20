@@ -77,6 +77,20 @@ Allow 64 MiB of allocation between collections during picker preparation."
   "Return indexed completion entries for GRAPH accepted by FILTER."
   (cdr (org-glance-material--selection graph filter)))
 
+(defconst org-glance-material--empty-graph-format
+  "org-glance: no searchable headlines in the graph at `%s'; capture a headline to get started")
+
+(defconst org-glance-material--empty-filter-format
+  "org-glance: no headlines match the active filter `%s' (of %d in the graph at `%s'); clear it with `c' in `org-glance-transient'")
+
+(cl-defun org-glance-material--empty-graph-message (&key directory)
+  "Describe the absence of searchable headlines in DIRECTORY."
+  (format-message org-glance-material--empty-graph-format directory))
+
+(cl-defun org-glance-material--empty-filter-message (&key filter total directory)
+  "Describe why FILTER matched none of TOTAL headlines in DIRECTORY."
+  (format-message org-glance-material--empty-filter-format filter total directory))
+
 (cl-defun org-glance-material:completing-read (graph &key (prompt "Headline: ") filter)
   "Choose a live headline from GRAPH under PROMPT; return its metadata.
 FILTER, if non-nil, is a predicate on the metadata."
@@ -87,11 +101,11 @@ FILTER, if non-nil, is a predicate on the metadata."
       (let ((total (car selection))
             (dir (org-glance-graph:directory graph)))
         (user-error
-         (if (zerop total)
-             (format "org-glance: no searchable headlines in the graph at `%s'; capture a headline to get started"
-                     dir)
-           (format "org-glance: no headlines match the active filter `%s' (of %d in the graph at `%s'); clear it with `c' in `org-glance-transient'"
-                   (org-glance-filter:describe org-glance-filter-spec) total dir)))))
+         "%s" (if (zerop total)
+                  (org-glance-material--empty-graph-message :directory dir)
+                (org-glance-material--empty-filter-message
+                 :filter (org-glance-filter:describe org-glance-filter-spec)
+                 :total total :directory dir)))))
     (cdr (assoc (completing-read prompt candidates nil t) candidates))))
 
 ;;; Materialized buffer
@@ -150,6 +164,12 @@ Set it with `org-glance-material:set-project-dir' (`C-c d').")
   "Non-nil after the contents handler returns successfully for this save.")
 (defvar-local org-glance-material--saving nil
   "Non-nil throughout Emacs's save hooks and material publication.")
+
+(defconst org-glance-material--save-success-message "Changes applied"
+  "Confirm completed Material publication with this text.")
+
+(defconst org-glance-material--save-failure-message "Material save failed"
+  "Report a failed Material save with this text.")
 
 (cl-defun org-glance-material:buffer (graph id)
   "Return GRAPH's live logical editor for ID without loading content."
@@ -390,7 +410,9 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
         (org-glance-material--reload-context org-glance-material--graph)
       ((error quit)
        (org-glance-view--mark-stale)
-       (display-warning 'org-glance "Material saved; display refresh failed")))))
+       (display-warning
+        'org-glance (concat org-glance-material--save-success-message
+                            "; display refresh failed"))))))
 
 (defun org-glance-material--complete-publication (receipt)
   "Complete RECEIPT, retaining durable pending work and preserving the draft."
@@ -413,7 +435,8 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
     (when buffer-file-name
       (user-error "Material saves require a virtual buffer; use content export"))
     (when org-glance-material--busy (user-error "Material operation already running"))
-    (let ((org-glance-material--busy t))
+    (let ((org-glance-material--busy t)
+          (previous org-glance-material--receipt))
       (when org-glance-material--pending
         (org-glance-material--complete-publication org-glance-material--pending))
       (when (buffer-modified-p)
@@ -437,9 +460,11 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
           (setq org-glance-material--pending receipt)
           (when (nth 2 serialized)
             (setq org-glance-material--password-proof (nth 2 serialized)))
-          (org-glance-material--complete-publication receipt))))
-    (setq org-glance-material--save-completed t)
-    t))
+          (org-glance-material--complete-publication receipt)))
+      (setq org-glance-material--save-completed t)
+      (unless (eq previous org-glance-material--receipt)
+        (message "org-glance: %s" org-glance-material--save-success-message))
+      t)))
 
 (defun org-glance-material:save ()
   "Save the logical draft and return its completed receipt, or nil for no work."
@@ -452,24 +477,31 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
         org-glance-material--receipt))))
 
 (defun org-glance-material--save-buffer (save &rest args)
-  "Run SAVE with ARGS while protecting a material editor's save lifecycle."
+  "Run SAVE with ARGS and report Material save failures."
   (with-current-buffer (or (buffer-base-buffer) (current-buffer))
     (if (not org-glance-material-mode) (apply save args)
       (when (or org-glance-material--saving org-glance-material--busy)
         (user-error "Material save already running"))
-      (when buffer-file-name
-        (user-error "Material editors save through their logical identity"))
-      (when org-glance-material--pending
-        (set-buffer-modified-p t))
       (let ((org-glance-material--saving t)
             (org-glance-material--save-completed nil))
         (condition-case err
-            (apply save args)
-          (error
-           (if (not org-glance-material--save-completed)
-               (signal (car err) (cdr err))
-             (org-glance-view--mark-stale)
-             (display-warning 'org-glance "Material saved; an after-save notification failed"))))))))
+            (progn
+              (when buffer-file-name
+                (user-error "Material editors save through their logical identity"))
+              (when org-glance-material--pending
+                (set-buffer-modified-p t))
+              (apply save args))
+          ((error quit)
+           (if (and org-glance-material--save-completed (not (eq (car err) 'quit)))
+               (progn
+                 (org-glance-view--mark-stale)
+                 (display-warning
+                  'org-glance (concat org-glance-material--save-success-message
+                                      "; an after-save notification failed")))
+             (unless org-glance-material--save-completed
+               (message "org-glance: %s"
+                        org-glance-material--save-failure-message))
+             (signal (car err) (cdr err)))))))))
 
 (advice-add 'basic-save-buffer :around #'org-glance-material--save-buffer)
 
@@ -638,10 +670,15 @@ Expiry makes the next save re-prompt; `org-glance-material:lock' forgets early."
                                    (with-current-buffer buf
                                      (org-glance-material--clear-password)))))))))
 
+(defconst org-glance-material--password-prompt "Headline password: ")
+(defconst org-glance-material--password-confirm-prompt "Headline password (confirm): ")
+
+(defconst org-glance-material--not-encrypted-message "Not an encrypted materialized buffer")
+
 (cl-defun org-glance-material--require-password ()
   "Return the cached password, validating a prompted replacement when forgotten."
   (or org-glance-material--password
-      (let ((password (read-passwd "Headline password: ")))
+      (let ((password (read-passwd org-glance-material--password-prompt)))
         (when (and org-glance-material--password-proof
                    (not (let ((inhibit-message t))
                           (condition-case nil
@@ -719,7 +756,7 @@ The decrypted body stays in the buffer until then."
       (when (y-or-n-p "Forget the cached password (next save re-prompts)? ")
         (org-glance-material--clear-password)
         (message "org-glance: password forgotten"))
-    (user-error "Not an encrypted materialized buffer")))
+    (user-error "%s" org-glance-material--not-encrypted-message)))
 
 (cl-defun org-glance-material--purge-occurrences (graph id)
   "Delete ID's occurrence snapshots in GRAPH: plaintext of now-secret content.
@@ -745,7 +782,7 @@ Both encrypt paths call it (invariant 14); idempotent."
     (when (and blocks (not org-glance-material--encrypted))
       (org-glance-material--wire-crypto)
       (when (cl-some (lambda (block) (not (org-glance--crypt-sealed? block))) blocks)
-        (org-glance-material--set-password (read-passwd "Headline password (confirm): " t)))
+        (org-glance-material--set-password (read-passwd org-glance-material--password-confirm-prompt t)))
       (org-glance-material--purge-occurrences org-glance-material--graph
                                               org-glance-material--id))))
 
@@ -756,7 +793,7 @@ password clears the cached password and preserves BUFFER."
   (with-current-buffer buffer
     (when (org-glance-headline--buffer-encrypted?)
       (org-glance-material--wire-crypto)
-      (org-glance-material--set-password (read-passwd "Headline password: "))
+      (org-glance-material--set-password (read-passwd org-glance-material--password-prompt))
       (condition-case err
           (org-glance-material--decrypt-buffer)
         (error (org-glance-material--clear-password)
@@ -775,7 +812,7 @@ The first block prompts for a confirmed password and wires the round-trip."
   (unless org-glance-material--encrypted
     (org-glance-material--wire-crypto)
     (org-glance-material--set-password
-     (read-passwd "Headline password (confirm): " t))
+     (read-passwd org-glance-material--password-confirm-prompt t))
     (org-glance-material--purge-occurrences org-glance-material--graph
                                             org-glance-material--id))
   (deactivate-mark)
@@ -794,7 +831,7 @@ Refuse unencrypted buffers or outstanding work (invariant 11)."
   (interactive)
   (org-glance-material--ensure)
   (unless org-glance-material--encrypted
-    (user-error "Not an encrypted materialized buffer"))
+    (user-error "%s" org-glance-material--not-encrypted-message))
   (when (org-glance-material--outstanding-p)
     (user-error "Save this buffer before sealing it"))
   (org-glance-material--encrypt-buffer)
@@ -1381,6 +1418,11 @@ REQUIRE-CANDIDATE guards eligibility unless explicitly restoring old content."
         (set-buffer-modified-p t))
       buffer)))
 
+(defconst org-glance-material--use-version-label "Use selected version")
+(defconst org-glance-material--edit-version-label "Edit before saving")
+(defconst org-glance-material--preview-version-label "Preview only")
+(defconst org-glance-material--cancel-label "Cancel")
+
 (cl-defun org-glance-material:resolve-conflict (graph id &key version)
   "Ask how to resolve GRAPH's conflicted logical ID and return a buffer.
 VERSION preselects a branch.  Offer exact selection, editing, preview and
@@ -1407,9 +1449,12 @@ editing defers publication until save.  Preserve existing history and drafts."
       (user-error "Conflict changed; reopen the headline"))
     (pcase (completing-read
             "Resolve conflict: "
-            '("Use selected version" "Edit before saving" "Preview only" "Cancel")
+            (list org-glance-material--use-version-label
+                  org-glance-material--edit-version-label
+                  org-glance-material--preview-version-label
+                  org-glance-material--cancel-label)
             nil t)
-      ("Use selected version"
+      ((pred (equal org-glance-material--use-version-label))
        (let* ((contents (org-glance-material--read-source state))
               (metadata (org-glance-headline:metadata
                          (org-glance-graph--parse-blob graph contents)))
@@ -1422,8 +1467,10 @@ editing defers publication until save.  Preserve existing history and drafts."
                   :source-version version :source-digest (plist-get state :digest)))
            (org-glance-material:save))
          buffer))
-      ("Edit before saving" (org-glance-material--restore-state graph id state))
-      ("Preview only" (org-glance-material:preview graph id version))
+      ((pred (equal org-glance-material--edit-version-label))
+       (org-glance-material--restore-state graph id state))
+      ((pred (equal org-glance-material--preview-version-label))
+       (org-glance-material:preview graph id version))
       (_ (user-error "Conflict resolution canceled")))))
 
 ;;; TODO state change
@@ -1509,6 +1556,9 @@ Install self-removing `:after' advice on `org-store-log-note'; return it."
     (advice-add 'org-store-log-note :after adv)
     adv))
 
+(defconst org-glance-material--unsaved-reason "unsaved changes")
+(defconst org-glance-material--not-live-reason "not live")
+
 (cl-defun org-glance-material:set-todo-bulk (graph ids state finalize)
   "Set each of IDS in GRAPH to TODO STATE via `org-todo', then call FINALIZE.
 Rows run one at a time, org keeping one global note marker; an interactive
@@ -1535,14 +1585,14 @@ origin buffer with (CHANGED SKIPPED): ids set, (id . reason) pairs skipped."
            (let ((existing (org-glance-material:buffer graph id)))
              (cond
               ((and existing (org-glance-material--outstanding-p existing))
-               (push (cons id "unsaved changes") skipped) nil)
+               (push (cons id org-glance-material--unsaved-reason) skipped) nil)
               (t
                (let ((buf (ignore-errors
                             (org-glance-material--require-logical id)
                             (org-glance-material:open graph id)))
                      (suspended nil))
                  (if (not (buffer-live-p buf))
-                     (progn (push (cons id "not live") skipped) nil)
+                     (progn (push (cons id org-glance-material--not-live-reason) skipped) nil)
                    (condition-case err
                        (with-current-buffer buf
                          (org-glance-material--goto-first-heading)
@@ -1943,7 +1993,7 @@ Decrypt sealed content before selecting KEY; nil KEY prompts for one."
 (defun org-glance-material--extract-buffer (&optional key)
   "Decrypt scratch contents and copy property KEY, prompting when nil."
   (when (org-glance-headline--buffer-encrypted?)
-    (let ((password (read-passwd "Headline password: ")))
+    (let ((password (read-passwd org-glance-material--password-prompt)))
       (unwind-protect
           (progn
             (org-glance-headline--crypt-upgrade-legacy)
@@ -2014,10 +2064,13 @@ Confidential copying is unavailable on macOS."
 
 ;;; References
 
+(defconst org-glance-material--reference-kind-prompt "Reference kind (empty for none): ")
+(defconst org-glance-material--refer-to-prompt "Refer to: ")
+
 (cl-defun org-glance-material--read-kind (graph)
   "Read a reference kind, GRAPH's own offered; return its slug or nil."
   (let* ((known (mapcar #'org-glance--kind-pretty (org-glance-graph:edge-kinds graph)))
-         (kind (s-trim (completing-read "Reference kind (empty for none): " known))))
+         (kind (s-trim (completing-read org-glance-material--reference-kind-prompt known))))
     (unless (string-empty-p kind)
       (org-glance--kind-slug kind))))
 
@@ -2026,7 +2079,7 @@ Confidential copying is unavailable on macOS."
 When WITH-KIND is non-nil, read KIND before choosing the target."
   (let* ((kind (when with-kind (org-glance-material--read-kind graph)))
          (meta (org-glance-material:completing-read
-                graph :prompt "Refer to: "
+                graph :prompt org-glance-material--refer-to-prompt
                 :filter (lambda (m) (not (equal self (org-glance-headline-metadata:id m)))))))
     (list (org-glance-headline-metadata:id meta)
           (org-glance--title-clean (org-glance-headline-metadata:title meta))

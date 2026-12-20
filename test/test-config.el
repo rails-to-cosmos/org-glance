@@ -399,7 +399,7 @@
             (let ((err (with-timeout (2 (ert-fail "Required wait has no deadline"))
                          (should-error (org-glance-cache--wait-for-refresh graph)
                                        :type 'user-error))))
-              (should (string-match-p "timed out" (downcase (error-message-string err)))))
+              (should (equal org-glance-cache--refresh-timeout-message (error-message-string err))))
             (should (process-live-p process)))
         (delete-process process)
         (remhash graph org-glance-cache--refresh-processes)))))
@@ -1215,7 +1215,8 @@
                     "{\"format\":1,\"futureSetting\":{\"keep\":true},\"clients\":{\"other\":{\"value\":17}}}"))
          (before (org-glance-config-file--serialize (org-glance-config-file:object snapshot)))
          (settings (org-glance-config:decode snapshot)))
-    (should (equal '("unknown setting: futureSetting") (org-glance-settings:diagnostics settings)))
+    (should (equal (list (concat org-glance-config--unknown-setting-prefix "futureSetting"))
+                   (org-glance-settings:diagnostics settings)))
     (org-glance-config:fingerprints settings)
     (should (equal before (org-glance-config-file--serialize (org-glance-config-file:object snapshot))))))
 
@@ -1230,7 +1231,10 @@
     (let ((error (should-error
                   (org-glance-config:compatible-header (list (cons "a.org#1" a) (cons "b.org#2" b)))
                   :type 'org-glance-config-error)))
-      (should (string-match-p "a.org#1 and b.org#2" (error-message-string error))))))
+      (should (string-search
+               (org-glance-config--incompatible-context-message
+                :first-scope "a.org#1" :conflicting-scope "b.org#2")
+               (error-message-string error))))))
 
 (ert-deftest org-glance-config-test-file-context-outside-the-canonical-body ()
   (let* ((settings (org-glance-config-test--settings

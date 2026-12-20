@@ -274,10 +274,11 @@
         (org-glance-version:write-snapshot
          dir "peer" nil "peer" (org-glance-test:org-with-id "* Peer" "peer"))
         (cl-letf (((symbol-function 'org-glance-cache--inventory-proof-current-p) #'always))
-          (should (string-match-p
-                   "verified and observed checkpoint inventories differ\\|inventory omits authority: .*pe/er/"
-                   (error-message-string
-                    (should-error (org-glance-checkpoint:seal graph "stale-observation"))))))))))
+          (let ((err (should-error (org-glance-checkpoint:seal graph "stale-observation")))
+                (path (file-relative-name (file-name-as-directory dir)
+                                          (org-glance-graph:directory graph))))
+            (should (string-prefix-p (format org-glance-checkpoint--missing-authority-format path)
+                                     (error-message-string err)))))))))
 
 (ert-deftest org-glance-test:checkpoint-omits-local-families ()
   "A sealed artifact carries only the portable family projection."
@@ -462,9 +463,8 @@
               (lambda ()
                 (org-glance--atomic-write
                  path (org-glance-test:org-with-id "* Peer replacement" "atomic")))))
-        (should (string-match-p
-                 "sources changed before publication"
-                 (error-message-string (should-error (org-glance-checkpoint:hydrate graph))))))
+        (should (equal org-glance-checkpoint--sources-changed-message
+                       (error-message-string (should-error (org-glance-checkpoint:hydrate graph))))))
       (should (equal before
                      (org-glance-checkpoint--read-bytes
                       (org-glance-cache:path graph))))

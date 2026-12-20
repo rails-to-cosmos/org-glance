@@ -1,6 +1,7 @@
 ;;; test-cache.el --- Tests for the shared SQLite projection  -*- lexical-binding: t -*-
 
 (require 'ert)
+(require 'ert-x)
 (require 'org-glance-cache)
 
 (ert-deftest org-glance-test:change-log-cursor-shares-the-projection-transaction ()
@@ -1006,35 +1007,20 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "progress" "* Progress"))
     (org-glance-cache:refresh graph)
-    (let (messages)
-      (cl-letf (((symbol-function 'message)
-                 (lambda (format-string &rest args)
-                   (push (apply #'format format-string args) messages))))
-        (org-glance-cache:refresh graph))
-      (should (cl-some
-               (lambda (text)
-                 (string-match-p
-                  "org-glance: cache proof current (0 families rebuilt, [0-9.]+s)"
-                  text))
-               messages)))
+    (ert-with-message-capture messages
+      (org-glance-cache:refresh graph)
+      (should (string-search (format org-glance-cache--proof-current-format "0.0s") messages)))
     (make-directory (f-join (org-glance-graph:data-path graph) "unrelated"))
-    (let (messages)
-      (cl-letf (((symbol-function 'message)
-                 (lambda (format-string &rest args)
-                   (push (apply #'format format-string args) messages))))
-        (org-glance-cache:refresh graph))
-      (should (cl-some
-               (lambda (text)
-                 (string-match-p
-                  "org-glance: cache rebuild: census (1/1 families, [0-9.]+s)"
-                  text))
-               messages))
-      (should (cl-some
-               (lambda (text)
-                 (string-match-p
-                  "org-glance: cache rebuild complete (0/1 families rebuilt, [0-9.]+s)"
-                  text))
-               messages)))))
+    (cl-letf (((symbol-function 'org-glance-cache--elapsed) (lambda (_) "1.2s")))
+      (ert-with-message-capture messages
+        (org-glance-cache:refresh graph)
+        (should (string-search
+                 (org-glance-cache--progress-message
+                  :phase "census" :completed 1 :total 1 :unit "families" :elapsed "1.2s")
+                 messages))
+        (should (string-search
+                 (org-glance-cache--complete-message :rebuilt 0 :total 1 :elapsed "1.2s")
+                 messages))))))
 
 (ert-deftest org-glance-test:cache-refresh-never-yields-on-the-caller-thread ()
   "An isolated rebuild has no cooperative interactive-Emacs branch."
@@ -1462,7 +1448,7 @@
                    (lambda (status) (setq exit-status status))))
           (org-glance-cache:refresh-worker "/graph")))
       (should (= 1 exit-status))
-      (should (equal "org-glance: cache reconciliation failed: broken edge\n"
+      (should (equal (format org-glance-cache--worker-failure-format "broken edge")
                      (buffer-string))))))
 
 (ert-deftest org-glance-test:cache-refresh-launch-failure-displays-diagnostics ()
@@ -2553,19 +2539,21 @@ body
                            (org-glance-graph:get-content graph address))))
           (should (equal "glance" (org-glance-headline:title
                                    (org-glance-graph:headline graph address))))
-          (org-glance-test:offering (offered "Preview only")
+          (org-glance-test:offering (offered org-glance-material--preview-version-label)
             (org-glance-test:with-open preview
                 (org-glance-material:open graph address :resolve t)
               (with-current-buffer preview
                 (should buffer-read-only)
                 (should (string-search "C-c C-c" header-line-format))))))
         (org-glance-test:offering
-            (offered (if (stringp (car offered)) "Preview only" (caar (last offered))))
+            (offered (if (stringp (car offered))
+                         org-glance-material--preview-version-label
+                       (caar (last offered))))
           (org-glance-test:with-open preview
               (org-glance-material:open graph id :resolve t)
             (with-current-buffer preview (should buffer-read-only))))
         (should (= 3 (length (org-glance-version:inventory dir))))
-        (org-glance-test:offering (offered "Use selected version")
+        (org-glance-test:offering (offered org-glance-material--use-version-label)
           (org-glance-test:with-material
               (buffer graph (concat id "/" (org-glance-version:id right)) :resolve t)
             (should (string-search "GitHub" (buffer-string)))
@@ -2597,11 +2585,11 @@ body
                    (org-glance-test:org-with-id "* Right" "a")))
            (address (concat "a/" (org-glance-version:id right))))
       (org-glance-cache:reconcile-inventory graph)
-      (org-glance-test:offering (offered "Cancel")
+      (org-glance-test:offering (offered org-glance-material--cancel-label)
         (should-error (org-glance-material:open graph address :resolve t)
                       :type 'user-error))
       (should (= 3 (length (org-glance-version:inventory dir))))
-      (org-glance-test:offering (offered "Edit before saving")
+      (org-glance-test:offering (offered org-glance-material--edit-version-label)
         (org-glance-test:with-material (buffer graph address :resolve t)
           (should (buffer-modified-p))
           (should (= 3 (length (org-glance-version:inventory dir))))
@@ -2609,7 +2597,7 @@ body
           (insert "\nDraft\n")
           (let ((draft (buffer-string)))
             (cl-letf (((symbol-function 'completing-read)
-                       (lambda (&rest _) "Use selected version"))
+                       (lambda (&rest _) org-glance-material--use-version-label))
                       ((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
               (should-error (org-glance-material:resolve-conflict
                              graph "a" :version (org-glance-version:id left))
@@ -2631,7 +2619,7 @@ body
                        (org-glance-version:write-snapshot
                         dir "a" (list root) "glance"
                         (org-glance-test:org-with-id "* Arrived during prompt" "a"))
-                       "Use selected version")))
+                       org-glance-material--use-version-label)))
             (should-error (org-glance-material:resolve-conflict
                            graph "a" :version (org-glance-version:id left))
                           :type 'user-error)
@@ -2672,7 +2660,8 @@ body
             (org-glance-material:set-todo-bulk
              graph '("clean" "a") "DONE" (lambda (c s) (setq result (list c s))))
             (should (equal '("clean") (car result)))
-            (should (equal '(("a" . "not live")) (cadr result))))
+            (should (equal (list (cons "a" org-glance-material--not-live-reason))
+                           (cadr result))))
           (should (= 0 prompts)))
         (should (= 3 (length (org-glance-version:inventory dir))))
         (should (equal "DONE" (org-glance-test:field graph "clean" state)))))))
@@ -2694,7 +2683,7 @@ body
             (let ((org-glance-graph--publication-hook
                    (lambda (phase)
                      (when (eq phase 'after-sqlite-commit) (error "Injected failure")))))
-              (org-glance-test:offering (offered "Use selected version")
+              (org-glance-test:offering (offered org-glance-material--use-version-label)
                 (should-error (org-glance-material:resolve-conflict
                                graph "a" :version (org-glance-version:id selected)))))
             (with-current-buffer (org-glance-material:buffer graph "a")
@@ -2785,7 +2774,8 @@ body
 
 (ert-deftest org-glance-test:conflict-resolution-revalidates-canonical-eligibility ()
   "Refuse a rejected choice on publish and retry while allowing its survivor."
-  (dolist (action '("Use selected version" "Edit before saving"))
+  (dolist (action (list org-glance-material--use-version-label
+                        org-glance-material--edit-version-label))
     (dolist (selected '("left" "right"))
       (org-glance-test:with-graph graph
         (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
@@ -2815,7 +2805,7 @@ body
                          (org-glance-material:resolve-conflict graph "a" :version selected)))))
                 (if (equal selected "left")
                     (progn
-                      (if (equal action "Use selected version")
+                      (if (equal action org-glance-material--use-version-label)
                           (should-error (funcall resolve) :type 'user-error)
                         (funcall resolve))
                       (with-current-buffer (org-glance-material:buffer graph "a")
@@ -2828,7 +2818,7 @@ body
                                      (mapcar #'org-glance-version:id
                                              (org-glance-version:current dir "a")))))
                   (let ((buffer (funcall resolve)))
-                    (when (equal action "Edit before saving")
+                    (when (equal action org-glance-material--edit-version-label)
                       (with-current-buffer buffer (org-glance-material:save)))
                     (should (= 5 (length (org-glance-version:inventory dir))))
                     (should (equal '("left" "right")
@@ -2853,7 +2843,8 @@ body
 								 (org-glance-version:current dir "a")))))
 				  (cl-letf (((symbol-function 'completing-read)
 					     (lambda (_prompt candidates &rest _)
-					       (if (stringp (car candidates)) "Edit before saving"
+					       (if (stringp (car candidates))
+						   org-glance-material--edit-version-label
 						 (org-glance-test--write-family-event
 						  dir "reject"
 						  (list :version 2 :event "leaves-rejected" :headline "a" :id "reject"
@@ -3248,8 +3239,8 @@ body
         (if cascades
             (should (equal '("TODO") (org-glance-graph:states graph)))
           (let ((failure (should-error (org-glance-graph:states graph) :type 'user-error)))
-            (should (string-match-p "Automatic headline index repair failed"
-                                    (error-message-string failure)))))))))
+            (should (string-prefix-p org-glance-cache--repair-failed-prefix
+                                     (error-message-string failure)))))))))
 
 (ert-deftest org-glance-test:read-classification-state-choices-emptied-ordinary ()
   (org-glance-test--classification-emptied-state-choices nil t))

@@ -77,10 +77,13 @@ chars of the SHA-1 of its `org-glance-filter:identity'.
                  (org-glance-overview--header-current? file))
         file))))
 
+(defconst org-glance-overview--inputs-changed-prefix "Overview inputs changed")
+
 (defun org-glance-overview--publish (graph filter receipt text)
   "Publish prepared TEXT and RECEIPT as one immutable GRAPH artifact for FILTER."
   (unless (equal receipt (org-glance-overview--dependency graph filter))
-    (user-error "Overview inputs changed during preparation; refresh and retry"))
+    (user-error "%s during preparation; refresh and retry"
+                org-glance-overview--inputs-changed-prefix))
   (let* ((anchor (org-glance-overview:spec-cache-file graph filter))
          (digest (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
          (file (expand-file-name (concat "artifacts/" digest ".org")
@@ -92,7 +95,8 @@ chars of the SHA-1 of its `org-glance-filter:identity'.
        (unless (equal digest (org-glance-cache--file-digest file))
          (user-error "Immutable Overview artifact is corrupt; clear its local cache"))))
     (unless (equal receipt (org-glance-overview--dependency graph filter))
-      (user-error "Overview inputs changed before publication; refresh and retry"))
+      (user-error "%s before publication; refresh and retry"
+                  org-glance-overview--inputs-changed-prefix))
     (when (org-glance-overview:spec-key filter)
       (org-glance--atomic-write
        (org-glance-overview--spec-sidecar anchor)
@@ -437,7 +441,8 @@ the change commits, refresh and return point to the headline."
      org-glance-graph id arg
      (lambda (state)
        (org-glance-overview--refresh-to-id id)
-       (message "State: %s" (if (s-present? state) state "(none)"))))))
+       (message org-glance-view:state-message-format
+                (if (s-present? state) state org-glance-view:no-state-label))))))
 
 (cl-defun org-glance-overview--refresh-to-id (id)
   "Refresh the overview and return point to ID's heading."
@@ -567,7 +572,7 @@ the ambient `org-glance-filter-spec'; interactively, read it (empty = none).
 (cl-defun org-glance-overview:filter-by-substring ()
   "Narrow the current overview to titles containing a substring."
   (interactive)
-  (let ((needle (read-string "Title contains: ")))
+  (let ((needle (read-string org-glance-filter:title-contains-prompt)))
     (when (string-empty-p needle) (user-error "No substring given"))
     (org-glance-overview--revisit
      (org-glance-filter:set-substring org-glance-overview--spec needle))))

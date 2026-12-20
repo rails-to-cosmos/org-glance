@@ -296,6 +296,8 @@ PATH is the enclosing item labels plus `--link-label'; TARGET is the raw link."
                          (org-element-property :type element)
                          (org-element-property :raw-link element))))
 
+(defconst org-glance-utils--open-link-prompt "Open link: ")
+
 (cl-defun org-glance--pick-link-pos (entries)
   "Prompt through ENTRIES ((PATH POS TYPE TARGET)...); return the chosen POS.
 One PATH component per prompt, a lone candidate taken unasked, exhausted ties
@@ -307,13 +309,15 @@ offered by TARGET (invariant 25).  Empty ENTRIES signal a `user-error'."
     (let ((by-target (cl-loop for entry in entries
                               collect (cons (format "%s" (or (nth 3 entry) (cadr entry)))
                                             entry))))
-      (cadr (cdr (assoc (completing-read "Open link: " (mapcar #'car by-target) nil t)
+      (cadr (cdr (assoc (completing-read org-glance-utils--open-link-prompt
+                                         (mapcar #'car by-target) nil t)
                         by-target)))))
    (t
     (let* ((groups (--group-by (or (car (car it)) "") entries))
            (chosen (if (null (cdr groups))
                        (cdr (car groups))   ; one branch: descend, do not ask
-                     (cdr (assoc (completing-read "Open link: " (mapcar #'car groups) nil t)
+                     (cdr (assoc (completing-read org-glance-utils--open-link-prompt
+                                                  (mapcar #'car groups) nil t)
                                  groups)))))
       (org-glance--pick-link-pos
        (mapcar (lambda (entry) (cons (cdr (car entry)) (cdr entry))) chosen))))))

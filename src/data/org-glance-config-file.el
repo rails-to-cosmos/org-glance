@@ -42,12 +42,19 @@
         (org-glance-config-file:write default-directory :expected nil :change #'identity)))
     path))
 
+(defconst org-glance-config-file--required-envelope-message
+  "config.json requires an object with format 1")
+
+(defconst org-glance-config-file--excessive-nesting-message
+  "config.json nesting exceeds 128 levels")
+
 (defun org-glance-config-file--envelope (object)
   "Validate OBJECT's format envelope and return OBJECT."
   (unless (and (hash-table-p object)
                (numberp (gethash "format" object))
                (= 1 (gethash "format" object)))
-    (signal 'org-glance-config-error '("config.json requires an object with format 1")))
+    (signal 'org-glance-config-error
+            (list org-glance-config-file--required-envelope-message)))
   object)
 
 (defun org-glance-config-file--decimal (text)
@@ -128,7 +135,8 @@
                 (json-parse-string
                  (apply #'concat (append (nreverse pieces) (list (substring text start))))))))))
       (unless (hash-table-p validated)
-        (signal 'org-glance-config-error '("config.json requires an object with format 1")))
+        (signal 'org-glance-config-error
+                (list org-glance-config-file--required-envelope-message)))
       (let ((json-object-type 'alist) (json-array-type 'vector)
             (json-key-type 'symbol) (json-null :null) (json-false :false))
         (json-read-from-string text)))))
@@ -141,7 +149,8 @@
     (cl-labels
         ((convert (value depth)
            (when (> depth 128)
-             (signal 'org-glance-config-error '("config.json nesting exceeds 128 levels")))
+             (signal 'org-glance-config-error
+                     (list org-glance-config-file--excessive-nesting-message)))
            (cond
             ((listp value)
              (let ((table (make-hash-table :test 'equal)))
@@ -285,7 +294,8 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
   (let (large)
     (cl-labels ((visit (value depth)
                  (when (> depth 128)
-                   (signal 'org-glance-config-error '("config.json nesting exceeds 128 levels")))
+                   (signal 'org-glance-config-error
+                           (list org-glance-config-file--excessive-nesting-message)))
                  (cond
                   ((org-glance-config-file--large-integer-p value) (setq large t))
                   ((or (numberp value) (stringp value) (memq value '(t :null :false))))
