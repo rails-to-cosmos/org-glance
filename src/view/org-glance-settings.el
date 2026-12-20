@@ -367,13 +367,16 @@
             (org-glance-settings-draft-error org-glance-settings--session) nil)
       (quit-window t))))
 
+(defconst org-glance-settings--graph-prefix-length 12)
+
 (defun org-glance-settings:visit (graph &optional tag)
   "Open GRAPH's JSON settings for TAG, nil for system, retaining existing drafts."
   (when tag
     (unless (org-glance-config--tag tag) (user-error "Invalid settings tag"))
     (setq tag (org-glance-config--tag-name tag)))
   (let ((name (format "*org-glance Settings %s %s*"
-                      (substring (secure-hash 'sha256 (org-glance-graph:directory graph)) 0 12)
+                      (substring (secure-hash 'sha256 (org-glance-graph:directory graph))
+                                 0 org-glance-settings--graph-prefix-length)
                       (if tag (concat "tag:" tag) "system"))))
     (if (buffer-live-p (get-buffer name))
         (progn

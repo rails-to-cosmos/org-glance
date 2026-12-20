@@ -99,6 +99,10 @@ the external =org-glance-llm= plugin.
 
 Measure every change with =make bench= before and after.
 
+** TODO Revisit title delivery costs before wider rollout
+
+The [[file:proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org::*Technical debt before wider rollout][December 19 acceptance]] covers disposable graphs only. Compare Emacs and worker memory, idle CPU and offline recovery on larger histories.
+
 ** DONE Export one verified authority path set for portable checkpoints
 The shared cache now exports sorted graph-relative paths from its current
 production inventory and refuses stale inventory, unverified families,

@@ -68,7 +68,7 @@
   "Return GRAPH's (TOTAL . CANDIDATES) accepted by FILTER.
 Allow 64 MiB of allocation between collections during picker preparation."
   (cl-check-type graph org-glance-graph)
-  (let* ((gc-cons-threshold (max gc-cons-threshold (* 64 1024 1024)))
+  (let* ((gc-cons-threshold (max gc-cons-threshold org-glance-view:picker-gc-threshold-bytes))
          (org-done-keywords (org-glance--done-keywords))
          (metas (org-glance-cache:headlines graph)))
     (cons (length metas) (org-glance-material--candidates metas filter))))
@@ -125,13 +125,15 @@ FILTER, if non-nil, is a predicate on the metadata."
     ;; Appended: runs AFTER `org-check-running-clock', which queues that note.
     (add-hook 'kill-buffer-hook #'org-glance-material--cancel-pending-log-note t t)))
 
-(define-key org-glance-material-mode-map (kbd "C-c #") #'org-glance-material:crypt)
-(define-key org-glance-material-mode-map (kbd "C-c d") #'org-glance-material:set-project-dir)
-(define-key org-glance-material-mode-map (kbd "C-c e") #'org-glance-material:extract-here)
-(define-key org-glance-material-mode-map (kbd "C-c y") #'org-glance-clipboard:paste)
-(define-key org-glance-material-mode-map (kbd "C-c j") #'org-glance-material:open-link-here)
-(define-key org-glance-material-mode-map (kbd "C-c i") #'org-glance-material:set-interval)
-(define-key org-glance-material-mode-map (kbd "@") #'org-glance-material:refer)
+(define-keymap :keymap org-glance-material-mode-map
+  "C-c #" #'org-glance-material:crypt
+  "C-c d" #'org-glance-material:set-project-dir
+  "C-c e" #'org-glance-material:extract-here
+  "C-c y" #'org-glance-clipboard:paste
+  "C-c j" #'org-glance-material:open-link-here
+  "C-c i" #'org-glance-material:set-interval
+  "@" #'org-glance-material:refer
+  "C-c h" #'org-glance-material:history)
 
 (defconst org-glance-project-dir-property "ORG_GLANCE_PROJECT_DIR"
   "Drawer property naming the project directory `org-glance-llm' opens in.
@@ -605,8 +607,6 @@ An integer, or t/inf/unlimited for all; junk reads as 0, floats truncate.")
   (interactive)
   (org-glance-material--ensure)
   (org-glance-view:pick-occurrence org-glance-material--graph org-glance-material--id))
-
-(define-key org-glance-material-mode-map (kbd "C-c h") #'org-glance-material:history)
 
 (cl-defun org-glance-material:cleanup-after-repeat (&rest _)
   "Trim the repeated materialized headline to its header and pinned blocks.
@@ -1177,6 +1177,19 @@ NOCONFIRM permits discarding a dirty draft."
           (goto-char (min position (point-max)))))
       (org-glance-view:mark-fresh))))
 
+(defun org-glance-material--change-log-committed (graph ids)
+  "Reload clean Material editors for GRAPH's committed IDS."
+  (dolist (id ids)
+    (when-let* ((buffer (org-glance-material:buffer graph id)))
+      (with-current-buffer buffer
+        (unless (or org-glance-material--busy
+                    (org-glance-material--outstanding-p))
+          (org-glance--with-demoted-errors "org-glance: change-log Material refresh: %S"
+            (org-glance-material--revert nil nil)))))))
+
+(add-hook 'org-glance-cache-change-log-commit-functions
+          #'org-glance-material--change-log-committed)
+
 (defun org-glance-material:revert ()
   "Refresh this editor from its current verified snapshot with draft protection."
   (interactive)
@@ -1736,6 +1749,8 @@ any draft whose publication fails."
       (when (and (not existing) (not (org-glance-material--outstanding-p buffer)))
         (org-glance--discard-buffer buffer)))))
 
+(defconst org-glance-material--referrer-preview-width 30)
+
 (cl-defun org-glance-material:delete (graph id)
   "Tombstone headline ID in GRAPH after confirmation; return t when deleted.
 The prompt names referrers and unsaved edits; ID's open buffer is discarded
@@ -1752,7 +1767,9 @@ and views flagged stale."
            (if referrers
                (format "Delete \"%s\"? %d headline(s) reference it (%s) -- their links will dangle"
                        title (length referrers)
-                       (s-join ", " (mapcar (lambda (r) (s-truncate 30 r)) referrers)))
+                       (s-join ", " (mapcar (lambda (title)
+                                             (s-truncate org-glance-material--referrer-preview-width title))
+                                           referrers)))
              (format "Delete \"%s\"?" title))
            (if (and buf (org-glance-material--outstanding-p buf))
                " (its open buffer has UNSAVED edits or pending publication, which will be discarded)"
@@ -1811,9 +1828,9 @@ The blob is copied verbatim minus ORG_GLANCE_HASH; snapshots stay behind."
             (cookie (when value
                       (unless (and (integerp value)
                                    (<= org-priority-highest value org-priority-lowest)
-                                   (or (<= 0 value 64) (<= ?A value ?Z)))
+                                   (<= 0 value ?Z))
                         (user-error "Invalid priority: %s" priority))
-                      (if (<= value 64)
+                      (if (< value ?A)
                           (number-to-string value)
                         (char-to-string value)))))
        (org-glance-headline--goto-priority headline)

@@ -19,6 +19,12 @@ For completion, compare Overview, Materialize and Open through entry to `complet
 
 ## Build / test
 
+- Before merging, run `make pre-merge GLANCE_HOME=/path/to/glance` on the
+  exact candidate pair. Retain the two source hashes. Missing Podman, a
+  missing peer or a skipped check blocks the merge. See the
+  [paired walkthrough](docs/system-design/2026-12-16-one-change-log-system-design.md#paired-linux-gate).
+
+
 - `eask recompile` must compile without warnings.
 - `eask run command test` runs ERT including work-counter contracts.
 - `OG_BENCH_QUICK=1` selects quick production benchmarks for the Make targets above.
@@ -107,6 +113,10 @@ Authors must name the defect class, find and fix every instance together, verify
 Reviewers must name the class and check for other instances. Treat recurrences as regressions.
 
 ## Code conventions
+
+- No magic numbers. Name durations, capacities, thresholds and other behavioral limits at their owner, with units where applicable.
+- Use constants for fixed limits and Custom for user preferences. Reuse the definition in code and tests unless the test independently verifies a contract.
+- Keep self-explanatory arithmetic, indexes, immediate scheduling and fixture data literal. Check new numeric policies during review.
 
 - Use `:` for public APIs and `--` for private helpers. Never use `:--`.
 - Use `cl-defun … &key` for multiple lambdas or same-typed arguments.

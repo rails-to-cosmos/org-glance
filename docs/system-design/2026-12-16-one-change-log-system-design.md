@@ -1,7 +1,8 @@
 # Managed-family change-log wire
 
 History determines visible Headline versions. A hint tells a reader which
-family to check. Both clients currently consume only caller-supplied segments.
+family to check. Both clients support caller-supplied segments and a
+graph-specific title delivery pilot.
 
 ## You save a headline while a peer edits it
 
@@ -60,7 +61,7 @@ can advance.
 ## You move a Headline from portable to local storage
 
 The fixture moves `café-β` from the portable directory to the empty local
-directory. The example supplies the proposed hints directly. The portable
+directory. The example supplies the hints directly. The portable
 segment already contains the 30-byte `put` above.
 
 ```mermaid
@@ -128,11 +129,136 @@ compatibility shadow, and publishes unrelated verified changes.
 
 [Same-cache relocation repair](../bugs/fixed/2026-12-16-relocation-census-reset.org).
 
-A new cache has no positions. Replay from zero can stall on an old `put`
-after a move. Bootstrap needs starting positions verified against source.
-Size checks can detect shrinkage. Source reconciliation must catch missed
-hints and same-size replacements that preserve line boundaries. See the
-[rollout proposal](../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org).
+### Rebuild a cold private cache with captured segments
+
+A caller on a disposable tree invokes `org-glance-cache:bootstrap-log-cache` after moving `café-β` to
+local storage. The portable segment contains the 30-byte root `put` and
+the 33-byte move `delete`. An untouched neighbor was saved before logging.
+The caller supplies scoped, bounded segment snapshots before the complete
+census. The census includes the neighbor through its ordinary source path.
+
+The census finds the moved root in local History. For a historical `put`,
+it checks that portable authority is absent, that the named local Snapshot
+and current candidates verify, and that this evidence matches the new
+projection. The cold transaction publishes the neighbor, the local family
+and portable byte 63 together. The same transaction records the verified
+prefix of each supplied segment, including zero when its first record waits.
+An empty capture still publishes the private cursor table. Its presence
+activates retained-evidence checks on subsequent ordinary censuses, even
+before the first segment arrives.
+
+If another save appends a notice during bootstrap, the callback's second
+snapshot supplies the full extended segment. The ordinary reader starts
+at the committed offset and verifies the later edit. It can also read a
+segment first supplied after publication. The resulting title is available
+in the private projection read by Overview.
+
+| Observation | Outcome |
+| --- | --- |
+| Missing payload or an unreadable record | The segment holds at its last verified boundary. Other segments can advance. |
+| Duplicate storage authorities found by the inventory | The census aborts and leaves the prior generation in place. Resolve the duplicate before retrying. |
+| Inventory or checked History changes before publication | The census aborts. Repeat the explicit call with a new capture. |
+| Interruption before SQLite commits | The cold caller can retry from the original bytes. |
+| Interruption after commit | Resume through `org-glance-cache:consume-log-segment` with the latest supplied bytes. |
+| Complete History arrives for a blocked historical `put` | Run `org-glance-cache:reconcile-log-cache` to check both scopes in a fresh census. It carries forward committed positions and admitted event envelopes even when a previous census lost source verification. |
+| Captured segment shrinks or changes bytes between the two supplied snapshots | Skip its automatic drain. Replacement recovery still requires source reconciliation. |
+
+An explicit recovery census and any later ordinary census of the opted-in
+cache preserve the same admitted History. For example, an older census
+could mark a live family unverified when its root envelope disappeared.
+If the root returns with a changed producer at the same event ID, the
+census retains the prior envelope and holds the segment. Source
+verification can resume when the matching envelope returns. The same
+rule applies to a deleted family's admitted Tombstone.
+For an unchanged, verified deletion, the ordinary census compares event
+envelopes and checks that the Tombstone still has no payload. Historical
+Snapshot contents do not affect that deleted projection. Explicit prefix
+checks still verify the named Snapshot when a notice requires it.
+Ordinary incremental `put` notices still require the named Snapshot in the
+notice's scope. The APIs take explicit segment snapshots. The title pilot
+captures those snapshots on startup. Ordinary startup uses existing source
+and cache checks. See the [change-log proposal](../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org).
+
+## Change a title with both clients using their defaults
+
+In Glance set the managed Headline “Book train” to “Book night train”
+with `set-title`. The new Snapshot commits before Glance appends its
+`put` and EXTERNAL notices. An ordinary org-glance session follows
+EXTERNAL. Glance's ordinary filesystem and WAL watchers still follow
+changes from that session, and its log consumer can also verify peer
+notices when an opted-in writer supplies them. The autosync,
+configuration and inventory watchers continue to run.
+
+## Paired Linux gate
+
+Leave Glance on its defaults. Select the disposable graph only in org-glance.
+Save “Material to ordinary Glance” in Material. Main must show that title
+and Glance must commit the peer byte offset with the verified version.
+Now send “Glance on defaults” from Glance. Material refreshes automatically
+from the hint. Glance also emits one EXTERNAL notice for legacy peers.
+
+Reopen org-glance without selecting the graph. The next Glance edit
+marks Material stale. The display hook shows the committed title without
+advancing the editor’s log cursor. Saving from that buffer updates Main
+through ordinary delivery and leaves the segments unchanged.
+
+Run `make pre-merge` with `GLANCE_HOME` pointing to the matching checkout.
+Read the numbered actions in Glance’s `test/interop/change-log-title.mjs`.
+
+## Try a paired title edit on a disposable graph
+
+In Emacs, set `org-glance-change-log-pilot-directory` to the disposable
+graph’s absolute directory before `org-glance-init`. The timer uses the
+verified graph’s canonical registry key. Open “Book train” in
+Emacs Material and Main. In Glance send `set-title` for that managed
+Headline with the title “Book night train”. Glance commits a child
+Snapshot, then adds a bounded `put` notice. The next Emacs poll verifies
+the advertised Snapshot and current History, commits its private Rows
+and byte position, then refreshes the open clean Material. A dirty
+Material keeps its draft and becomes stale through the usual graph
+commit notification.
+
+Change the title to “Book morning train” in Material and save with
+`C-x C-s`. The save commits a child Snapshot and appends its own notice.
+Glance's next poll verifies the family and commits its Rows and byte
+position, then publishes Main. The native save receipts and local
+projections remain part of each write.
+
+The writer incarnation is unique to the writer process. Each scope
+stores segments below `.org-glance/log` or `.org-glance/local/log`.
+The first segment is `00000000.jsonl`. A writer rolls to a new segment
+before adding bytes past 65,536. Emacs polls every 65 ms (`org-glance-cache--change-log-poll-seconds`). Readers
+skip settled file identities and revisit held records on later ticks.
+They skip their current writer incarnation during steady polling
+because each save publishes its own local changes. Startup still
+checks prior incarnations. An explicit org-glance cache replacement
+retires its writer incarnations so their earlier notices can replay.
+A torn tail or missing payload holds its segment while other segments
+can advance.
+
+Emacs bypasses legacy external notification polling and periodic inventory
+reconciliation for the selected graph. The local org-glance metadata WAL
+continues to record its own commits. The exercised directions are Glance's
+managed `set-title` and the existing Material save path. To restore
+defaults, set `org-glance-change-log-pilot-directory` to `nil` and restart Emacs.
+
+Start or restart through source verification. Glance builds Main from
+the verified census rows. If the startup drain advanced a position,
+Glance reloads the committed projection before publishing Main.
+A failed required Emacs startup leaves the graph available to reopen
+and retry the full verification. A fresh source census can recover a
+missed best-effort append. If SQLite committed before a reader
+exited, the next reader starts at the saved byte position. When SQLite
+had not committed, retry starts at the previous position.
+
+Use Node 22.13 or newer with `node:sqlite`, a SQLite-enabled Emacs,
+and matching Glance and org-glance checkouts. Run `eask install-deps`
+in the org-glance checkout and `cabal build exe:glance` in Glance.
+In the Glance checkout, run the disposable [paired process exercise](https://gitlab.com/rails-to-cosmos/glance/-/tree/master/test/interop):
+
+```sh
+GLANCE_BIN="$(cabal list-bin exe:glance)" OG_HOME=/path/to/org-glance node test/interop/change-log-title.mjs
+```
 
 ## Measurements
 

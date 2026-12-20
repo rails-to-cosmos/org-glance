@@ -14,6 +14,7 @@
 (require 'org-glance-graph)
 (require 'org-glance-cache)
 
+(defconst org-glance-view:picker-gc-threshold-bytes (* 64 1024 1024))
 (defconst org-glance-view:state-message-format "State: %s")
 (defconst org-glance-view:no-state-label "(none)")
 (defconst org-glance-view:title-prompt "Title: ")
@@ -52,7 +53,7 @@ A missing snapshot or PATH counts as stale (invariant 10)."
   "Prompt with PROMPT for a tag from the graph's headlines; empty input = nil."
   (org-glance-ensure-init)
   (let* ((tags (let ((gc-cons-threshold
-                      (max gc-cons-threshold (* 64 1024 1024))))
+                      (max gc-cons-threshold org-glance-view:picker-gc-threshold-bytes)))
                  (org-glance-graph:tags
                   org-glance-graph (org-glance-cache:headlines org-glance-graph))))
          (choice (completing-read prompt tags)))

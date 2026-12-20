@@ -1,0 +1,18 @@
+#+TITLE: A portable put can block cold replay after a move
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+On a disposable graph with no saved positions, deliver the =café-β= root
+Snapshot only to local storage. Supply its old portable put to
+=org-glance-cache:consume-log-segment=. The reader returns nil and cannot
+reach the later delete even though History verifies the local Snapshot.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L369-L377][scope check in src/data/org-glance-cache.el:369–377]] allows only a delete to use
+the opposite authority. A cold census must establish the verified prefix
+and the reconstructed rows together. Missing source alone cannot prove a move.
+
+The bootstrap and recovery censuses verify the moved Snapshot before
+publishing rows and offsets in the same transaction. The delayed move
+regression in [[file:../../../test/test-change-log-interop.el][the wire suite]] keeps the portable reader at byte zero even
+after the local payload arrives. A fresh census advances to 63 and keeps
+the independent local position at 30.
