@@ -218,18 +218,16 @@
       (should-not (org-glance-graph:-config-error graph))
       (should (equal key (org-glance-config:cache-key graph)))
       (should (org-glance-cache--configuration-current-p graph))
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (let ((generation (sqlite-select db "PRAGMA data_version")))
-              (remhash (org-glance-graph:directory graph) org-glance-graph:list)
-              (cl-letf (((symbol-function 'org-glance-graph--reparse-blob)
-                         (lambda (&rest _) (ert-fail "Warm startup reparsed a Snapshot")))
-                        ((symbol-function 'org-glance-cache:reconcile-inventory)
-                         (lambda (&rest _) (ert-fail "Warm startup published a generation"))))
-                (let ((reopened (org-glance-graph dir)))
-                  (should (= 1 (length (org-glance-cache:headlines reopened))))))
-              (should (equal generation (sqlite-select db "PRAGMA data_version"))))
-          (sqlite-close db))))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (let ((generation (sqlite-select db "PRAGMA data_version")))
+          (remhash (org-glance-graph:directory graph) org-glance-graph:list)
+          (cl-letf (((symbol-function 'org-glance-graph--reparse-blob)
+                     (lambda (&rest _) (ert-fail "Warm startup reparsed a Snapshot")))
+                    ((symbol-function 'org-glance-cache:reconcile-inventory)
+                     (lambda (&rest _) (ert-fail "Warm startup published a generation"))))
+            (let ((reopened (org-glance-graph dir)))
+              (should (= 1 (length (org-glance-cache:headlines reopened))))))
+          (should (equal generation (sqlite-select db "PRAGMA data_version"))))))))
 
 (ert-deftest org-glance-config-test-classification-rebuilds-an-atomic-generation ()
   "Publish covered and generation-dependent rows together after a settings change."
@@ -290,13 +288,11 @@
 
 (defun org-glance-config-test--cache-dependency (graph fingerprint)
   "Replace GRAPH's cached FINGERPRINT, deleting its receipt when nil."
-  (let ((db (sqlite-open (org-glance-cache:path graph))))
-    (unwind-protect
-        (if fingerprint
-            (sqlite-execute db "UPDATE configuration_dependency SET fingerprint=?"
-                            (vector fingerprint))
-          (sqlite-execute db "DELETE FROM configuration_dependency"))
-      (sqlite-close db))))
+  (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+    (if fingerprint
+        (sqlite-execute db "UPDATE configuration_dependency SET fingerprint=?"
+                        (vector fingerprint))
+      (sqlite-execute db "DELETE FROM configuration_dependency"))))
 
 (ert-deftest org-glance-config-test-peer-generation-reconciles-on-read ()
   "Read committed rows while a worker repairs an incompatible dependency."
@@ -421,14 +417,12 @@
          (org-glance-graph:external-path graph)
          (concat (json-serialize (list :id id :at "2026-11-05T10:00:00Z"))
                  "\n"))
-        (let ((db (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (if fingerprint
-                  (sqlite-execute
-                   db "UPDATE configuration_dependency SET fingerprint=?"
-                   (vector fingerprint))
-                (sqlite-execute db "DELETE FROM configuration_dependency"))
-            (sqlite-close db)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (if fingerprint
+              (sqlite-execute
+               db "UPDATE configuration_dependency SET fingerprint=?"
+               (vector fingerprint))
+            (sqlite-execute db "DELETE FROM configuration_dependency")))
         (should-not (org-glance-cache--configuration-current-p graph))
         (org-glance-cache:refresh-batch (org-glance-graph:directory graph))
         (should (org-glance-cache--configuration-current-p graph))
@@ -444,9 +438,8 @@
       (org-glance-version:write-snapshot (org-glance-graph:headline-data-path graph id)
        id nil "test" (org-glance-test:org-with-id "* TODO Title" id) 10)
       (org-glance-cache:reconcile-inventory graph t)
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect (sqlite-execute db "DELETE FROM configuration_dependency")
-          (sqlite-close db)))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (sqlite-execute db "DELETE FROM configuration_dependency"))
       (org-glance-cache:reconcile-families graph (list id))
       (should-not (org-glance-cache--configuration-current-p graph))
       (should (= 1 (length (org-glance-cache:headlines graph))))

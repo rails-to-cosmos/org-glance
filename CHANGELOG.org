@@ -5,6 +5,12 @@ Notable user-facing changes.  Versions date-based
 
 * Unreleased
 
+* 1.70.0.0.20261220.1
+
+** Changed
+
+- Consolidated cache transactions, Overview and Material key bindings, and test fixtures. Commands and key assignments remain unchanged.
+
 * 1.70.0.0.20261220.0
 
 ** Changed

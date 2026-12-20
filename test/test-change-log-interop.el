@@ -180,10 +180,8 @@
             (cl-labels ((consume (key bytes)
                           (org-glance-cache:consume-log-segment graph key bytes))
                         (published ()
-                          (let ((db (sqlite-open (org-glance-cache:path graph))))
-                            (unwind-protect
-                                (sqlite-select db "SELECT logical_id,current_version_id,verified FROM headline_family ORDER BY logical_id")
-                              (sqlite-close db))))
+                          (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+                            (sqlite-select db "SELECT logical_id,current_version_id,verified FROM headline_family ORDER BY logical_id")))
                         (accept-destination ()
                           (should (equal (length put) (consume destination-key put)))))
               (should (equal (length put) (consume source-key put)))
@@ -304,14 +302,11 @@
                           root 'portable notice))))))
           (should (equal (length accepted)
                          (org-glance-cache:consume-log-segment graph key bytes))))
-        (let ((reader (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (progn
-                (should (equal (length accepted)
-                               (org-glance-cache:log-cursor reader key)))
-                (should (equal '(("sibling-a" "live" 1))
-                               (sqlite-select reader "SELECT current_version_id,state,verified FROM headline_family"))))
-            (sqlite-close reader)))
+        (org-glance-test:with-sqlite (reader (org-glance-cache:path graph))
+          (should (equal (length accepted)
+                         (org-glance-cache:log-cursor reader key)))
+          (should (equal '(("sibling-a" "live" 1))
+                         (sqlite-select reader "SELECT current_version_id,state,verified FROM headline_family"))))
         (pcase scenario
           ('arrival
            (should arrived)
@@ -407,13 +402,11 @@
                (format "* %s\n:PROPERTIES:\n:ORG_GLANCE_ID: neighbor\n:END:\n" title))))
            (consume (k b) (org-glance-cache:consume-log-segment graph k b))
            (read-state ()
-             (let ((db (sqlite-open (org-glance-cache:path graph))))
-               (unwind-protect
-                   (list (org-glance-cache:log-cursor db key)
-                         (org-glance-cache:log-cursor db other)
-                         (sqlite-select db "SELECT logical_id,state,current_version_id,verified FROM headline_family ORDER BY logical_id")
-                         (sqlite-select db "SELECT path,payload_state FROM headline_payload_observation WHERE logical_id='café-β' AND event_id='root'"))
-                 (sqlite-close db)))))
+             (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+               (list (org-glance-cache:log-cursor db key)
+                     (org-glance-cache:log-cursor db other)
+                     (sqlite-select db "SELECT logical_id,state,current_version_id,verified FROM headline_family ORDER BY logical_id")
+                     (sqlite-select db "SELECT path,payload_state FROM headline_payload_observation WHERE logical_id='café-β' AND event_id='root'")))))
         (let* ((first (edit "Neighbor" nil))
                (other-put (org-glance-change-log:encode "put" "neighbor" first))
                (bytes (concat put (org-glance-change-log:encode "delete" "café-β" "root") other-put)))
@@ -533,15 +526,12 @@
       (org-glance-cache--with-db graph
         (lambda (db) (sqlite-execute db "VACUUM INTO ?" (vector stage))))
       (org-glance-cache:publish-staged (org-glance-cache:path graph) stage)
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (progn
-              (should-not (org-glance-cache:log-cursor db key))
-              (should-not (sqlite-select db "SELECT name FROM sqlite_master WHERE name=?"
-                                         (vector org-glance-cache--log-cursor-table)))
-              (should (equal '(("live" "root" 1))
-                             (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family"))))
-          (sqlite-close db)))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should-not (org-glance-cache:log-cursor db key))
+        (should-not (sqlite-select db "SELECT name FROM sqlite_master WHERE name=?"
+                                   (vector org-glance-cache--log-cursor-table)))
+        (should (equal '(("live" "root" 1))
+                       (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family"))))
       (should (= (length put) (org-glance-cache:consume-log-segment graph key put))))))
 
 (cl-defmacro org-glance-change-log-test--cold (graph &rest body)
@@ -558,13 +548,11 @@
   "local/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
 
 (defun org-glance-change-log-test--published (graph)
-  (let ((db (sqlite-open (org-glance-cache:path graph))))
-    (unwind-protect
-        (list (org-glance-cache:log-cursor db org-glance-change-log-test--portable)
-              (org-glance-cache:log-cursor db org-glance-change-log-test--local)
-              (when (sqlite-select db "SELECT name FROM sqlite_master WHERE name='headline_family'")
-                (sqlite-select db "SELECT logical_id,current_version_id,verified FROM headline_family ORDER BY logical_id")))
-      (sqlite-close db))))
+  (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+    (list (org-glance-cache:log-cursor db org-glance-change-log-test--portable)
+          (org-glance-cache:log-cursor db org-glance-change-log-test--local)
+          (when (sqlite-select db "SELECT name FROM sqlite_master WHERE name='headline_family'")
+            (sqlite-select db "SELECT logical_id,current_version_id,verified FROM headline_family ORDER BY logical_id")))))
 
 (ert-deftest org-glance-change-log-wire-bootstrap-move ()
   "Verify a moved Snapshot and an unannounced neighbor before draining a child."

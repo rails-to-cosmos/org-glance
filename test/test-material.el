@@ -16,21 +16,18 @@
       (org-glance-cache:close-readers graph)
       (if (eq damage 'missing)
           (delete-file (org-glance-cache:path graph))
-        (let ((db (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (progn
-                (sqlite-execute db "PRAGMA foreign_keys=ON")
-                (cond
-                 ((eq damage 'older) (sqlite-execute db "PRAGMA user_version=10"))
-                 ((eq damage 'invalid-record)
-                  (sqlite-execute db "UPDATE org_headline SET record='broken' ")
-                  (sqlite-execute db "UPDATE headline_projection SET record_payload='broken'"))
-                 (t
-                (sqlite-execute db "DELETE FROM org_headline")
-                (sqlite-execute db "DELETE FROM headline")
-                (sqlite-execute db "DELETE FROM headline_projection")
-                  (sqlite-execute db "DELETE FROM headline_family"))))
-            (sqlite-close db))))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (sqlite-execute db "PRAGMA foreign_keys=ON")
+          (cond
+           ((eq damage 'older) (sqlite-execute db "PRAGMA user_version=10"))
+           ((eq damage 'invalid-record)
+            (sqlite-execute db "UPDATE org_headline SET record='broken' ")
+            (sqlite-execute db "UPDATE headline_projection SET record_payload='broken'"))
+           (t
+            (sqlite-execute db "DELETE FROM org_headline")
+            (sqlite-execute db "DELETE FROM headline")
+            (sqlite-execute db "DELETE FROM headline_projection")
+            (sqlite-execute db "DELETE FROM headline_family")))))
       (org-glance-test:offering (offered (caar offered))
         (should (equal "a" (org-glance-headline-metadata:id
                             (org-glance-material:completing-read graph))))))))

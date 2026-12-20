@@ -269,16 +269,7 @@
   "Require one four-stat reuse per add independently of history depth."
   (dolist (depth '(1 8 32 512))
     (org-glance-test:with-graph graph
-      (let ((dir (org-glance-graph:headline-data-path graph "a")) parents)
-        (dotimes (index depth)
-          (setq parents
-                (list (org-glance-version:id
-                       (org-glance-version:write-snapshot
-                        dir "a" parents "test"
-                        (org-glance-test:org-with-id
-                         (format "* History %d" index) "a"))))))
-        (org-glance-cache:reconcile-families graph '("a"))
-        (should (= depth (length (org-glance-version:inventory dir))))
+      (let ((dir (org-glance-test--seed-history graph depth)))
         (let ((checks 0) (stats 0)
               (current (symbol-function 'org-glance-version--observation-current-p))
               (attributes (symbol-function 'file-attributes)))
@@ -634,10 +625,8 @@ the two paths rather than trusting either."
                   (org-glance-graph:insert graph (list (org-glance-headline:metadata writer))))
               (org-glance-graph:add graph writer))
             (should (equal "Saved" (org-glance-graph:title-or-id graph "item")))
-            (let ((db (sqlite-open (org-glance-cache:path graph))))
-              (unwind-protect
-                  (sqlite-execute db "UPDATE org_headline SET record=json_set(record,'$.id','other','$.title','Other title') WHERE json_extract(record,'$.id')='item'")
-                (sqlite-close db)))
+            (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+              (sqlite-execute db "UPDATE org_headline SET record=json_set(record,'$.id','other','$.title','Other title') WHERE json_extract(record,'$.id')='item'"))
             (when legacy
               (let ((point (org-glance-graph:live-meta graph "item"))
                     (wal (org-glance-graph:get-headline graph "item"))
