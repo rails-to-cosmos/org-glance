@@ -11,9 +11,9 @@ Run Linux cases skipped on macOS in a disposable Podman container with native de
 | Write analysis | `graph-write-analysis-work-contract`, `virtual-save-family-work-contract` | `make bench-graph`, `make bench-material` |
 | Point reads | `graph-point-read-work-contract`, `cache-point-addresses-use-indexes` | `make bench-graph`, `make bench-readers` |
 | Editors or pickers | `virtual-save-family-work-contract`, `cache-decodes-equal-payloads-once-per-snapshot`, `material-candidates-linear-label-counting` | `make bench-material`, `make bench-interactive` |
-| Completion | `picker-projection-reuses-unchanged-snapshots`, `picker-projection-keeps-pinned-snapshots`, `overview-selection-restores-gc-before-prompt` | `python3 tools/bench.py interactive --baseline COMMIT --quick --samples 5 --pairs 3` |
+| Completion | `picker-projection-reuses-unchanged-snapshots`, `picker-projection-keeps-pinned-snapshots`, `overview-selection-restores-gc-before-prompt` | `uv run --locked python tools/bench.py interactive --baseline COMMIT --quick --samples 5 --pairs 3` |
 | Configuration reads | `org-glance-config-file-test-warm-read-work` | Optional timing with `OG_CONFIG_BENCH=1 OG_CONFIG_READ_FIXTURE=FILE eask run command test` |
-| Extraction | `extract-table-warm-work-contract` | Compare clipboard latency with `python3 test/bench-clipboard.py --baseline COMMIT` |
+| Extraction | `extract-table-warm-work-contract` | Compare clipboard latency with `uv run --locked python test/bench-clipboard.py --baseline COMMIT` |
 
 For completion, compare Overview, Materialize and Open through entry to `completing-read`. Require equal candidate fingerprints and no unexplained latency or decode-count regression.
 
@@ -27,8 +27,9 @@ For completion, compare Overview, Materialize and Open through entry to `complet
 
 - `eask recompile` must compile without warnings.
 - `eask run command test` runs ERT including work-counter contracts.
+- Run `make bench-check` for Python benchmark changes. Set `OG_VERTICO` to a Vertico directory for the terminal smoke test.
 - `OG_BENCH_QUICK=1` selects quick production benchmarks for the Make targets above.
-- `python3 tools/bench.py NAME --baseline COMMIT --quick` compares committed production code with one driver. Accepted timings live in `docs/invariants.org`.
+- `uv run --locked python tools/bench.py NAME --baseline COMMIT --quick` compares committed production code with one driver. Accepted timings live in `docs/invariants.org`.
 
 ## Documentation
 

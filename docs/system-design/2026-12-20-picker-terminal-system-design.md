@@ -5,7 +5,7 @@ Vertico installation. Use an Emacs with SQLite and the same version of Emacs
 that installed the Eask dependencies.
 
 ```sh
-python3 tools/bench-picker-terminal.py --vertico /path/to/vertico --size 100 --samples 2
+uv run --locked python tools/bench-picker-terminal.py --vertico /path/to/vertico --size 100 --samples 2
 ```
 
 The command writes JSON to standard output. For example, the Open process
@@ -51,7 +51,7 @@ Run the real PTY smoke check and record-validation tests with the same Vertico
 installation.
 
 ```sh
-OG_VERTICO=/path/to/vertico python3 test/test-picker-terminal.py
+OG_VERTICO=/path/to/vertico uv run --locked python test/test-picker-terminal.py
 ```
 
 See the [tests](../../test/test-picker-terminal.py), the [terminal driver](../../tools/bench-picker-terminal.py), the

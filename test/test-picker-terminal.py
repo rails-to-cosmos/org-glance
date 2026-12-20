@@ -44,8 +44,11 @@ class TerminalPicker(unittest.TestCase):
     @unittest.skipUnless(os.getenv('OG_VERTICO'), 'Set OG_VERTICO to the Vertico directory')
     def test_keys_through_transient_and_vertico(self):
         vertico = Path(os.environ['OG_VERTICO']).expanduser().resolve()
+        emacs = shutil.which('emacs')
+        if emacs is None:
+            self.fail('The terminal benchmark requires Emacs on PATH')
         with tempfile.TemporaryDirectory() as work:
-            (Path(work) / 'emacs').symlink_to(shutil.which('emacs'))
+            (Path(work) / 'emacs').symlink_to(emacs)
             version = subprocess.check_output(
                 ['./emacs', '-Q', '--batch', '--eval', '(princ emacs-version)'],
                 cwd=work, text=True, timeout=STAGE_TIMEOUT_SECONDS)

@@ -46,6 +46,12 @@ lint-package:
 bench:
 	eask run command bench
 
+.PHONY: bench-check
+bench-check:
+	uv run --locked ty check
+	uv run --locked python test/test-bench-driver.py
+	uv run --locked python test/test-picker-terminal.py
+
 bench-graph bench-material bench-interactive bench-readers:
 	eask run command $@
 
