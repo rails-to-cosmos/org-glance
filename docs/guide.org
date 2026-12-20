@@ -478,11 +478,18 @@ screen painting and provider readiness require separate measurement. LLM menu
 preparation and terminal creation have separate command traces; first model
 output requires provider tracing.
 
+During a slow rebuild, the echo area shows the percentage of version or
+headline rows processed in the current group. The bar clears before the prompt.
+
 Picker preparation temporarily allows 64 MiB between garbage collections and
 restores the caller's GC policy before entering the minibuffer. Equal serialized
 metadata shares decoding within one committed SQLite read. Searchable metadata
 projections remain reusable until the retained reader observes a peer commit;
 each read still pins and checks a fresh transaction.
+
+Open, Materialize and Overview can [[file:system-design/2026-12-20-picker-terminal-system-design.md#repeating-a-picker][reuse prepared choices]] across unchanged
+reads. Open and Materialize disambiguate duplicate labels independently.
+Arbitrary predicates run on every invocation.
 
 Run =make bench-interactive= to measure Overview, Materialize and Open up to
 entry into =completing-read=, plus full materialize with automatic selection and

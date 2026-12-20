@@ -216,6 +216,154 @@
       (should (> (file-attribute-size (file-attributes wal)) 0))
       (should-not (equal before (org-glance-overview--dependency graph nil))))))
 
+(defun org-glance-test--picker-prompt (command)
+  "Cancel interactive COMMAND at the prompt and return its collection."
+  (org-glance-test:offering (offered (signal 'quit nil))
+    (condition-case nil (call-interactively command)
+      (quit (or offered (ert-fail "Quit before the picker prompt"))))))
+
+(ert-deftest org-glance-test:picker-progress ()
+  "Delay and throttle row feedback, then clear it even on failure."
+  (let ((noninteractive nil) (inhibit-message nil)
+        (now 0.0) echo messages)
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+              ((symbol-function 'current-message) (lambda () echo))
+              ((symbol-function 'message)
+               (lambda (format &rest args)
+                 (setq echo (and format (apply #'format format args)))
+                 (push echo messages)
+                 echo))
+              ((symbol-function 'org-glance-cache:headlines)
+               (lambda (_graph)
+                 (org-glance-cache--map-projection
+                  'headlines (lambda (row) (setq now (/ row 1000.0)) row)
+                  (number-sequence 1 256)))))
+      (should-error
+       (org-glance-view:picker-projection
+        nil nil (lambda (_rows) (error "Cancelled"))))
+      (should (equal messages '(nil "Reading headlines [######------] 50%")))
+      (should-not echo))))
+
+(ert-deftest org-glance-test:picker-reuses-final-candidates ()
+  "Alternate pickers without rebuilding labels or tags until a peer commit."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "a" "* TODO Alpha :work:" "[[https://example.com]]")
+      (org-glance-test:headline "b" "* TODO Alpha :work:")
+      (org-glance-test:headline "c" "* TODO Charlie :home:" "[[https://example.com]]"))
+    (let ((org-glance-graph graph) (org-glance-filter-spec nil)
+          (label (symbol-function 'org-glance-material:label))
+          (tags (symbol-function 'org-glance-graph:tags))
+          (labels 0) (sorts 0))
+      (cl-letf (((symbol-function 'org-glance-material:label)
+                 (lambda (meta) (cl-incf labels) (funcall label meta)))
+                ((symbol-function 'org-glance-graph:tags)
+                 (lambda (&rest args) (cl-incf sorts) (apply tags args))))
+        (dotimes (round 2)
+          (let ((open (org-glance-test--picker-prompt 'org-glance-open))
+                (overview (org-glance-test--picker-prompt 'org-glance-overview))
+                (material (org-glance-test--picker-prompt 'org-glance-materialize)))
+            (should (equal (mapcar #'car open) '("[work] Alpha" "[home] Charlie")))
+            (should (equal overview '("home" "work")))
+            (should (equal (mapcar #'car material)
+                           '("[work] Alpha ·a" "[work] Alpha ·b" "[home] Charlie")))
+            (should (equal (mapcar (lambda (entry) (org-glance-headline-metadata:id (cdr entry)))
+                                   material)
+                           '("a" "b" "c")))
+            (if (zerop round)
+                (progn
+                  (should (and (> labels 0) (> sorts 0)))
+                  (setq labels 0 sorts 0)
+                  (dolist (collection (list open overview material))
+                    (aset (if (consp (car collection)) (caar collection) (car collection)) 0 ?x)
+                    (setcar collection nil)
+                    (setcdr collection nil)))
+              (should (= 0 labels sorts)))))
+        (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+          (sqlite-execute writer
+                          "UPDATE headline_family SET state='deleted' WHERE logical_id IN ('b','c')"))
+        (dolist (command '(org-glance-open org-glance-materialize))
+          (should (equal (mapcar #'car (org-glance-test--picker-prompt command))
+                         '("[work] Alpha"))))
+        (should (equal (org-glance-test--picker-prompt 'org-glance-overview) '("work")))))))
+
+(ert-deftest org-glance-test:picker-respects-live-filters-and-labels ()
+  "Recheck dynamic predicates, done keywords and link rendering at each prompt."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "a" "* TODO [[id:x][Alpha]]")
+      (org-glance-test:headline "b" "* DONE Beta"))
+    (let* ((org-glance-graph graph) (org-glance-filter-spec '(:done nil))
+           (org-done-keywords '("DONE"))
+           (wanted "a")
+           (keep (lambda (meta) (equal (org-glance-headline-metadata:id meta) wanted))))
+      (cl-flet ((labels () (mapcar #'car (org-glance-test--picker-prompt 'org-glance-materialize))))
+        (should (equal (labels) '("Alpha")))
+        (let ((org-done-keywords '("TODO"))) (should (equal (labels) '("Beta"))))
+        (let ((org-link-bracket-re "never-match"))
+          (should (equal (labels) '("[[id:x][Alpha]]"))))
+        (should (equal (labels) '("Alpha")))
+        (let ((org-glance-filter-spec (list :where keep)))
+          (dolist (item '(("a" "Alpha") ("b" "Beta")))
+            (setq wanted (car item))
+            (should (equal (labels) (cdr item)))
+            (should (equal (mapcar #'car (org-glance-material:candidates graph keep))
+                           (cdr item)))))))))
+
+(ert-deftest org-glance-test:picker-rechecks-inherited-case-tables ()
+  "Reflect changes to an inherited case mapping in tags and labels."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "a" "* Alpha :abc:" "[[https://example.com]]"))
+    (with-temp-buffer
+      (let ((org-glance-graph graph) (org-glance-filter-spec nil)
+            (parent (copy-case-table (standard-case-table)))
+            (child (make-char-table 'case-table)))
+        (set-char-table-parent child parent)
+        (set-case-table child)
+        (cl-flet ((choices ()
+                    (list (org-glance-test--picker-prompt 'org-glance-overview)
+                          (caar (org-glance-test--picker-prompt 'org-glance-open))
+                          (caar (org-glance-test--picker-prompt 'org-glance-materialize)))))
+          (should (equal (choices) '(("abc") "[abc] Alpha" "[abc] Alpha")))
+          (aset parent ?a ?z)
+          (should (equal (choices) '(("zbc") "[zbc] Alpha" "[zbc] Alpha"))))))))
+
+(ert-deftest org-glance-test:picker-isolates-dynamic-tag-comparisons ()
+  "Keep temporary Dash comparisons local to each tag prompt."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "a" "* Alpha :home:")
+      (org-glance-test:headline "b" "* Beta :work:"))
+    (let ((org-glance-graph graph)
+          (by-length (lambda (a b) (= (length a) (length b)))))
+      (dotimes (_ 2)
+        (let ((-compare-fn by-length))
+          (should (equal (org-glance-test--picker-prompt 'org-glance-overview) '("home"))))
+        (should (equal (org-glance-test--picker-prompt 'org-glance-overview) '("home" "work")))))))
+
+(ert-deftest org-glance-test:picker-budget-covers-done-keyword-setup ()
+  "Derive done keywords once under the preparation budget before each prompt."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "a" "* TODO Alpha" "[[https://example.com]]"))
+    (let ((org-glance-graph graph) (org-glance-filter-spec '(:done nil))
+          (resolve (symbol-function 'org-glance--done-keywords))
+          (caller (/ org-glance-view:picker-gc-threshold-bytes 2))
+          observed)
+      (dolist (command '(org-glance-open org-glance-materialize))
+        (let ((org-done-keywords nil) (gc-cons-threshold caller) budgets)
+          (cl-letf (((symbol-function 'org-glance--done-keywords)
+                     (lambda ()
+                       (unless org-done-keywords (push gc-cons-threshold budgets))
+                       (funcall resolve))))
+            (org-glance-test:offering (offered (throw 'prompt gc-cons-threshold))
+              (should (= caller (catch 'prompt (call-interactively command))))
+              (should (equal (mapcar #'car offered) '("Alpha")))))
+          (should (= caller gc-cons-threshold))
+          (push (nreverse budgets) observed)))
+      (should (equal observed (make-list 2 (list org-glance-view:picker-gc-threshold-bytes)))))))
+
 (ert-deftest org-glance-test:picker-projection-reuses-unchanged-snapshots ()
   "Warm pickers avoid scans and decoding and refresh after peer commits."
   (org-glance-test:with-graph graph

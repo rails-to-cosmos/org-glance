@@ -1,7 +1,7 @@
 #+TITLE: Picker response through first input
 #+DATE: 2026-12-20
 
-Status: *proposed*
+Status: *done* for measurement and reuse. Further experiments remain optional.
 
 * Findings
 
@@ -35,14 +35,20 @@ observes each boundary. Compare candidate counts, ordered fingerprints and work
 counters. Keep candidate hashing and fixture setup outside measured phases.
 Retain the existing pre-prompt benchmark for paired source comparisons.
 
+* P1 — Reuse final choices
+
+Each retained searchable projection can supply the last Open labels,
+Materialize labels and sorted tags. Each prompt owns fresh list cells and
+strings. The two headline pickers accept the default exclusions and their
+relaxed variants. Arbitrary predicates and other filters rebuild choices.
+See [[file:../system-design/2026-12-20-picker-terminal-system-design.md#repeating-a-picker][Repeating a picker]] for snapshot lifetime and duplicate handling.
+
+The first default filter outside Org can initialize a scratch Org buffer.
+The two headline pickers derive done keywords once inside the existing
+allocation budget. They restore the caller's policy at prompt entry.
+
 * Follow-up experiments
 
-- Reuse final labels, duplicate disambiguation and sorted tags on an admitted
-  unchanged projection. Bound retention and account for graph, snapshot,
-  filters, done keywords and label settings. Bypass reuse for arbitrary
-  predicates. Preserve private data, pinned reads and empty-index verification.
-  Test order and work counters across edits, settings changes, duplicate labels
-  and filtering. Measure misses before considering incremental rebuilding.
 - Preserve caller GC policy at prompt entry. Treat any extension of the
   preparation budget as a separate design change. Measure first input and exit
   to detect pauses displaced from initial rendering.
@@ -51,3 +57,18 @@ Retain the existing pre-prompt benchmark for paired source comparisons.
   per-item reads. A picker comparison needs packing, batched updates, matching
   ID transfer and Lisp label reconstruction. Discard asynchronous results when
   their snapshot has become stale.
+
+* Firstpick and the next cold-read experiment
+
+The current [[file:../system-design/2026-12-20-picker-terminal-system-design.md#repeating-a-picker][prompt path]] admits a snapshot before offering a choice. The
+Firstpick benchmark adapter receives the complete collection at that point.
+Paging there leaves the first metadata read and label construction on the
+critical path. Keep the adapter in tests.
+
+An earlier first page would need ordered, eligible IDs with exact labels
+for the admitted snapshot. Two identical titles may be far apart in the
+order. A page must account for both to decide whether to append the ID.
+An external edit or a changed filter can hide a remembered item. Recheck
+eligibility before display and preserve Overview's empty choice. Compare
+the cost of validating a bounded page with warming the existing projection
+outside the key sequence before adding another provider or runtime.
