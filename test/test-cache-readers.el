@@ -25,21 +25,19 @@
   "A reused reader releases its snapshot and sees another connection's commit."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
-    (let ((writer (sqlite-open (org-glance-cache:path graph))) reader)
-      (unwind-protect
-          (progn
-            (should (equal '(("Alpha"))
-                           (org-glance-cache--read-db
-                            graph (lambda (db)
-                                    (setq reader db)
-                                    (sqlite-select db "SELECT title FROM headline")))))
-            (sqlite-execute writer "UPDATE headline SET title='Peer'")
-            (should (equal '(("Peer"))
-                           (org-glance-cache--read-db
-                            graph (lambda (db)
-                                    (should (eq reader db))
-                                    (sqlite-select db "SELECT title FROM headline"))))))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (let (reader)
+        (should (equal '(("Alpha"))
+                       (org-glance-cache--read-db
+                        graph (lambda (db)
+                                (setq reader db)
+                                (sqlite-select db "SELECT title FROM headline")))))
+        (sqlite-execute writer "UPDATE headline SET title='Peer'")
+        (should (equal '(("Peer"))
+                       (org-glance-cache--read-db
+                        graph (lambda (db)
+                                (should (eq reader db))
+                                (sqlite-select db "SELECT title FROM headline")))))))))
 
 (ert-deftest org-glance-test:cache-reader-errors-and-quits-release-leases ()
   "An aborted callback retires its connection and the next read succeeds."
@@ -64,26 +62,24 @@
   "A nested read uses a separate connection and leaves its parent pinned."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
-    (let ((writer (sqlite-open (org-glance-cache:path graph))) nested outer)
-      (unwind-protect
-          (progn
-            (org-glance-cache--read-db
-             graph (lambda (db)
-                     (setq outer db)
-                     (should (equal '(("Alpha")) (sqlite-select db "SELECT title FROM headline")))
-                     (sqlite-execute writer "UPDATE headline SET title='Peer'")
-                     (org-glance-cache--read-db
-                      graph (lambda (other)
-                              (setq nested other)
-                              (should-not (eq db other))
-                              (should (equal '(("Peer")) (sqlite-select other "SELECT title FROM headline")))))
-                     (should (equal '(("Alpha")) (sqlite-select db "SELECT title FROM headline")))))
-            (should-error (sqlite-select nested "SELECT 1") :type 'error)
-            (org-glance-cache--read-db
-             graph (lambda (db)
-                     (should (eq db outer))
-                     (should (equal '(("Peer")) (sqlite-select db "SELECT title FROM headline"))))))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (let (nested outer)
+        (org-glance-cache--read-db
+         graph (lambda (db)
+                 (setq outer db)
+                 (should (equal '(("Alpha")) (sqlite-select db "SELECT title FROM headline")))
+                 (sqlite-execute writer "UPDATE headline SET title='Peer'")
+                 (org-glance-cache--read-db
+                  graph (lambda (other)
+                          (setq nested other)
+                          (should-not (eq db other))
+                          (should (equal '(("Peer")) (sqlite-select other "SELECT title FROM headline")))))
+                 (should (equal '(("Alpha")) (sqlite-select db "SELECT title FROM headline")))))
+        (should-error (sqlite-select nested "SELECT 1") :type 'error)
+        (org-glance-cache--read-db
+         graph (lambda (db)
+                 (should (eq db outer))
+                 (should (equal '(("Peer")) (sqlite-select db "SELECT title FROM headline")))))))))
 
 (ert-deftest org-glance-test:cache-reader-reopens-replaced-and-missing-files ()
   "Reopen replacements and repair missing caches before public point reads."
@@ -92,19 +88,15 @@
     (let* ((path (org-glance-cache:path graph))
            (replacement (concat path ".replacement"))
            (old (org-glance-cache--read-db graph #'identity)))
-      (let ((writer (sqlite-open path)))
-        (unwind-protect
-            (sqlite-execute writer "VACUUM INTO ?" (vector replacement))
-          (sqlite-close writer)))
+      (org-glance-test:with-sqlite (writer path)
+        (sqlite-execute writer "VACUUM INTO ?" (vector replacement)))
       (org-glance-cache:close-readers graph)
       (dolist (suffix '("-wal" "-shm"))
         (ignore-errors (delete-file (concat path suffix))))
       (setq old (org-glance-cache--read-db graph #'identity))
       (should (= 1 (length (org-glance-cache:headlines graph))))
-      (let ((writer (sqlite-open replacement)))
-        (unwind-protect
-            (sqlite-execute writer "UPDATE headline_family SET state='deleted'")
-          (sqlite-close writer)))
+      (org-glance-test:with-sqlite (writer replacement)
+        (sqlite-execute writer "UPDATE headline_family SET state='deleted'"))
       (rename-file replacement path t)
       (should (equal '(("Alpha"))
                      (org-glance-cache--read-db
@@ -189,12 +181,10 @@
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (let* ((path (org-glance-cache:path graph))
            (replacement (concat path ".replacement"))
-           (writer (sqlite-open path))
            (identity (symbol-function 'org-glance-cache--file-identity))
            (checks 0) (calls 0))
-      (unwind-protect
-          (sqlite-execute writer "VACUUM INTO ?" (vector replacement))
-        (sqlite-close writer))
+      (org-glance-test:with-sqlite (writer path)
+        (sqlite-execute writer "VACUUM INTO ?" (vector replacement)))
       (org-glance-cache:close-readers graph)
       (cl-letf (((symbol-function 'org-glance-cache--file-identity)
                  (lambda (candidate)
@@ -221,10 +211,8 @@
       (should (file-exists-p wal))
       (should (zerop (file-attribute-size (file-attributes wal))))
       (should (equal before (org-glance-overview--dependency graph nil)))
-      (let ((writer (sqlite-open path)))
-        (unwind-protect
-            (sqlite-execute writer "UPDATE headline SET title='Peer'")
-          (sqlite-close writer)))
+      (org-glance-test:with-sqlite (writer path)
+        (sqlite-execute writer "UPDATE headline SET title='Peer'"))
       (should (> (file-attribute-size (file-attributes wal)) 0))
       (should-not (equal before (org-glance-overview--dependency graph nil))))))
 
@@ -253,11 +241,9 @@
                          (should (equal '("home" "work") tags)) "work")))
               (should (equal "work" (org-glance-view:completing-read-tag))))))
         (should (= 0 scans decodes))
-        (let ((writer (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (sqlite-execute writer
-                              "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
-            (sqlite-close writer)))
+        (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+          (sqlite-execute writer
+                          "UPDATE headline_family SET state='deleted' WHERE logical_id='a'"))
         (should (equal '("b") (mapcar #'org-glance-headline-metadata:id
                                      (org-glance-cache:headlines graph))))
         (should (= 1 scans))
@@ -269,26 +255,24 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (org-glance-cache:close-readers graph)
-    (let ((writer (sqlite-open (org-glance-cache:path graph)))
-          (compute (symbol-function 'org-glance-cache--compute-authority))
-          (scans 0))
-      (unwind-protect
-          (cl-letf (((symbol-function 'org-glance-cache--compute-authority)
-                     (lambda (db) (cl-incf scans) (funcall compute db))))
-            (let* ((first (org-glance-cache:authority graph))
-                   (families (plist-get first :families)))
-              (setcar (car families) "caller-owned")
-              (should (equal "a" (caar (plist-get (org-glance-cache:authority graph) :families))))
-              (should (= 1 scans)))
-            (org-glance-cache--read-db
-             graph
-             (lambda (db)
-               (sqlite-execute writer "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
-               (should (equal "live" (cadar (plist-get (org-glance-cache--read-authority db) :families)))))
-             nil t)
-            (should (equal "deleted" (cadar (plist-get (org-glance-cache:authority graph) :families))))
-            (should (= 2 scans)))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (let ((compute (symbol-function 'org-glance-cache--compute-authority))
+            (scans 0))
+        (cl-letf (((symbol-function 'org-glance-cache--compute-authority)
+                   (lambda (db) (cl-incf scans) (funcall compute db))))
+          (let* ((first (org-glance-cache:authority graph))
+                 (families (plist-get first :families)))
+            (setcar (car families) "caller-owned")
+            (should (equal "a" (caar (plist-get (org-glance-cache:authority graph) :families))))
+            (should (= 1 scans)))
+          (org-glance-cache--read-db
+           graph
+           (lambda (db)
+             (sqlite-execute writer "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
+             (should (equal "live" (cadar (plist-get (org-glance-cache--read-authority db) :families)))))
+           nil t)
+          (should (equal "deleted" (cadar (plist-get (org-glance-cache:authority graph) :families))))
+          (should (= 2 scans)))))))
 
 (ert-deftest org-glance-test:cache-classifies-by-default ()
   "A workflow edit affects default reads before the committed rows refresh."
@@ -432,34 +416,32 @@
         (org-glance-test:publish-config graph
          "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}"))
       (org-glance-cache:close-readers graph)
-      (let ((writer (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (let ((old (caar (sqlite-select writer "SELECT fingerprint FROM configuration_dependency"))))
-              (cl-letf (((symbol-function 'sqlite-select)
-                         (lambda (db sql &rest arguments)
-                           (when (string-search "SELECT format,fingerprint FROM configuration_dependency" sql)
-                             (cl-incf proofs))
-                           (apply select db sql arguments)))
-                        ((symbol-function 'org-glance-cache:refresh-async)
-                         (lambda (_ &optional initial) (when initial (cl-incf requests)))))
-                (dotimes (_ 2)
-                  (should (equal "Alpha" (org-glance-headline-metadata:title
-                                           (org-glance-cache:headline graph "a")))))
-                (should (= 1 proofs))
-                (should (= 0 requests))
-                (sqlite-execute writer "UPDATE configuration_dependency SET fingerprint='malformed'")
-                (should (equal "Alpha" (org-glance-headline-metadata:title
-                                         (org-glance-cache:headline graph "a"))))
-                (should (= 2 proofs))
-                (should (= 1 requests))
-                (sqlite-execute writer "UPDATE configuration_dependency SET fingerprint=?" (vector old))
-                (sqlite-execute writer "UPDATE org_headline SET record=json_set(record,'$._orgTodo',json('[3]'))")
-                (sqlite-execute writer "UPDATE headline_projection SET record_payload=json_set(record_payload,'$._orgHeading[1]',3)")
-                (should (equal "PLAN Alpha" (org-glance-headline-metadata:title
-                                              (car (org-glance-cache:headlines graph)))))
-                (should (= 3 proofs))
-                (should (= 2 requests))))
-          (sqlite-close writer))))))
+      (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+        (let ((old (caar (sqlite-select writer "SELECT fingerprint FROM configuration_dependency"))))
+          (cl-letf (((symbol-function 'sqlite-select)
+                     (lambda (db sql &rest arguments)
+                       (when (string-search "SELECT format,fingerprint FROM configuration_dependency" sql)
+                         (cl-incf proofs))
+                       (apply select db sql arguments)))
+                    ((symbol-function 'org-glance-cache:refresh-async)
+                     (lambda (_ &optional initial) (when initial (cl-incf requests)))))
+            (dotimes (_ 2)
+              (should (equal "Alpha" (org-glance-headline-metadata:title
+                                      (org-glance-cache:headline graph "a")))))
+            (should (= 1 proofs))
+            (should (= 0 requests))
+            (sqlite-execute writer "UPDATE configuration_dependency SET fingerprint='malformed'")
+            (should (equal "Alpha" (org-glance-headline-metadata:title
+                                    (org-glance-cache:headline graph "a"))))
+            (should (= 2 proofs))
+            (should (= 1 requests))
+            (sqlite-execute writer "UPDATE configuration_dependency SET fingerprint=?" (vector old))
+            (sqlite-execute writer "UPDATE org_headline SET record=json_set(record,'$._orgTodo',json('[3]'))")
+            (sqlite-execute writer "UPDATE headline_projection SET record_payload=json_set(record_payload,'$._orgHeading[1]',3)")
+            (should (equal "PLAN Alpha" (org-glance-headline-metadata:title
+                                         (car (org-glance-cache:headlines graph)))))
+            (should (= 3 proofs))
+            (should (= 2 requests))))))))
 
 (defun org-glance-test--classified-shadow-identity (damage)
   "Require the valid family row after DAMAGE changes the shadow identity."
@@ -467,11 +449,9 @@
     (let ((org-glance-cache-classify-on-read t))
       (org-glance-test:publish-config graph "{\"format\":1}")
       (org-glance-graph:add graph (org-glance-test:headline "1" "* TODO Alpha :work:"))
-      (let ((family (org-glance-cache:metadata graph "1"))
-            (writer (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (sqlite-execute writer (concat "UPDATE org_headline SET record=" damage))
-          (sqlite-close writer))
+      (let ((family (org-glance-cache:metadata graph "1")))
+        (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+          (sqlite-execute writer (concat "UPDATE org_headline SET record=" damage)))
         (cl-letf (((symbol-function 'org-glance-cache--wait-for-refresh)
                    (lambda (&rest _) (ert-fail "Valid family row required repair")))
                   ((symbol-function 'org-glance-cache:refresh-async)
@@ -529,26 +509,24 @@
         (let ((settings (org-glance-config:current graph)))
           (dolist (filter filters)
             (should (= 2 (length (car (org-glance-overview--json-rows graph filter settings))))))
-          (let ((writer (sqlite-open (org-glance-cache:path graph))))
-            (unwind-protect
-                (dolist (receipt '(nil "null" "[3]" "[[9,4,\"NEXT | LOCAL\"]]" "[[1,10,3]]"))
-                  (dolist (source '(("headline_projection" . "record_payload") ("org_headline" . "record")))
-                    (let ((column (cdr source)))
-                      (sqlite-execute writer
-                                      (format "UPDATE %s SET %s=%s WHERE json_extract(%s,'$.id')='a'"
-                                              (car source) column
-                                              (format (if receipt "json_set(%s,'$._orgTodo',json(?))"
-                                                        "json_remove(%s,'$._orgTodo')") column)
-                                              column)
-                                      (when receipt (vector receipt)))))
-                  (should (equal "LOCAL" (org-glance-headline-metadata:state
-                                          (org-glance-cache:headline graph "a"))))
-                  (should (= 2 (length (org-glance-cache:headlines graph))))
-                  (dolist (filter filters)
-                    (let ((failure (should-error (org-glance-overview--json-rows graph filter settings))))
-                      (should (string-search (format org-glance-cache--census-required-format "a")
-                                             (error-message-string failure))))))
-              (sqlite-close writer))))))))
+          (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+            (dolist (receipt '(nil "null" "[3]" "[[9,4,\"NEXT | LOCAL\"]]" "[[1,10,3]]"))
+              (dolist (source '(("headline_projection" . "record_payload") ("org_headline" . "record")))
+                (let ((column (cdr source)))
+                  (sqlite-execute writer
+                                  (format "UPDATE %s SET %s=%s WHERE json_extract(%s,'$.id')='a'"
+                                          (car source) column
+                                          (format (if receipt "json_set(%s,'$._orgTodo',json(?))"
+                                                    "json_remove(%s,'$._orgTodo')") column)
+                                          column)
+                                  (when receipt (vector receipt)))))
+              (should (equal "LOCAL" (org-glance-headline-metadata:state
+                                      (org-glance-cache:headline graph "a"))))
+              (should (= 2 (length (org-glance-cache:headlines graph))))
+              (dolist (filter filters)
+                (let ((failure (should-error (org-glance-overview--json-rows graph filter settings))))
+                  (should (string-search (format org-glance-cache--census-required-format "a")
+                                         (error-message-string failure))))))))))))
 
 (ert-deftest org-glance-test:classified-receipts-follow-local-bare-keyword-syntax ()
   "Read a bare keyword receipt authored with the other Org delimiter rule."
@@ -562,14 +540,12 @@
       (org-glance-cache:reconcile-inventory graph t)
       (let* ((expected (org-glance-graph--parse-blob graph source))
              (bare (equal "PLAN" (org-glance-headline:state expected)))
-             (other (if bare (vector "" "PLAN") (vector "PLAN" "")))
-             (writer (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (dolist (projection '(("headline_projection" . "record_payload") ("org_headline" . "record")))
-              (sqlite-execute writer
-                              (format "UPDATE %s SET %s=json_set(%s,'$.state',?,'$.title',?)"
-                                      (car projection) (cdr projection) (cdr projection)) other))
-          (sqlite-close writer))
+             (other (if bare (vector "" "PLAN") (vector "PLAN" ""))))
+        (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+          (dolist (projection '(("headline_projection" . "record_payload") ("org_headline" . "record")))
+            (sqlite-execute writer
+                            (format "UPDATE %s SET %s=json_set(%s,'$.state',?,'$.title',?)"
+                                    (car projection) (cdr projection) (cdr projection)) other)))
         (let ((point (org-glance-cache:headline graph "a")))
           (should (equal point (car (org-glance-cache:headlines graph))))
           (should (equal (org-glance-headline:state expected) (org-glance-headline-metadata:state point)))
@@ -580,18 +556,15 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (org-glance-cache:headlines graph)
-    (let ((writer (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (org-glance-cache--read-db
-             graph (lambda (db)
-                     (sqlite-execute writer
-                                     "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
-                     (should (= 1 (length (org-glance-cache--read-projection db))))))
-            (org-glance-cache--read-db
-             graph (lambda (db)
-                     (should-not (org-glance-cache--read-projection db)))))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (org-glance-cache--read-db
+       graph (lambda (db)
+               (sqlite-execute writer
+                               "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
+               (should (= 1 (length (org-glance-cache--read-projection db))))))
+      (org-glance-cache--read-db
+       graph (lambda (db)
+               (should-not (org-glance-cache--read-projection db)))))))
 
 (ert-deftest org-glance-test:overview-selection-restores-gc-before-prompt ()
   "Overview prepares tags with bounded allocation and restores policy at input."
@@ -624,11 +597,9 @@
         (should (equal '("z" "b" "a") (ids nil)))
         (org-glance-graph:delete graph "z")
         (should (equal '("b" "a") (ids nil)))
-        (let ((writer (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (sqlite-execute writer
-                              "UPDATE headline_family SET state='deleted' WHERE logical_id='a'")
-            (sqlite-close writer)))
+        (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+          (sqlite-execute writer
+                          "UPDATE headline_family SET state='deleted' WHERE logical_id='a'"))
         (should (equal '("b") (ids nil)))
         (should (equal '("b") (ids (org-glance-filter:predicate '(:tags ("work"))))))))))
 

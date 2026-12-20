@@ -284,6 +284,14 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
         (let ((inhibit-quit t))
           (ignore-errors (sqlite-rollback db)))))))
 
+(cl-defmacro org-glance-cache--with-write-transaction ((db graph) &body body)
+  "Bind DB to GRAPH's cache and run BODY in an immediate transaction.
+Commit on normal return and roll back on a nonlocal exit."
+  (declare (indent 1) (debug ((symbolp form) body)))
+  `(org-glance-cache--with-db
+    ,graph (lambda (,db)
+             (org-glance-cache--transaction ,db (lambda () ,@body)))))
+
 (defun org-glance-cache--require-log-segment (segment)
   "Signal unless SEGMENT is a canonical scoped change-log key."
   (unless (pcase (split-string segment "/" nil)
@@ -479,32 +487,27 @@ Resolve an old moved put during BOOTSTRAP."
   "Commit verified prefixes of SEGMENTS in GRAPH's staged database."
   (org-glance-graph--with-source-context
     (let ((org-glance-version--observations (make-hash-table :test #'equal)) checks)
-      (org-glance-cache--with-db
-       graph
-       (lambda (db)
-         (org-glance-cache--transaction
-          db
-          (lambda ()
-            (org-glance-cache--ensure-log-cursor-table db)
-            (dolist (entry segments)
-              (let* ((segment (car entry))
-                     (local (string-prefix-p "local/" segment))
-                     (expected (org-glance-cache:log-cursor db segment))
-                     (held (or expected 0))
-                     (scan (org-glance-change-log:scan (cdr entry) held))
-                     (verified (make-hash-table :test #'equal)))
-                (catch 'held
-                  (dolist (record (plist-get scan :records))
-                    (pcase-let ((`(,next . (,effect ,id ,event)) record))
-                      (unless (gethash (cdr record) verified)
-                        (let ((check (org-glance-cache--bootstrap-log-proof
-                                      graph db local effect id event)))
-                          (unless check (throw 'held nil))
-                          (puthash (cdr record) t verified)
-                          (push check checks)))
-                      (setq held next))))
-                (unless (equal held expected)
-                  (org-glance-cache--write-log-cursor db segment expected held))))))))
+      (org-glance-cache--with-write-transaction (db graph)
+        (org-glance-cache--ensure-log-cursor-table db)
+        (dolist (entry segments)
+          (let* ((segment (car entry))
+                 (local (string-prefix-p "local/" segment))
+                 (expected (org-glance-cache:log-cursor db segment))
+                 (held (or expected 0))
+                 (scan (org-glance-change-log:scan (cdr entry) held))
+                 (verified (make-hash-table :test #'equal)))
+            (catch 'held
+              (dolist (record (plist-get scan :records))
+                (pcase-let ((`(,next . (,effect ,id ,event)) record))
+                  (unless (gethash (cdr record) verified)
+                    (let ((check (org-glance-cache--bootstrap-log-proof
+                                  graph db local effect id event)))
+                      (unless check (throw 'held nil))
+                      (puthash (cdr record) t verified)
+                      (push check checks)))
+                  (setq held next))))
+            (unless (equal held expected)
+              (org-glance-cache--write-log-cursor db segment expected held)))))
       (let ((prior org-glance-cache--publication-check))
         (setq org-glance-cache--publication-check
               (lambda ()
@@ -1587,17 +1590,12 @@ Scan ROOTS and include legacy data.org when INCLUDE-LEGACY is non-nil."
 
 (cl-defun org-glance-cache--persist-inventory-proof (graph proof)
   "Replace GRAPH's persisted directory-entry PROOF."
-  (org-glance-cache--with-db
-   graph
-   (lambda (db)
-     (org-glance-cache--transaction
-      db
-      (lambda ()
-        (sqlite-execute db "DELETE FROM inventory_directory")
-        (dolist (entry proof)
-          (sqlite-execute
-           db "INSERT INTO inventory_directory(path,stamp) VALUES(?,?)"
-           (vector (car entry) (json-serialize (vconcat (cdr entry)))))))))))
+  (org-glance-cache--with-write-transaction (db graph)
+    (sqlite-execute db "DELETE FROM inventory_directory")
+    (dolist (entry proof)
+      (sqlite-execute
+       db "INSERT INTO inventory_directory(path,stamp) VALUES(?,?)"
+       (vector (car entry) (json-serialize (vconcat (cdr entry))))))))
 
 (cl-defun org-glance-cache--record-complete-inventory (graph thunk)
   "Call THUNK and retain GRAPH's stable directory-entry proof on success."
@@ -1818,15 +1816,10 @@ LOG-CENSUS checks the requested live cache state and copies staged cursors."
 
 (cl-defun org-glance-cache--clear-ordinary-projection (graph)
   "Clear GRAPH's compatibility rows while retaining family admission evidence."
-  (org-glance-cache--with-db
-   graph
-   (lambda (db)
-     (org-glance-cache--transaction
-      db
-      (lambda ()
-        (sqlite-execute db "DELETE FROM source")
-        (sqlite-execute db "UPDATE headline_family SET verified=0")
-        (sqlite-execute db "DELETE FROM inventory_directory"))))))
+  (org-glance-cache--with-write-transaction (db graph)
+    (sqlite-execute db "DELETE FROM source")
+    (sqlite-execute db "UPDATE headline_family SET verified=0")
+    (sqlite-execute db "DELETE FROM inventory_directory")))
 
 (defun org-glance-cache:upgrade (graph)
   "Migrate GRAPH's known cache schema through an atomic staged generation.
@@ -2030,16 +2023,11 @@ COMPLETED and TOTAL count UNIT values."
         (let ((id (org-glance-headline-metadata:id metadata)))
           (when (gethash id touched-ids)
             (puthash id (org-glance-cache--prepare-headline graph metadata) prepared))))
-      (org-glance-cache--with-db
-       graph
-       (lambda (db)
-         (org-glance-cache--transaction
-          db
-          (lambda ()
-            (org-glance-cache--project-compatibility-changes
-             db touched headlines prepared)
-            (dolist (family families)
-              (org-glance-cache--apply-family db family)))))))))
+      (org-glance-cache--with-write-transaction (db graph)
+        (org-glance-cache--project-compatibility-changes
+         db touched headlines prepared)
+        (dolist (family families)
+          (org-glance-cache--apply-family db family))))))
 
 (defun org-glance-cache--project-compatibility-changes
     (db ids headlines prepared)
@@ -2560,14 +2548,9 @@ FROM headline_family WHERE logical_id=?"
     (let ((families (mapcar
                      (apply-partially #'org-glance-cache--prepare-family graph)
                      (delete-dups (copy-sequence ids)))))
-      (org-glance-cache--with-db
-       graph
-       (lambda (db)
-         (org-glance-cache--transaction
-          db
-          (lambda ()
-            (dolist (family families)
-              (org-glance-cache--apply-family db family)))))))))
+      (org-glance-cache--with-write-transaction (db graph)
+        (dolist (family families)
+          (org-glance-cache--apply-family db family))))))
 
 (cl-defun org-glance-cache:reconcile-inventory (graph &optional complete)
   "Reconcile GRAPH's family inventory in a staged generation.

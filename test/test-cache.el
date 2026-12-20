@@ -47,13 +47,10 @@
            :next 30 :publish (lambda () (sqlite-execute db "DELETE FROM headline"))))
          (should-not (org-glance-cache:log-cursor db local))
          (org-glance-cache:with-log-cursor db local :next 65 :publish #'ignore)))
-      (let ((reader (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (progn
-              (should (equal 30 (org-glance-cache:log-cursor reader portable)))
-              (should (equal 65 (org-glance-cache:log-cursor reader local)))
-              (should (equal '(("Observed")) (sqlite-select reader "SELECT title FROM headline"))))
-          (sqlite-close reader))))))
+      (org-glance-test:with-sqlite (reader (org-glance-cache:path graph))
+        (should (equal 30 (org-glance-cache:log-cursor reader portable)))
+        (should (equal 65 (org-glance-cache:log-cursor reader local)))
+        (should (equal '(("Observed")) (sqlite-select reader "SELECT title FROM headline")))))))
 
 (ert-deftest org-glance-test:change-log-cursor-retries-after-quit ()
   "Roll back interrupted publication before retrying on the same connection."
@@ -85,23 +82,17 @@
     (org-glance-graph:add graph (org-glance-test:headline "cursor-row" "* Original"))
     (let* ((segment "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
            (target (org-glance-cache:path graph))
-           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
-           (db (sqlite-open target)))
-      (unwind-protect
-          (progn
-            (org-glance-cache:with-log-cursor db segment :next 30 :publish #'ignore)
-            (sqlite-execute db "PRAGMA user_version=6")
-            (sqlite-execute db "VACUUM INTO ?" (vector legacy)))
-        (sqlite-close db))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3")))
+      (org-glance-test:with-sqlite (db target)
+        (org-glance-cache:with-log-cursor db segment :next 30 :publish #'ignore)
+        (sqlite-execute db "PRAGMA user_version=6")
+        (sqlite-execute db "VACUUM INTO ?" (vector legacy)))
       (delete-file target)
       (org-glance-cache--migrate graph)
-      (let ((reader (sqlite-open target)))
-        (unwind-protect
-            (progn
-              (should (equal '(("Original"))
-                             (sqlite-select reader "SELECT title FROM headline")))
-              (should-not (org-glance-cache:log-cursor reader segment)))
-          (sqlite-close reader))))))
+      (org-glance-test:with-sqlite (reader target)
+        (should (equal '(("Original"))
+                       (sqlite-select reader "SELECT title FROM headline")))
+        (should-not (org-glance-cache:log-cursor reader segment))))))
 
 (ert-deftest org-glance-test:graph-live-point-read-uses-one-cache-lookup ()
   "The public ID lookup delegates directly to the committed cache index."
@@ -180,85 +171,77 @@
       (org-glance-test:headline "a" "* TODO Alpha :work:"
                                 "[[glance:b?kind=blocks][Beta]]"))
     (org-glance-graph:add graph (org-glance-test:headline "b" "* Beta"))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-          (should (equal (list (list org-glance-cache:version)) (sqlite-select db "PRAGMA user_version")))
-            (should
-             (equal
-              '(("headline_event") ("headline_family")
-                ("headline_payload_observation") ("headline_projection"))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (should (equal (list (list org-glance-cache:version)) (sqlite-select db "PRAGMA user_version")))
+      (should
+       (equal
+        '(("headline_event") ("headline_family")
+          ("headline_payload_observation") ("headline_projection"))
+        (sqlite-select
+         db
+         "SELECT name FROM sqlite_master WHERE (type='table' AND name LIKE 'headline_%') OR name='producer_projection' ORDER BY name")))
+      (should
+       (equal '(("headline_projection" 0))
               (sqlite-select
                db
-               "SELECT name FROM sqlite_master WHERE (type='table' AND name LIKE 'headline_%') OR name='producer_projection' ORDER BY name")))
-            (should
-             (equal '(("headline_projection" 0))
+               "SELECT 'headline_projection',\"notnull\" FROM pragma_table_info('headline_projection') WHERE name='event_id'")))
+      (should
+       (equal '(("headline_projection_metadata"))
+              (sqlite-select
+               db
+               "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('headline_projection_metadata','producer_projection_metadata') ORDER BY name")))
+      (should (equal nil
+                     (sqlite-select
+                      db
+                      "SELECT name FROM sqlite_master WHERE type='table' AND name='glance_payload'")))
+      (should
+       (equal '(("a" "live") ("b" "live"))
+              (sqlite-select
+               db
+               "SELECT logical_id,state FROM headline_family ORDER BY logical_id")))
+      (should (equal '((2))
+                     (sqlite-select db "SELECT count(*) FROM headline_event")))
+      (pcase-let* ((`((,envelope ,fingerprint))
                     (sqlite-select
                      db
-                     "SELECT 'headline_projection',\"notnull\" FROM pragma_table_info('headline_projection') WHERE name='event_id'")))
-            (should
-             (equal '(("headline_projection_metadata"))
-                    (sqlite-select
-                     db
-                     "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('headline_projection_metadata','producer_projection_metadata') ORDER BY name")))
-            (should (equal nil
-                           (sqlite-select
-                            db
-                            "SELECT name FROM sqlite_master WHERE type='table' AND name='glance_payload'")))
-            (should
-             (equal '(("a" "live") ("b" "live"))
-                    (sqlite-select
-                     db
-                     "SELECT logical_id,state FROM headline_family ORDER BY logical_id")))
-            (should (equal '((2))
-                           (sqlite-select db "SELECT count(*) FROM headline_event")))
-            (pcase-let* ((`((,envelope ,fingerprint))
-                          (sqlite-select
-                           db
-                           "SELECT headline_event.envelope,headline_family.family_fingerprint FROM headline_event JOIN headline_family USING(logical_id) WHERE logical_id='a'"))
-                         (event (json-parse-string envelope :object-type 'plist)))
-              (should (= 2 (plist-get event :version)))
-              (should (equal "snapshot-published" (plist-get event :event)))
-              (should-not (plist-member event :kind))
-              (should (equal fingerprint (secure-hash 'sha256 envelope))))
-            (should
-             (equal '(("a" "current") ("b" "current"))
-                    (sqlite-select
-                     db
-                     "SELECT logical_id,role FROM headline_projection ORDER BY logical_id")))
-            (pcase-let ((`((,digest ,content-hash ,producer))
-                         (sqlite-select
-                          db
-                          "SELECT org_headline.digest,content_hash,org_headline.producer FROM org_headline JOIN headline USING(id) WHERE headline.org_id='a'")))
-              (should (= 64 (length digest)))
-              (should (= 40 (length content-hash)))
-              (should-not (equal digest content-hash))
-              (should (equal "org-glance" producer)))
-            (should (equal '(("a" "b" "blocks" "row"))
-                           (sqlite-select
-                            db
-                            "SELECT src_headline.org_id,dst_headline.org_id,kind,via FROM edge JOIN headline AS src_headline ON edge.src=src_headline.id JOIN headline AS dst_headline ON edge.dst=dst_headline.id"))))
-        (sqlite-close db)))
+                     "SELECT headline_event.envelope,headline_family.family_fingerprint FROM headline_event JOIN headline_family USING(logical_id) WHERE logical_id='a'"))
+                   (event (json-parse-string envelope :object-type 'plist)))
+        (should (= 2 (plist-get event :version)))
+        (should (equal "snapshot-published" (plist-get event :event)))
+        (should-not (plist-member event :kind))
+        (should (equal fingerprint (secure-hash 'sha256 envelope))))
+      (should
+       (equal '(("a" "current") ("b" "current"))
+              (sqlite-select
+               db
+               "SELECT logical_id,role FROM headline_projection ORDER BY logical_id")))
+      (pcase-let ((`((,digest ,content-hash ,producer))
+                   (sqlite-select
+                    db
+                    "SELECT org_headline.digest,content_hash,org_headline.producer FROM org_headline JOIN headline USING(id) WHERE headline.org_id='a'")))
+        (should (= 64 (length digest)))
+        (should (= 40 (length content-hash)))
+        (should-not (equal digest content-hash))
+        (should (equal "org-glance" producer)))
+      (should (equal '(("a" "b" "blocks" "row"))
+                     (sqlite-select
+                      db
+                      "SELECT src_headline.org_id,dst_headline.org_id,kind,via FROM edge JOIN headline AS src_headline ON edge.src=src_headline.id JOIN headline AS dst_headline ON edge.dst=dst_headline.id"))))
     (let ((metadata (org-glance-cache:metadata graph "a")))
       (should (org-glance-headline-metadata? metadata))
       (should (equal "Alpha" (org-glance-headline-metadata:title metadata))))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (sqlite-execute
-           db "UPDATE org_headline SET digest='stale' WHERE id=(SELECT id FROM headline WHERE org_id='a')")
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute
+       db "UPDATE org_headline SET digest='stale' WHERE id=(SELECT id FROM headline WHERE org_id='a')"))
     (should (equal "Alpha"
                    (org-glance-headline-metadata:title
                     (org-glance-cache:metadata graph "a"))))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (sqlite-execute
-             db
-             "UPDATE org_headline SET digest=(SELECT digest FROM headline WHERE org_id='a') WHERE id=(SELECT id FROM headline WHERE org_id='a')")
-            (sqlite-execute
-             db "UPDATE org_headline SET content_hash='stale' WHERE id=(SELECT id FROM headline WHERE org_id='a')"))
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute
+       db
+       "UPDATE org_headline SET digest=(SELECT digest FROM headline WHERE org_id='a') WHERE id=(SELECT id FROM headline WHERE org_id='a')")
+      (sqlite-execute
+       db "UPDATE org_headline SET content_hash='stale' WHERE id=(SELECT id FROM headline WHERE org_id='a')"))
     (should (equal "Alpha"
                    (org-glance-headline-metadata:title
                     (org-glance-cache:metadata graph "a"))))))
@@ -268,15 +251,12 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
       (org-glance-test:headline "target" "* Target"))
-    (let ((db (sqlite-open (org-glance-cache:path graph)))
-          (metadata (make-org-glance-headline-metadata
-                     :id "absent" :title "Absent" :tags []
-                     :relations '(("target" . "blocks")))))
-      (unwind-protect
-          (progn
-            (org-glance-cache--project-edges db metadata)
-            (should (equal '((0)) (sqlite-select db "SELECT count(*) FROM edge"))))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (let ((metadata (make-org-glance-headline-metadata
+                       :id "absent" :title "Absent" :tags []
+                       :relations '(("target" . "blocks")))))
+        (org-glance-cache--project-edges db metadata)
+        (should (equal '((0)) (sqlite-select db "SELECT count(*) FROM edge")))))))
 
 (ert-deftest org-glance-test:cache-revival-walk-handles-deep-history ()
   "Walk deep immutable ancestry without consuming Lisp evaluation depth."
@@ -427,14 +407,12 @@
       (should (equal (list id)
                      (mapcar #'org-glance-headline-metadata:id
                              (org-glance-graph:headlines graph))))
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (should-not
-             (equal '(("{}"))
-                    (sqlite-select
-                     db
-                     "SELECT record_payload FROM headline_projection WHERE logical_id='family-only'")))
-          (sqlite-close db))))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should-not
+         (equal '(("{}"))
+                (sqlite-select
+                 db
+                 "SELECT record_payload FROM headline_projection WHERE logical_id='family-only'")))))))
 
 (ert-deftest org-glance-test:local-family-is-searchable-and-keeps-its-authority ()
   "A local family participates in cache reads and subsequent writes."
@@ -525,19 +503,22 @@
       (should (= count (length (org-glance-graph:headlines graph))))
       (should (< reads (* 8 count))))))
 
+(cl-defun org-glance-test--commit-graph (graph message &key init)
+  "Commit all changes in GRAPH with MESSAGE, initializing Git when INIT is set."
+  (let ((default-directory (org-glance-graph:directory graph)))
+    (when init (should (= 0 (process-file "git" nil nil nil "init" "-q"))))
+    (should (= 0 (process-file "git" nil nil nil "add" "-A")))
+    (should (= 0 (process-file "git" nil nil nil "-c" "user.name=Test"
+                               "-c" "user.email=test@example.invalid"
+                               "commit" "-qm" message)))))
+
 (ert-deftest org-glance-test:clean-git-proof-skips-directory-stamps ()
   "A clean accepted Git state validates without walking family directories."
   (skip-unless (executable-find "git"))
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
       (org-glance-test:headline "git-proof" "* TODO Git proof"))
-    (let ((default-directory (org-glance-graph:directory graph)))
-      (should (= 0 (process-file "git" nil nil nil "init" "-q")))
-      (should (= 0 (process-file "git" nil nil nil "add" "-A")))
-      (should (= 0 (process-file
-                    "git" nil nil nil "-c" "user.name=Benchmark"
-                    "-c" "user.email=benchmark@example.invalid"
-                    "commit" "-qm" "fixture"))))
+    (org-glance-test--commit-graph graph "fixture" :init t)
     (org-glance-cache:reconcile-inventory graph)
     (let ((stamps 0)
           (original (symbol-function 'org-glance-cache--path-stamp)))
@@ -554,13 +535,7 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
       (org-glance-test:headline "git-dirty" "* TODO Git dirty"))
-    (let ((default-directory (org-glance-graph:directory graph)))
-      (should (= 0 (process-file "git" nil nil nil "init" "-q")))
-      (should (= 0 (process-file "git" nil nil nil "add" "-A")))
-      (should (= 0 (process-file
-                    "git" nil nil nil "-c" "user.name=Benchmark"
-                    "-c" "user.email=benchmark@example.invalid"
-                    "commit" "-qm" "fixture"))))
+    (org-glance-test--commit-graph graph "fixture" :init t)
     (org-glance-cache:reconcile-inventory graph)
     (with-temp-buffer
       (insert "changed")
@@ -582,25 +557,14 @@
     (org-glance-graph:add graph
                           (org-glance-test:headline "abversions" "* TODO Before")
                           (org-glance-test:headline "stable-family" "* TODO Stable"))
-    (let ((default-directory (org-glance-graph:directory graph)))
-      (should (= 0 (process-file "git" nil nil nil "init" "-q")))
-      (should (= 0 (process-file "git" nil nil nil "add" "-A")))
-      (should (= 0 (process-file
-                    "git" nil nil nil "-c" "user.name=Benchmark"
-                    "-c" "user.email=benchmark@example.invalid"
-                    "commit" "-qm" "before"))))
+    (org-glance-test--commit-graph graph "before" :init t)
     (org-glance-cache:reconcile-inventory graph)
     (let* ((dir (org-glance-graph:headline-data-path graph "abversions"))
            (leaf (car (org-glance-version:current dir "abversions"))))
       (org-glance-version:write-snapshot
        dir "abversions" (list (org-glance-version:id leaf)) "peer"
        (org-glance-test:org-with-id "* DONE After" "abversions")))
-    (let ((default-directory (org-glance-graph:directory graph)))
-      (should (= 0 (process-file "git" nil nil nil "add" "-A")))
-      (should (= 0 (process-file
-                    "git" nil nil nil "-c" "user.name=Benchmark"
-                    "-c" "user.email=benchmark@example.invalid"
-                    "commit" "-qm" "after"))))
+    (org-glance-test--commit-graph graph "after")
     (let ((folded nil)
           (original (symbol-function 'org-glance-cache--prepare-family)))
       (cl-letf (((symbol-function 'org-glance-cache--family-ids)
@@ -652,22 +616,19 @@
         (should (org-glance-headline-metadata? metadata))
         (should (equal wanted
                        (org-glance-headline-metadata:recovery metadata)))))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (should (equal '(("family-mismatch" "mismatch")
-                             ("family-missing" "missing")
-                             ("family-unparseable" "unparseable"))
-                           (sqlite-select
-                            db
-                            "SELECT logical_id,payload_state FROM headline_payload_observation ORDER BY logical_id")))
-            (should (equal '(("family-mismatch" 0 "recovery")
-                             ("family-missing" 1 "recovery")
-                             ("family-unparseable" 1 "recovery"))
-                           (sqlite-select
-                            db
-                            "SELECT logical_id,event_id IS NULL,role FROM headline_projection ORDER BY logical_id"))))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (should (equal '(("family-mismatch" "mismatch")
+                       ("family-missing" "missing")
+                       ("family-unparseable" "unparseable"))
+                     (sqlite-select
+                      db
+                      "SELECT logical_id,payload_state FROM headline_payload_observation ORDER BY logical_id")))
+      (should (equal '(("family-mismatch" 0 "recovery")
+                       ("family-missing" 1 "recovery")
+                       ("family-unparseable" 1 "recovery"))
+                     (sqlite-select
+                      db
+                      "SELECT logical_id,event_id IS NULL,role FROM headline_projection ORDER BY logical_id"))))))
 
 (ert-deftest org-glance-test:family-inventory-supersedes-stale-wal ()
   "A newer immutable Snapshot is searchable before any legacy notification."
@@ -749,18 +710,15 @@
         (should (equal "Root"
                        (org-glance-headline-metadata:title
                         (org-glance-graph:live-meta graph id))))
-        (let ((db (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (progn
-                (should (equal '((0 1))
-                               (sqlite-select
-                                db
-                                "SELECT verified,reconciled_epoch IS NOT NULL FROM headline_family WHERE logical_id='family-partial'")))
-                (should (equal (list (list root-id))
-                               (sqlite-select
-                                db
-                                "SELECT event_id FROM headline_event WHERE logical_id='family-partial'"))))
-            (sqlite-close db)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (should (equal '((0 1))
+                         (sqlite-select
+                          db
+                          "SELECT verified,reconciled_epoch IS NOT NULL FROM headline_family WHERE logical_id='family-partial'")))
+          (should (equal (list (list root-id))
+                         (sqlite-select
+                          db
+                          "SELECT event_id FROM headline_event WHERE logical_id='family-partial'"))))
 
         (let ((middle "* TODO Middle\n"))
           (org-glance-test--write-family-event
@@ -774,13 +732,11 @@
         (should (equal "Child"
                        (org-glance-headline-metadata:title
                         (org-glance-graph:live-meta graph id))))
-        (let ((db (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (should (equal '((1 3))
-                             (sqlite-select
-                              db
-                              "SELECT verified,(SELECT count(*) FROM headline_event WHERE logical_id='family-partial') FROM headline_family WHERE logical_id='family-partial'")))
-            (sqlite-close db)))))))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (should (equal '((1 3))
+                         (sqlite-select
+                          db
+                          "SELECT verified,(SELECT count(*) FROM headline_event WHERE logical_id='family-partial') FROM headline_family WHERE logical_id='family-partial'"))))))))
 
 (ert-deftest org-glance-test:shared-cache-folds-schema-2-rejections ()
   "The shared family projection distinguishes structural and current Leaves."
@@ -788,25 +744,11 @@
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
     (let* ((dir (org-glance-graph:headline-data-path graph "a"))
            (root (car (org-glance-version:current dir "a")))
-           (root-id (org-glance-version:id root))
-           (created "2026-10-10T00:00:00Z"))
-      (dolist (branch '(("left" "Left") ("right" "Right")))
-        (let ((id (car branch))
-              (contents (org-glance-test:org-with-id
-                         (concat "* " (cadr branch)) "a")))
-          (org-glance-test--write-family-event
-           dir id
-           (list :version 2 :event "snapshot-published" :headline "a"
-                 :id id :parents (vector root-id)
-                 :contentSha256 (secure-hash 'sha256 contents)
-                 :created created :producer "glance")
-           contents)))
-      (org-glance-test--write-family-event
-       dir "reject-left"
-       (list :version 2 :event "leaves-rejected" :headline "a"
-             :id "reject-left" :targets ["left"]
-             :observedLeaves ["left" "right"] :contentSha256 nil
-             :created created :producer "glance"))
+           (root-id (org-glance-version:id root)))
+      (org-glance-test--reject-left
+       dir :headline "a" :parent root-id
+       :left (org-glance-test:org-with-id "* Left" "a")
+       :right (org-glance-test:org-with-id "* Right" "a"))
       (let ((encode (symbol-function 'org-glance-cache--event-envelope)) encoded)
         (cl-letf (((symbol-function 'org-glance-cache--event-envelope)
                    (lambda (version)
@@ -815,30 +757,27 @@
           (org-glance-cache:refresh graph))
         (should (equal (sort encoded #'string<)
                        (sort (list root-id "left" "right" "reject-left") #'string<))))
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (progn
-              (should (equal '(("live" "right"))
-                             (sqlite-select
-                              db
-                              "SELECT state,current_version_id FROM headline_family WHERE logical_id='a'")))
-              (let ((stored (sqlite-select db "SELECT envelope FROM headline_event WHERE logical_id='a' ORDER BY event_id")))
-                (should (equal (secure-hash 'sha256 (mapconcat #'car stored ""))
-                               (caar (sqlite-select db "SELECT family_fingerprint FROM headline_family WHERE logical_id='a'")))))
-              (should (equal (f-read-text
-                              (f-join (org-glance-version:path dir "reject-left") "meta.json")
-                              'utf-8)
-                             (caar (sqlite-select
-                                    db "SELECT envelope FROM headline_event WHERE event_id='reject-left'"))))
-              (should (equal '(("leaves-rejected" "[\"left\"]" "[\"left\",\"right\"]"))
-                             (sqlite-select
-                              db
-                              "SELECT kind,targets_json,observed_leaves_json FROM headline_event WHERE event_id='reject-left'")))
-              (should (equal '(("left" "rejected") ("right" "current"))
-                             (sqlite-select
-                              db
-                              "SELECT event_id,role FROM headline_projection WHERE logical_id='a' ORDER BY event_id"))))
-          (sqlite-close db))))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should (equal '(("live" "right"))
+                       (sqlite-select
+                        db
+                        "SELECT state,current_version_id FROM headline_family WHERE logical_id='a'")))
+        (let ((stored (sqlite-select db "SELECT envelope FROM headline_event WHERE logical_id='a' ORDER BY event_id")))
+          (should (equal (secure-hash 'sha256 (mapconcat #'car stored ""))
+                         (caar (sqlite-select db "SELECT family_fingerprint FROM headline_family WHERE logical_id='a'")))))
+        (should (equal (f-read-text
+                        (f-join (org-glance-version:path dir "reject-left") "meta.json")
+                        'utf-8)
+                       (caar (sqlite-select
+                              db "SELECT envelope FROM headline_event WHERE event_id='reject-left'"))))
+        (should (equal '(("leaves-rejected" "[\"left\"]" "[\"left\",\"right\"]"))
+                       (sqlite-select
+                        db
+                        "SELECT kind,targets_json,observed_leaves_json FROM headline_event WHERE event_id='reject-left'")))
+        (should (equal '(("left" "rejected") ("right" "current"))
+                       (sqlite-select
+                        db
+                        "SELECT event_id,role FROM headline_projection WHERE logical_id='a' ORDER BY event_id")))))))
 
 (ert-deftest org-glance-test:rejected-snapshot-is-visible-and-an-edit-makes-it-current ()
   "A rejected Snapshot stays addressable; saving it publishes the current child."
@@ -846,25 +785,11 @@
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Root"))
     (let* ((dir (org-glance-graph:headline-data-path graph "a"))
            (root (car (org-glance-version:current dir "a")))
-           (root-id (org-glance-version:id root))
-           (created "2026-10-10T00:00:00Z"))
-      (dolist (branch '(("left" "Left :work:") ("right" "Right :work:")))
-        (let ((id (car branch))
-              (contents (org-glance-test:org-with-id
-                         (concat "* " (cadr branch)) "a")))
-          (org-glance-test--write-family-event
-           dir id
-           (list :version 2 :event "snapshot-published" :headline "a"
-                 :id id :parents (vector root-id)
-                 :contentSha256 (secure-hash 'sha256 contents)
-                 :created created :producer "glance")
-           contents)))
-      (org-glance-test--write-family-event
-       dir "reject-left"
-       (list :version 2 :event "leaves-rejected" :headline "a"
-             :id "reject-left" :targets ["left"]
-             :observedLeaves ["left" "right"] :contentSha256 nil
-             :created created :producer "glance"))
+           (root-id (org-glance-version:id root)))
+      (org-glance-test--reject-left
+       dir :headline "a" :parent root-id
+       :left (org-glance-test:org-with-id "* Left :work:" "a")
+       :right (org-glance-test:org-with-id "* Right :work:" "a"))
       (org-glance-cache:refresh graph)
       (should (= 1 (cl-count "a/left"
                              (mapcar #'org-glance-headline-metadata:id
@@ -910,12 +835,9 @@
      graph (org-glance-test:headline
             "b" "* Beta" "[[glance:a][Alpha]]"))
     (org-glance-graph:delete graph "a")
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (should-not (sqlite-select db "SELECT id FROM headline WHERE org_id='a'"))
-            (should-not (sqlite-select db "SELECT * FROM edge WHERE dst IN (SELECT id FROM headline WHERE org_id='a')")))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (should-not (sqlite-select db "SELECT id FROM headline WHERE org_id='a'"))
+      (should-not (sqlite-select db "SELECT * FROM edge WHERE dst IN (SELECT id FROM headline WHERE org_id='a')")))))
 
 (ert-deftest org-glance-test:shared-cache-open-repairs-a-missed-delete ()
   "Opening a graph reconciles a tombstone missed after its WAL append."
@@ -923,29 +845,24 @@
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (let ((org-glance-graph-after-family-append-functions nil))
       (org-glance-graph:delete graph "a"))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (should (equal '(("a"))
-                         (sqlite-select db "SELECT org_id FROM headline")))
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (should (equal '(("a"))
+                     (sqlite-select db "SELECT org_id FROM headline"))))
     (org-glance-test:reopen graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (should-not (sqlite-select db "SELECT id FROM headline"))
-            (should (equal '(("deleted"))
-                           (sqlite-select
-                            db
-                            "SELECT state FROM headline_family WHERE logical_id='a'")))
-            (should (equal '((2))
-                           (sqlite-select
-                            db
-                            "SELECT count(*) FROM headline_event WHERE logical_id='a'")))
-            (should-not
-             (sqlite-select
-              db
-              "SELECT event_id FROM headline_projection WHERE logical_id='a'")))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (should-not (sqlite-select db "SELECT id FROM headline"))
+      (should (equal '(("deleted"))
+                     (sqlite-select
+                      db
+                      "SELECT state FROM headline_family WHERE logical_id='a'")))
+      (should (equal '((2))
+                     (sqlite-select
+                      db
+                      "SELECT count(*) FROM headline_event WHERE logical_id='a'")))
+      (should-not
+       (sqlite-select
+        db
+        "SELECT event_id FROM headline_projection WHERE logical_id='a'")))))
 
 (ert-deftest org-glance-test:restart-closes-cache-to-live-publication-boundary ()
   (dolist (kind '(snapshot tombstone))
@@ -958,11 +875,9 @@
           (let ((org-glance-graph--publication-hook
                  (lambda (observed)
                    (when (eq observed phase)
-                     (let ((db (sqlite-open (org-glance-cache:path graph))))
-                       (unwind-protect
-                           (should (= 2 (caar (sqlite-select db
-                             "SELECT count(*) FROM headline_event WHERE logical_id='a'"))))
-                         (sqlite-close db)))
+                     (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+                       (should (= 2 (caar (sqlite-select db
+                                                         "SELECT count(*) FROM headline_event WHERE logical_id='a'")))))
                      (error "simulated crash at %s" phase))))
                 (org-glance-graph-after-append-functions
                  (list (lambda (&rest _) (cl-incf frames)))))
@@ -995,12 +910,10 @@
       (write-region "* Partial\n" nil (f-join staging "data.org") nil 'silent)
       (make-directory (f-join dir "versions" "foreign-staging.tmp"))
       (should (= 0 (org-glance-cache:reconcile-inventory graph)))
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (should (equal '((1))
-                           (sqlite-select db
-                            "SELECT verified FROM headline_family WHERE logical_id='staging'")))
-          (sqlite-close db))))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should (equal '((1))
+                       (sqlite-select db
+                                      "SELECT verified FROM headline_family WHERE logical_id='staging'")))))))
 
 (ert-deftest org-glance-test:cache-refresh-reports-proof-and-rebuild-progress ()
   "A slow cache boundary names its mode, phase, exact count, and elapsed time."
@@ -1027,11 +940,9 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
       (org-glance-test:headline "one" "* One"))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (sqlite-execute
-           db "UPDATE headline_family SET verified=0 WHERE logical_id='one'")
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute
+       db "UPDATE headline_family SET verified=0 WHERE logical_id='one'"))
     (should-not (boundp 'org-glance-cache--cooperative))
     (let ((yields 0))
       (cl-letf (((symbol-function 'org-glance-cache--inventory-proof-current-p)
@@ -1065,11 +976,9 @@
                    (org-glance-version:data-file family event)))
          #'string<)
         (org-glance-cache:checkpoint-source-paths graph)))
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (sqlite-execute
-             db "UPDATE headline_family SET verified=0 WHERE logical_id='portable'")
-          (sqlite-close db)))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (sqlite-execute
+         db "UPDATE headline_family SET verified=0 WHERE logical_id='portable'"))
       (should-error (org-glance-cache:checkpoint-source-paths graph)
                     :type 'error))))
 
@@ -1088,61 +997,55 @@
            (leaf (car (org-glance-version:candidates
                        (org-glance-version:history dir "observed"))))
            (payload (org-glance-version:data-file
-                     dir (org-glance-version:id leaf)))
-           (db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA foreign_keys=ON")
-            (cl-letf (((symbol-function 'f-directories)
-                     (lambda (path &rest args)
-                       (when (equal path versions)
-                         (cl-incf directory-censuses))
-                       (apply original-directories path args)))
-                    ((symbol-function 'insert-file-contents-literally)
-                     (lambda (path &rest args)
-                       (when (equal path payload)
-                         (cl-incf payload-reads))
-                       (apply original-read path args)))
-                    ((symbol-function 'org-glance-cache--payload-observation)
-                     (lambda (&rest args)
-                       (cl-incf payload-observations)
-                       (apply original-payload args))))
-              (org-glance-cache--project-family db graph "observed")
-              (should (= 1 directory-censuses))
-              (should (= 1 payload-observations))
-              (should (= 1 payload-reads))
-              (setq directory-censuses 0
-                    payload-observations 0
-                    payload-reads 0)
-              (delete-file payload)
-              (org-glance-cache--project-family db graph "observed")
-              (should (= 1 directory-censuses))
-              (should (= 1 payload-observations))
-              (should (= 0 payload-reads))))
-        (sqlite-close db)))))
+                     dir (org-glance-version:id leaf))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (sqlite-execute db "PRAGMA foreign_keys=ON")
+        (cl-letf (((symbol-function 'f-directories)
+                   (lambda (path &rest args)
+                     (when (equal path versions)
+                       (cl-incf directory-censuses))
+                     (apply original-directories path args)))
+                  ((symbol-function 'insert-file-contents-literally)
+                   (lambda (path &rest args)
+                     (when (equal path payload)
+                       (cl-incf payload-reads))
+                     (apply original-read path args)))
+                  ((symbol-function 'org-glance-cache--payload-observation)
+                   (lambda (&rest args)
+                     (cl-incf payload-observations)
+                     (apply original-payload args))))
+          (org-glance-cache--project-family db graph "observed")
+          (should (= 1 directory-censuses))
+          (should (= 1 payload-observations))
+          (should (= 1 payload-reads))
+          (setq directory-censuses 0
+                payload-observations 0
+                payload-reads 0)
+          (delete-file payload)
+          (org-glance-cache--project-family db graph "observed")
+          (should (= 1 directory-censuses))
+          (should (= 1 payload-observations))
+          (should (= 0 payload-reads)))))))
 
 (ert-deftest org-glance-test:empty-family-projection-censuses-once ()
   (org-glance-test:with-graph graph
     (let* ((dir (org-glance-graph:headline-data-path graph "empty"))
            (versions (f-join dir "versions"))
            (directory-censuses 0)
-           (original-directories (symbol-function 'f-directories))
-           (db (sqlite-open (org-glance-cache:path graph))))
-      (make-directory versions t)
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA foreign_keys=ON")
-            (cl-letf (((symbol-function 'f-directories)
-                       (lambda (path &rest args)
-                         (when (equal path versions)
-                           (cl-incf directory-censuses))
-                         (apply original-directories path args))))
-              (org-glance-cache--project-family db graph "empty")
-              (should (= 1 directory-censuses))
-              (setq directory-censuses 0)
-              (org-glance-cache--project-family db graph "empty" nil)
-              (should (= 0 directory-censuses))))
-        (sqlite-close db)))))
+           (original-directories (symbol-function 'f-directories)))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (make-directory versions t)
+        (sqlite-execute db "PRAGMA foreign_keys=ON")
+        (cl-letf (((symbol-function 'f-directories)
+                   (lambda (path &rest args)
+                     (when (equal path versions)
+                       (cl-incf directory-censuses))
+                     (apply original-directories path args))))
+          (org-glance-cache--project-family db graph "empty")
+          (should (= 1 directory-censuses))
+          (setq directory-censuses 0)
+          (org-glance-cache--project-family db graph "empty" nil)
+          (should (= 0 directory-censuses)))))))
 
 (ert-deftest org-glance-test:explicit-refresh-detects-after-nonblocking-read ()
   "A read stays nonblocking; an explicit refresh detects a new event."
@@ -1219,15 +1122,12 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "observed" "* Observed"))
     (org-glance-cache:refresh graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA foreign_keys=ON")
-            (sqlite-execute
-             db "UPDATE headline SET producer='glance' WHERE org_id='observed'")
-            (sqlite-execute
-             db "DELETE FROM headline_family WHERE logical_id='observed'"))
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute db "PRAGMA foreign_keys=ON")
+      (sqlite-execute
+       db "UPDATE headline SET producer='glance' WHERE org_id='observed'")
+      (sqlite-execute
+       db "DELETE FROM headline_family WHERE logical_id='observed'"))
     (should (org-glance-cache--inventory-proof-current-p graph))
     (should-not (org-glance-cache--projection-coherent-p graph))
     (org-glance-cache--reconcile-now graph)
@@ -1238,12 +1138,10 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "observed" "* Observed"))
     (org-glance-cache:refresh graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (sqlite-execute
-           db
-           "UPDATE headline_projection SET parser_contract='glance:1',record_payload='{}' WHERE logical_id='observed'")
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute
+       db
+       "UPDATE headline_projection SET parser_contract='glance:1',record_payload='{}' WHERE logical_id='observed'"))
     (should (org-glance-cache--inventory-proof-current-p graph))
     (should-not (org-glance-cache--projection-coherent-p graph))
     (org-glance-cache--reconcile-now graph)
@@ -1258,12 +1156,9 @@
     (org-glance-graph:add graph
                           (org-glance-test:headline "observed" "* Observed"))
     (org-glance-cache:refresh graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "DELETE FROM headline_projection")
-            (sqlite-execute db "DELETE FROM inventory_directory"))
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute db "DELETE FROM headline_projection")
+      (sqlite-execute db "DELETE FROM inventory_directory"))
     (remhash graph org-glance-cache--inventory-directory-proofs)
     (should-not (org-glance-cache--inventory-proof-current-p graph))
     (should-not (org-glance-cache--projection-coherent-p graph))
@@ -1522,20 +1417,18 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
       (org-glance-test:headline "generation" "* TODO Authoritative"))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (let* ((payload
-                  (caar (sqlite-select
-                         db "SELECT org_headline.record FROM org_headline JOIN headline USING(id) WHERE headline.org_id='generation'")))
-                 (record (json-parse-string payload :object-type 'plist)))
-            (sqlite-execute db "UPDATE headline SET title='Retained' WHERE org_id='generation'")
-            (sqlite-execute
-             db "UPDATE org_headline SET record=? WHERE id=(SELECT id FROM headline WHERE org_id='generation')"
-             (vector (json-serialize (plist-put record :title "Retained"))))
-            (sqlite-execute
-             db "UPDATE headline_projection SET record_payload=? WHERE logical_id='generation'"
-             (vector (json-serialize record))))
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (let* ((payload
+              (caar (sqlite-select
+                     db "SELECT org_headline.record FROM org_headline JOIN headline USING(id) WHERE headline.org_id='generation'")))
+             (record (json-parse-string payload :object-type 'plist)))
+        (sqlite-execute db "UPDATE headline SET title='Retained' WHERE org_id='generation'")
+        (sqlite-execute
+         db "UPDATE org_headline SET record=? WHERE id=(SELECT id FROM headline WHERE org_id='generation')"
+         (vector (json-serialize (plist-put record :title "Retained"))))
+        (sqlite-execute
+         db "UPDATE headline_projection SET record_payload=? WHERE logical_id='generation'"
+         (vector (json-serialize record)))))
     (should (equal "Retained"
                    (org-glance-headline-metadata:title
                     (org-glance-cache:headline graph "generation"))))
@@ -1562,17 +1455,14 @@
     (org-glance-graph:add graph
       (org-glance-test:headline "owned" "* TODO Owned"))
     (let* ((target (org-glance-cache:path graph))
-           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
-           (db (sqlite-open target)))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA user_version=6")
-            (sqlite-execute db "UPDATE headline SET producer='glance'")
-            (sqlite-execute db "UPDATE source SET producer='glance'")
-            (sqlite-execute db "UPDATE headline_projection SET parser_contract='glance:2',record_payload='{}'")
-            (sqlite-execute db "CREATE TABLE glance_payload(path TEXT)")
-            (sqlite-execute db "INSERT INTO glance_payload VALUES('peer-preserved')"))
-        (sqlite-close db))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3")))
+      (org-glance-test:with-sqlite (db target)
+        (sqlite-execute db "PRAGMA user_version=6")
+        (sqlite-execute db "UPDATE headline SET producer='glance'")
+        (sqlite-execute db "UPDATE source SET producer='glance'")
+        (sqlite-execute db "UPDATE headline_projection SET parser_contract='glance:2',record_payload='{}'")
+        (sqlite-execute db "CREATE TABLE glance_payload(path TEXT)")
+        (sqlite-execute db "INSERT INTO glance_payload VALUES('peer-preserved')"))
       (rename-file target legacy)
       (delete-directory (org-glance-graph:headline-data-path graph "owned") t)
       (let ((digest (org-glance-cache--file-digest legacy)))
@@ -1596,10 +1486,8 @@
               (should (equal "Owned" (org-glance-headline-metadata:title
                                       (org-glance-cache:headline graph "owned"))))
               (should (equal '(("peer-preserved"))
-                             (let ((other (sqlite-open legacy)))
-                               (unwind-protect
-                                   (sqlite-select other "SELECT path FROM glance_payload")
-                                 (sqlite-close other))))))
+                             (org-glance-test:with-sqlite (other legacy)
+                               (sqlite-select other "SELECT path FROM glance_payload")))))
           (sqlite-rollback peer)
           (sqlite-close peer)))
       (with-temp-file legacy (insert "unreadable old cache"))
@@ -1613,14 +1501,12 @@
     (let* ((graph (org-glance-graph (f-join directory "space ? café")))
            (target (org-glance-cache:path graph))
            (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
-           (db (sqlite-open target))
            (execute (symbol-function 'sqlite-execute))
            (probes 0))
-      (org-glance-graph:add graph
-        (org-glance-test:headline "owned" "* Read-only snapshot"))
-      (unwind-protect
-          (sqlite-execute db "PRAGMA user_version=6")
-        (sqlite-close db))
+      (org-glance-test:with-sqlite (db target)
+        (org-glance-graph:add graph
+                              (org-glance-test:headline "owned" "* Read-only snapshot"))
+        (sqlite-execute db "PRAGMA user_version=6"))
       (rename-file target legacy)
       (let ((before (org-glance-cache--file-digest legacy)))
         (cl-letf (((symbol-function 'sqlite-execute)
@@ -1644,31 +1530,23 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "owned" "* Original"))
     (let* ((target (org-glance-cache:path graph))
-           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
-           (db (sqlite-open target)))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA user_version=6")
-            (sqlite-execute db "VACUUM INTO ?" (vector legacy)))
-        (sqlite-close db))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3")))
+      (org-glance-test:with-sqlite (db target)
+        (sqlite-execute db "PRAGMA user_version=6")
+        (sqlite-execute db "VACUUM INTO ?" (vector legacy)))
       (delete-file target)
-      (let ((peer (sqlite-open legacy)))
-        (unwind-protect
-            (progn
-              (sqlite-select peer "PRAGMA journal_mode=WAL")
-              (sqlite-select peer "PRAGMA wal_autocheckpoint=0")
-              (let ((before (org-glance-cache--file-digest legacy)))
-                (sqlite-execute peer "UPDATE headline_projection SET record_payload=replace(record_payload,'Original','Committed')")
-                (should (equal before (org-glance-cache--file-digest legacy))))
-              (sqlite-execute peer "BEGIN IMMEDIATE")
-              (sqlite-execute peer "UPDATE headline_projection SET record_payload=replace(record_payload,'Committed','Draft')")
-              (org-glance-cache--migrate graph)
-              (let ((imported (sqlite-open target)))
-                (unwind-protect
-                    (should (equal '((1))
-                                   (sqlite-select imported "SELECT instr(record_payload,'Committed')>0 FROM headline_projection WHERE logical_id='owned'")))
-                  (sqlite-close imported))))
-          (sqlite-close peer))))))
+      (org-glance-test:with-sqlite (peer legacy)
+        (sqlite-select peer "PRAGMA journal_mode=WAL")
+        (sqlite-select peer "PRAGMA wal_autocheckpoint=0")
+        (let ((before (org-glance-cache--file-digest legacy)))
+          (sqlite-execute peer "UPDATE headline_projection SET record_payload=replace(record_payload,'Original','Committed')")
+          (should (equal before (org-glance-cache--file-digest legacy))))
+        (sqlite-execute peer "BEGIN IMMEDIATE")
+        (sqlite-execute peer "UPDATE headline_projection SET record_payload=replace(record_payload,'Committed','Draft')")
+        (org-glance-cache--migrate graph)
+        (org-glance-test:with-sqlite (imported target)
+          (should (equal '((1))
+                         (sqlite-select imported "SELECT instr(record_payload,'Committed')>0 FROM headline_projection WHERE logical_id='owned'"))))))))
 
 (ert-deftest org-glance-test:private-cache-migration-rejects-wal-during-copy ()
   "Leave migration retryable if a peer publishes a WAL during the copy."
@@ -1676,15 +1554,12 @@
     (org-glance-graph:add graph (org-glance-test:headline "owned" "* Original"))
     (let* ((target (org-glance-cache:path graph))
            (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
-           (db (sqlite-open target))
            (execute (symbol-function 'sqlite-execute))
            (copy (symbol-function 'copy-file))
            refused peer)
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA user_version=6")
-            (sqlite-select db "PRAGMA wal_checkpoint(TRUNCATE)"))
-        (sqlite-close db))
+      (org-glance-test:with-sqlite (db target)
+        (sqlite-execute db "PRAGMA user_version=6")
+        (sqlite-select db "PRAGMA wal_checkpoint(TRUNCATE)"))
       (rename-file target legacy)
       (unwind-protect
           (cl-letf (((symbol-function 'sqlite-execute)
@@ -1727,14 +1602,11 @@
     (org-glance-graph:add graph
       (org-glance-test:headline "owned" "* TODO Independently parsed"))
     (let* ((target (org-glance-cache:path graph))
-           (legacy (org-glance-graph:cache-file graph "glance.sqlite3"))
-           (db (sqlite-open target)))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "PRAGMA user_version=6")
-            (sqlite-execute db "DELETE FROM org_headline")
-            (sqlite-execute db "UPDATE headline_projection SET parser_contract='glance:2',record_payload='{}'"))
-        (sqlite-close db))
+           (legacy (org-glance-graph:cache-file graph "glance.sqlite3")))
+      (org-glance-test:with-sqlite (db target)
+        (sqlite-execute db "PRAGMA user_version=6")
+        (sqlite-execute db "DELETE FROM org_headline")
+        (sqlite-execute db "UPDATE headline_projection SET parser_contract='glance:2',record_payload='{}'"))
       (rename-file target legacy)
       (let ((peer (sqlite-open legacy)))
         (unwind-protect
@@ -1801,14 +1673,12 @@
               (while (process-live-p process)
                 (accept-process-output process 0.1))
               (should (= 0 (process-exit-status process)))
-              (let ((db (sqlite-open (org-glance-cache:path graph))))
-                (unwind-protect
-                    (should (equal (list (list id "current"))
-                                   (sqlite-select
-                                    db
-                                    "SELECT logical_id,role FROM headline_projection WHERE logical_id=?"
-                                    (vector id))))
-                  (sqlite-close db))))
+              (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+                (should (equal (list (list id "current"))
+                               (sqlite-select
+                                db
+                                "SELECT logical_id,role FROM headline_projection WHERE logical_id=?"
+                                (vector id))))))
           (when (buffer-live-p buffer) (kill-buffer buffer)))))))
 
 (ert-deftest org-glance-test:headline-read-never-enters-reconciliation ()
@@ -1862,32 +1732,28 @@
     (org-glance-graph:add graph
                           (org-glance-test:headline "pinned" "* Before"))
     (let* ((path (org-glance-cache:path graph))
-           (inode (file-attribute-file-identifier (file-attributes path)))
-           (reader (sqlite-open path))
-           (writer (sqlite-open path)))
-      (unwind-protect
-          (progn
-            (sqlite-execute reader "BEGIN")
-            (should (equal '(("Before"))
-                           (sqlite-select reader "SELECT title FROM headline")))
-            (org-glance-cache--with-staged-generation
-             graph
-             (lambda ()
-               (org-glance-cache--with-db
-                graph (lambda (db)
-                        (sqlite-execute db "UPDATE headline SET title='Published'")))))
-            (should (equal inode
-                           (file-attribute-file-identifier (file-attributes path))))
-            (should (equal '(("Before"))
-                           (sqlite-select reader "SELECT title FROM headline")))
-            (sqlite-commit reader)
-            (should (equal '(("Published"))
-                           (sqlite-select reader "SELECT title FROM headline")))
-            (sqlite-execute writer "UPDATE headline SET title='Later writer'")
-            (should (equal '(("Later writer"))
-                           (sqlite-select reader "SELECT title FROM headline"))))
-        (sqlite-close reader)
-        (sqlite-close writer)))))
+           (inode (file-attribute-file-identifier (file-attributes path))))
+      (org-glance-test:with-sqlite (reader path)
+        (org-glance-test:with-sqlite (writer path)
+          (sqlite-execute reader "BEGIN")
+          (should (equal '(("Before"))
+                         (sqlite-select reader "SELECT title FROM headline")))
+          (org-glance-cache--with-staged-generation
+           graph
+           (lambda ()
+             (org-glance-cache--with-db
+              graph (lambda (db)
+                      (sqlite-execute db "UPDATE headline SET title='Published'")))))
+          (should (equal inode
+                         (file-attribute-file-identifier (file-attributes path))))
+          (should (equal '(("Before"))
+                         (sqlite-select reader "SELECT title FROM headline")))
+          (sqlite-commit reader)
+          (should (equal '(("Published"))
+                         (sqlite-select reader "SELECT title FROM headline")))
+          (sqlite-execute writer "UPDATE headline SET title='Later writer'")
+          (should (equal '(("Later writer"))
+                         (sqlite-select reader "SELECT title FROM headline"))))))))
 
 (ert-deftest org-glance-test:readers-wait-for-the-first-complete-generation ()
   "An opened live file remains unavailable until its first generation commits."
@@ -1896,13 +1762,10 @@
            (graph (org-glance-graph dir))
            (path (org-glance-cache:path graph)))
       (make-directory (file-name-directory path) t)
-      (let ((db (sqlite-open path)))
-        (unwind-protect
-            (progn
-              (should-not (plist-get (org-glance-cache:authority graph) :families))
-              (should-not (org-glance-cache:headlines graph))
-              (should-not (org-glance-cache:headline graph "first")))
-          (sqlite-close db)))
+      (org-glance-test:with-sqlite (db path)
+        (should-not (plist-get (org-glance-cache:authority graph) :families))
+        (should-not (org-glance-cache:headlines graph))
+        (should-not (org-glance-cache:headline graph "first")))
       (org-glance-graph:add graph
         (org-glance-test:headline "first" "* First"))
       (should (equal "First"
@@ -1914,78 +1777,70 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
                           (org-glance-test:headline "race" "* Before"))
-    (let ((writer (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (should-error
-             (org-glance-cache--with-staged-generation
-              graph
-              (lambda ()
-                (sqlite-execute writer "UPDATE headline SET title='Concurrent'")
-                (org-glance-cache--with-db
-                 graph (lambda (db)
-                         (sqlite-execute db "UPDATE headline SET title='Stale'")))))
-             :type 'error)
-            (should (equal '(("Concurrent"))
-                           (sqlite-select writer "SELECT title FROM headline"))))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (should-error
+       (org-glance-cache--with-staged-generation
+        graph
+        (lambda ()
+          (sqlite-execute writer "UPDATE headline SET title='Concurrent'")
+          (org-glance-cache--with-db
+           graph (lambda (db)
+                   (sqlite-execute db "UPDATE headline SET title='Stale'")))))
+       :type 'error)
+      (should (equal '(("Concurrent"))
+                     (sqlite-select writer "SELECT title FROM headline"))))))
 
 (ert-deftest org-glance-test:additive-schema-migrates-as-a-complete-generation ()
   "Migration preserves Rows and publishes the new schema atomically."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
                           (org-glance-test:headline "migrate" "* Authoritative"))
-    (let ((reader (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (sqlite-execute reader "UPDATE headline SET title='Retained'")
-            (sqlite-execute reader "DROP TABLE cache_migration")
-            (sqlite-execute
-             reader (format "PRAGMA user_version=%d" (1- org-glance-cache:version)))
-            (sqlite-execute reader "BEGIN")
-            (should (equal '(("Retained"))
-                           (sqlite-select reader "SELECT title FROM headline")))
-            (org-glance-cache:reconcile-families graph '("migrate"))
-            (should (equal '(("Retained"))
-                           (sqlite-select reader "SELECT title FROM headline")))
-            (should (= (1- org-glance-cache:version)
-                       (caar (sqlite-select reader "PRAGMA user_version"))))
-            (sqlite-commit reader)
-            (should (equal '(("Retained"))
-                           (sqlite-select reader "SELECT title FROM headline")))
-            (should (equal '((11 12 "upgrade"))
-                           (sqlite-select reader "SELECT * FROM cache_migration")))
-            (should (= org-glance-cache:version
-                       (caar (sqlite-select reader "PRAGMA user_version")))))
-        (sqlite-close reader)))))
+    (org-glance-test:with-sqlite (reader (org-glance-cache:path graph))
+      (sqlite-execute reader "UPDATE headline SET title='Retained'")
+      (sqlite-execute reader "DROP TABLE cache_migration")
+      (sqlite-execute
+       reader (format "PRAGMA user_version=%d" (1- org-glance-cache:version)))
+      (sqlite-execute reader "BEGIN")
+      (should (equal '(("Retained"))
+                     (sqlite-select reader "SELECT title FROM headline")))
+      (org-glance-cache:reconcile-families graph '("migrate"))
+      (should (equal '(("Retained"))
+                     (sqlite-select reader "SELECT title FROM headline")))
+      (should (= (1- org-glance-cache:version)
+                 (caar (sqlite-select reader "PRAGMA user_version"))))
+      (sqlite-commit reader)
+      (should (equal '(("Retained"))
+                     (sqlite-select reader "SELECT title FROM headline")))
+      (should (equal '((11 12 "upgrade"))
+                     (sqlite-select reader "SELECT * FROM cache_migration")))
+      (should (= org-glance-cache:version
+                 (caar (sqlite-select reader "PRAGMA user_version")))))))
 
 (ert-deftest org-glance-test:publication-respects-an-active-live-writer ()
   "A staged publication preserves an already active live writer transaction."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph
                           (org-glance-test:headline "writer" "* Before"))
-    (let ((writer (sqlite-open (org-glance-cache:path graph)))
-          (prepare (symbol-function 'org-glance-cache--prepare)))
-      (unwind-protect
-          (let ((org-glance-cache--recovery-publication-hook
-                 (lambda ()
-                   (sqlite-execute writer "BEGIN IMMEDIATE")
-                   (sqlite-execute writer "UPDATE headline SET title='Writer'"))))
-            (cl-letf (((symbol-function 'org-glance-cache--prepare)
-                       (lambda (db)
-                         (funcall prepare db)
-                         (sqlite-execute db "PRAGMA busy_timeout=0"))))
-              (should-error
-               (org-glance-cache--with-staged-generation
-                graph (lambda () nil))
-               :type 'sqlite-error))
-            (sqlite-commit writer)
-            (org-glance-cache--read-db
-             graph
-             (lambda (db)
-               (should (equal '(("Writer"))
-                              (sqlite-select db "SELECT title FROM headline"))))))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (let ((prepare (symbol-function 'org-glance-cache--prepare)))
+        (let ((org-glance-cache--recovery-publication-hook
+               (lambda ()
+                 (sqlite-execute writer "BEGIN IMMEDIATE")
+                 (sqlite-execute writer "UPDATE headline SET title='Writer'"))))
+          (cl-letf (((symbol-function 'org-glance-cache--prepare)
+                     (lambda (db)
+                       (funcall prepare db)
+                       (sqlite-execute db "PRAGMA busy_timeout=0"))))
+            (should-error
+             (org-glance-cache--with-staged-generation
+              graph (lambda () nil))
+             :type 'sqlite-error))
+          (sqlite-commit writer)
+          (org-glance-cache--read-db
+           graph
+           (lambda (db)
+             (should (equal '(("Writer"))
+                            (sqlite-select db "SELECT title FROM headline"))))))))))
 
 (ert-deftest org-glance-test:publication-refuses-a-source-change-after-census ()
   "An unannounced immutable event invalidates the staged directory proof."
@@ -2043,14 +1898,11 @@
       (cl-letf (((symbol-function 'org-glance-cache--project-family)
                  (lambda (&rest args)
                    (should-not (equal path (org-glance-cache:path graph)))
-                   (let ((writer (sqlite-open path)))
-                     (unwind-protect
-                         (progn
-                           (sqlite-execute writer "PRAGMA busy_timeout=0")
-                           (sqlite-execute writer "BEGIN IMMEDIATE")
-                           (cl-incf observed)
-                           (sqlite-rollback writer))
-                       (sqlite-close writer)))
+                   (org-glance-test:with-sqlite (writer path)
+                     (sqlite-execute writer "PRAGMA busy_timeout=0")
+                     (sqlite-execute writer "BEGIN IMMEDIATE")
+                     (cl-incf observed)
+                     (sqlite-rollback writer))
                    (apply original args))))
         (org-glance-cache:reconcile-inventory graph))
       (should (= 1 observed)))))
@@ -2062,27 +1914,22 @@
                           (org-glance-test:headline "standalone" "* Original"))
     (with-temp-directory stage-directory
       (let* ((path (org-glance-cache:path graph))
-             (stage (expand-file-name "stage.sqlite3" stage-directory))
-             (live (sqlite-open path)))
-        (unwind-protect
-            (progn
-              (sqlite-execute live "VACUUM INTO ?" (vector stage))
-              (let ((db (sqlite-open stage)))
-                (unwind-protect
-                    (sqlite-execute db "UPDATE headline SET title='Stage'")
-                  (sqlite-close db)))
-              (should-error
-               (org-glance-cache:publish-staged
-                path stage
-                (lambda ()
-                  (sqlite-execute live "UPDATE headline SET title='Peer'"))))
-              (should (equal '(("Peer"))
-                             (sqlite-select live "SELECT title FROM headline")))
-              (org-glance-cache:publish-staged path stage)
-              (should (equal '(("Stage"))
-                             (sqlite-select live "SELECT title FROM headline")))
-              (should (file-exists-p stage)))
-          (sqlite-close live))))))
+             (stage (expand-file-name "stage.sqlite3" stage-directory)))
+        (org-glance-test:with-sqlite (live path)
+          (sqlite-execute live "VACUUM INTO ?" (vector stage))
+          (org-glance-test:with-sqlite (db stage)
+            (sqlite-execute db "UPDATE headline SET title='Stage'"))
+          (should-error
+           (org-glance-cache:publish-staged
+            path stage
+            (lambda ()
+              (sqlite-execute live "UPDATE headline SET title='Peer'"))))
+          (should (equal '(("Peer"))
+                         (sqlite-select live "SELECT title FROM headline")))
+          (org-glance-cache:publish-staged path stage)
+          (should (equal '(("Stage"))
+                         (sqlite-select live "SELECT title FROM headline")))
+          (should (file-exists-p stage)))))))
 
 (ert-deftest org-glance-test:warm-refresh-never-clones-a-generation ()
   "A current warm inventory performs no staging work."
@@ -2103,14 +1950,11 @@
           (prepared 0))
       (cl-labels
           ((check-free ()
-             (let ((writer (sqlite-open path)))
-               (unwind-protect
-                   (progn
-                     (sqlite-execute writer "PRAGMA busy_timeout=0")
-                     (sqlite-execute writer "BEGIN IMMEDIATE")
-                     (cl-incf prepared)
-                     (sqlite-rollback writer))
-                 (sqlite-close writer)))))
+             (org-glance-test:with-sqlite (writer path)
+               (sqlite-execute writer "PRAGMA busy_timeout=0")
+               (sqlite-execute writer "BEGIN IMMEDIATE")
+               (cl-incf prepared)
+               (sqlite-rollback writer))))
         (cl-letf (((symbol-function 'org-glance-cache--prepare-family)
                    (lambda (&rest args) (check-free) (apply family args)))
                   ((symbol-function 'org-glance-cache--prepare-headline)
@@ -2205,12 +2049,10 @@
   (org-glance-test:with-graph graph
     (dolist (role '("current" "recovery" "conflict" "rejected"))
       (org-glance-graph:add graph (org-glance-test:headline role "* Role"))
-      (let ((version (plist-get (org-glance-cache:material-state graph role) :version))
-            (db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (sqlite-execute db "UPDATE headline_projection SET role=? WHERE logical_id=?"
-                            (vector role role))
-          (sqlite-close db))
+      (let ((version (plist-get (org-glance-cache:material-state graph role) :version)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (sqlite-execute db "UPDATE headline_projection SET role=? WHERE logical_id=?"
+                          (vector role role)))
         (let ((live (member role '("current" "recovery"))))
           (dolist (reader '(org-glance-graph:get-headline
                             org-glance-graph:live-meta org-glance-cache:headline
@@ -2224,13 +2066,11 @@
         (should (org-glance-headline-metadata?
                  (org-glance-cache:headline graph (concat role "/" version))))
         (when (member role '("current" "recovery"))
-          (let ((writer (sqlite-open (org-glance-cache:path graph))))
-            (unwind-protect
-                (sqlite-execute
-                 writer
-                 "INSERT INTO headline_projection SELECT logical_id,event_id||'-ambiguous',role,source_digest,parser_contract,'{' FROM headline_projection WHERE logical_id=?"
-                 (vector role))
-              (sqlite-close writer)))
+          (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+            (sqlite-execute
+             writer
+             "INSERT INTO headline_projection SELECT logical_id,event_id||'-ambiguous',role,source_digest,parser_contract,'{' FROM headline_projection WHERE logical_id=?"
+             (vector role)))
           (dolist (reader '(org-glance-graph:get-headline
                             org-glance-graph:live-meta org-glance-cache:headline
                             org-glance-cache:metadata))
@@ -2319,10 +2159,8 @@
   "Rebuild a missing derived payload table while completing the write."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "repair" "* Before"))
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (sqlite-execute db "DROP TABLE headline_payload_observation")
-        (sqlite-close db)))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute db "DROP TABLE headline_payload_observation"))
     (org-glance-graph:add graph (org-glance-test:headline "repair" "* After"))
     (should (equal "After" (org-glance-headline-metadata:title
                            (org-glance-graph:live-meta graph "repair"))))))
@@ -2444,12 +2282,7 @@ body
       (org-glance-test:with-graph graph
         (org-glance-graph:add graph (org-glance-test:headline "known" "* Known"))
         (when git
-          (let ((default-directory (org-glance-graph:directory graph)))
-            (should (= 0 (process-file "git" nil nil nil "init" "-q")))
-            (should (= 0 (process-file "git" nil nil nil "add" "-A")))
-            (should (= 0 (process-file "git" nil nil nil "-c" "user.name=Test"
-                                      "-c" "user.email=test@example.invalid"
-                                      "commit" "-qm" "fixture")))))
+          (org-glance-test--commit-graph graph "fixture" :init t))
         (org-glance-cache:reconcile-inventory graph t)
         (should-not (org-glance-cache:needs-reconciliation-p graph))
         (org-glance-version:write-snapshot
@@ -2466,24 +2299,16 @@ body
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "known" "* Known")
                           (org-glance-test:headline "glance" "* Glance"))
-    (let ((default-directory (org-glance-graph:directory graph)))
-      (should (= 0 (process-file "git" nil nil nil "init" "-q")))
-      (should (= 0 (process-file "git" nil nil nil "add" "-A")))
-      (should (= 0 (process-file "git" nil nil nil "-c" "user.name=Test"
-                                "-c" "user.email=test@example.invalid"
-                                "commit" "-qm" "fixture"))))
+    (org-glance-test--commit-graph graph "fixture" :init t)
     (org-glance-cache:reconcile-inventory graph t)
     (org-glance-cache:close-readers graph)
     (let* ((path (org-glance-cache:path graph))
            (copy (concat path ".replacement")))
       (copy-file path copy)
-      (let ((db (sqlite-open copy)))
-        (unwind-protect
-            (progn
-              (sqlite-execute db "PRAGMA foreign_keys=ON")
-              (sqlite-execute db "DELETE FROM source WHERE path IN (SELECT path FROM headline WHERE org_id='glance')")
-              (sqlite-execute db "DELETE FROM headline_family WHERE logical_id='glance'"))
-          (sqlite-close db)))
+      (org-glance-test:with-sqlite (db copy)
+        (sqlite-execute db "PRAGMA foreign_keys=ON")
+        (sqlite-execute db "DELETE FROM source WHERE path IN (SELECT path FROM headline WHERE org_id='glance')")
+        (sqlite-execute db "DELETE FROM headline_family WHERE logical_id='glance'"))
       (rename-file copy path t))
     (should (org-glance-cache--projection-coherent-p graph))
     (should (org-glance-cache:headline graph "known"))
@@ -2510,16 +2335,13 @@ body
                                        (concat id "/" (org-glance-version:id version)))
                                      (list left right)) #'string<)))
         (org-glance-cache:reconcile-inventory graph)
-        (let ((db (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (progn
-                (should (equal addresses
-                               (mapcar #'car (sqlite-select
-                                              db "SELECT json_extract(record_payload,'$.id') FROM headline_projection WHERE logical_id=? ORDER BY event_id"
-                                              (vector id)))))
-                (sqlite-execute db "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id',logical_id) WHERE logical_id=?"
-                                (vector id)))
-            (sqlite-close db)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (should (equal addresses
+                         (mapcar #'car (sqlite-select
+                                        db "SELECT json_extract(record_payload,'$.id') FROM headline_projection WHERE logical_id=? ORDER BY event_id"
+                                        (vector id)))))
+          (sqlite-execute db "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id',logical_id) WHERE logical_id=?"
+                          (vector id)))
         (dolist (filter '(nil (:tags ("stuff"))))
           (should (equal addresses
                          (sort (mapcar #'org-glance-headline-metadata:id
@@ -2876,10 +2698,9 @@ body
       (dolist (id ids)
         (org-glance-graph:add graph (org-glance-test:headline id "* Census")))
       (let* ((headlines (cl-remove orphan (org-glance-graph--wal-headlines graph)
-                                   :key #'org-glance-headline-metadata:id :test #'equal))
-             (db (sqlite-open (org-glance-cache:path graph)))
-             (path (caar (sqlite-select db "SELECT path FROM headline WHERE org_id=?" (vector orphan)))))
-        (unwind-protect
+                                   :key #'org-glance-headline-metadata:id :test #'equal)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (let* ((path (caar (sqlite-select db "SELECT path FROM headline WHERE org_id=?" (vector orphan)))))
             (dolist (route '(refresh reconcile))
               (dolist (id dirty)
                 (sqlite-execute db "UPDATE headline_family SET verified=0 WHERE logical_id=?" (vector id)))
@@ -2910,8 +2731,7 @@ body
                 (should (equal (sort folded #'string<) dirty))
                 (should path)
                 (should-not (sqlite-select db "SELECT path FROM source WHERE path=?" (vector path)))
-                (push (list route associations memberships) probes)))
-          (sqlite-close db)))
+                (push (list route associations memberships) probes))))))
       (ert-info ((format "Observed census work %S" probes))
         (dolist (row (nreverse probes))
           (should (cl-every (lambda (work) (<= work (* 2 (length ids)))) (cdr row))))))))
@@ -3042,10 +2862,8 @@ body
                     (cl-loop for org-glance-cache-classify-on-read in '(nil t)
                              collect (org-glance-cache:headline graph address))))
           (should (equal '("a" "a") (mapcar #'org-glance-headline-metadata:id (read-both))))
-          (let ((db (sqlite-open (org-glance-cache:path graph))))
-            (unwind-protect
-                (sqlite-execute db "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id','b') WHERE logical_id='a' AND role='current'")
-              (sqlite-close db)))
+          (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+            (sqlite-execute db "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id','b') WHERE logical_id='a' AND role='current'"))
           (should (equal '(nil nil) (read-both))))))))
 
 (ert-deftest org-glance-test:read-classification-filtered-pickers ()
@@ -3232,13 +3050,10 @@ body
       (let ((org-glance-cache-classify-on-read t))
         (should (equal '("TODO") (org-glance-graph:states graph)))
         (org-glance-cache:close-readers graph)
-        (let ((db (sqlite-open (org-glance-cache:path graph))))
-          (unwind-protect
-              (progn
-                (sqlite-execute db (if cascades "PRAGMA foreign_keys=ON" "PRAGMA foreign_keys=OFF"))
-                (dolist (table '("org_headline" "headline" "headline_projection" "headline_family"))
-                  (sqlite-execute db (concat "DELETE FROM " table))))
-            (sqlite-close db)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (sqlite-execute db (if cascades "PRAGMA foreign_keys=ON" "PRAGMA foreign_keys=OFF"))
+          (dolist (table '("org_headline" "headline" "headline_projection" "headline_family"))
+            (sqlite-execute db (concat "DELETE FROM " table))))
         (if cascades
             (should (equal '("TODO") (org-glance-graph:states graph)))
           (let ((failure (should-error (org-glance-graph:states graph) :type 'user-error)))
@@ -3270,28 +3085,25 @@ body
         (let ((org-glance-cache-classify-on-read t))
           (should (equal choices (org-glance-graph:states graph)))
           (org-glance-cache:close-readers graph)
-          (let ((db (sqlite-open (org-glance-cache:path graph))))
-            (unwind-protect
-                (progn
-                  (sqlite-execute db "PRAGMA foreign_keys=ON")
-                  (when recovery
-                    (should (equal (if rejected '(("damaged" "right" 1)) '(("conflict" nil 1)))
-                                   (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family")))
-                    (should (equal (list (list "left" (if rejected "rejected" "conflict"))
-                                         '("right" "recovery"))
-                                   (sqlite-select db "SELECT event_id,role FROM headline_projection ORDER BY event_id"))))
-                  (when (memq damage '(wrong-id empty-object))
-                    (sqlite-execute db "UPDATE org_headline SET record='{}'"))
-                  (sqlite-execute
-                   db
-                   (pcase damage
-                     ('wrong-id "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id','b','$.state','DONE') WHERE role=?")
-                     ('empty-object "UPDATE headline_projection SET record_payload='{}' WHERE role=?")
-                     ('missing "DELETE FROM headline_projection WHERE role=?")
-                     ('malformed "UPDATE headline_projection SET record_payload='{' WHERE role=?"))
-                   (vector (if recovery "recovery" "current")))
-                  (should-not (sqlite-select db "PRAGMA foreign_key_check")))
-              (sqlite-close db)))
+          (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+            (sqlite-execute db "PRAGMA foreign_keys=ON")
+            (when recovery
+              (should (equal (if rejected '(("damaged" "right" 1)) '(("conflict" nil 1)))
+                             (sqlite-select db "SELECT state,current_version_id,verified FROM headline_family")))
+              (should (equal (list (list "left" (if rejected "rejected" "conflict"))
+                                   '("right" "recovery"))
+                             (sqlite-select db "SELECT event_id,role FROM headline_projection ORDER BY event_id"))))
+            (when (memq damage '(wrong-id empty-object))
+              (sqlite-execute db "UPDATE org_headline SET record='{}'"))
+            (sqlite-execute
+             db
+             (pcase damage
+               ('wrong-id "UPDATE headline_projection SET record_payload=json_set(record_payload,'$.id','b','$.state','DONE') WHERE role=?")
+               ('empty-object "UPDATE headline_projection SET record_payload='{}' WHERE role=?")
+               ('missing "DELETE FROM headline_projection WHERE role=?")
+               ('malformed "UPDATE headline_projection SET record_payload='{' WHERE role=?"))
+             (vector (if recovery "recovery" "current")))
+            (should-not (sqlite-select db "PRAGMA foreign_key_check")))
           (should (equal choices (org-glance-graph:states graph)))
           (should (equal choices (org-glance-graph:states graph)))
           (when (or rejected recovery)
@@ -3599,14 +3411,11 @@ body
       (org-glance-graph:insert graph (list obsolete))
       (org-glance-cache:refresh graph)
       (org-glance-cache:close-readers graph)
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (progn
-              (sqlite-execute db "UPDATE configuration_dependency SET format=1")
-              (sqlite-execute db "UPDATE headline SET title='Label',priority='B'")
-              (sqlite-execute db "UPDATE org_headline SET record=json_remove(json_set(record,'$.title','Label','$.priority',66,'$.commented',json('true')),'$._orgHeading')")
-              (sqlite-execute db "UPDATE headline_projection SET record_payload=json_remove(json_set(record_payload,'$.title','Label','$.priority',66,'$.commented',json('true')),'$._orgHeading')"))
-          (sqlite-close db)))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (sqlite-execute db "UPDATE configuration_dependency SET format=1")
+        (sqlite-execute db "UPDATE headline SET title='Label',priority='B'")
+        (sqlite-execute db "UPDATE org_headline SET record=json_remove(json_set(record,'$.title','Label','$.priority',66,'$.commented',json('true')),'$._orgHeading')")
+        (sqlite-execute db "UPDATE headline_projection SET record_payload=json_remove(json_set(record_payload,'$.title','Label','$.priority',66,'$.commented',json('true')),'$._orgHeading')"))
       (let* ((wal (org-glance-graph:headline-meta-path graph))
              (held (org-glance-cache--file-digest wal))
              (expected '("TODO" "Some title [#B] COMMENT Label" nil nil)))

@@ -584,6 +584,12 @@ Registration accepts symbols before definition and collapses duplicates. Core
 owns its timing names; the LLM plugin owns provider, menu and terminal stages.
 The start report and trailing reports lie outside the command's time/GC window.
 
+Use =(org-glance-cache--with-write-transaction (db graph) ...)= when the
+entire cache operation belongs in one immediate transaction. Keep preparation
+outside the transaction when it needs a separate observation. In tests,
+=(org-glance-test:with-sqlite (db path) ...)= opens an independent connection
+and closes it on every exit. The test controls its own transaction boundaries.
+
 Development environment options use =OG_= names: =OG_CONFIG_BENCH=,
 =OG_CONFIG_READ_FIXTURE=, =OG_CONFIG_VECTORS=, =OG_CONFIG_SETTINGS_VECTORS=,
 =OG_TEST_XVFB= and =OG_OVERVIEW_FROZEN=. The =GLANCE_CONFIG_= aliases remain

@@ -3,14 +3,6 @@
 (require 'test-helpers)
 (require 'org-glance-version)
 
-(cl-defun org-glance-test--write-family-event (dir id fields &optional contents)
-  (let ((target (org-glance-version:path dir id)))
-    (f-mkdir-full-path target)
-    (when contents
-      (f-write-text contents 'utf-8 (f-join target "data.org")))
-    (f-write-text (concat (json-serialize fields) "\n") 'utf-8
-                  (f-join target "meta.json"))))
-
 (defconst org-glance-test--peer-message-seal
   "4e65709ee60dd11ef83fd54cd8a29807c766440c12f8b0e70db8624567d8c8f4")
 
@@ -167,33 +159,16 @@
   (with-temp-directory dir
     (let* ((root (org-glance-version:write-snapshot
                   dir "alpha" nil "org-glance" "root"))
-           (root-id (org-glance-version:id root))
-           (created "2026-10-10T00:00:00Z")
-           (left "left")
-           (right "right")
-           (reject "reject-left"))
-      (dolist (branch `((,left "left payload") (,right "right payload")))
-        (let ((id (car branch)) (contents (cadr branch)))
-          (org-glance-test--write-family-event
-           dir id
-           (list :version 2 :event "snapshot-published" :headline "alpha"
-                 :id id :parents (vector root-id)
-                 :contentSha256 (secure-hash 'sha256 contents)
-                 :created created :producer "glance")
-           contents)))
-      (org-glance-test--write-family-event
-       dir reject
-       (list :version 2 :event "leaves-rejected" :headline "alpha"
-             :id reject :targets (vector left)
-             :observedLeaves (vector left right) :contentSha256 nil
-             :created created :producer "glance"))
+           (root-id (org-glance-version:id root)))
+      (org-glance-test--reject-left
+       dir :headline "alpha" :parent root-id :left "left payload" :right "right payload")
       (let ((history (org-glance-version:history dir "alpha")))
         (should (= 4 (length history)))
         (should (equal '("left" "right")
                        (sort (mapcar #'org-glance-version:id
                                      (org-glance-version:leaves history))
                              #'string<)))
-        (should (equal (list right)
+        (should (equal '("right")
                        (mapcar #'org-glance-version:id
                                (org-glance-version:current dir "alpha"))))))))
 
@@ -202,23 +177,9 @@
     (org-glance-graph:add graph (org-glance-test:headline "alpha" "* Root"))
     (let* ((dir (org-glance-graph:headline-data-path graph "alpha"))
            (root-id (org-glance-version:id
-                     (car (org-glance-version:current dir "alpha"))))
-           (created "2026-10-10T00:00:00Z"))
-      (dolist (branch '(("left" "* Left\n") ("right" "* Right\n")))
-        (let ((id (car branch)) (contents (cadr branch)))
-          (org-glance-test--write-family-event
-           dir id
-           (list :version 2 :event "snapshot-published" :headline "alpha"
-                 :id id :parents (vector root-id)
-                 :contentSha256 (secure-hash 'sha256 contents)
-                 :created created :producer "glance")
-           contents)))
-      (org-glance-test--write-family-event
-       dir "reject-left"
-       (list :version 2 :event "leaves-rejected" :headline "alpha"
-             :id "reject-left" :targets ["left"]
-             :observedLeaves ["left" "right"] :contentSha256 nil
-             :created created :producer "glance"))
+                     (car (org-glance-version:current dir "alpha")))))
+      (org-glance-test--reject-left
+       dir :headline "alpha" :parent root-id :left "* Left\n" :right "* Right\n")
       (org-glance-graph:add graph
         (org-glance-test:headline "alpha" "* Edited after rejection"))
       (let* ((history (org-glance-version:history dir "alpha"))

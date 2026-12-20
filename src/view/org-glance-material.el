@@ -125,13 +125,15 @@ FILTER, if non-nil, is a predicate on the metadata."
     ;; Appended: runs AFTER `org-check-running-clock', which queues that note.
     (add-hook 'kill-buffer-hook #'org-glance-material--cancel-pending-log-note t t)))
 
-(define-key org-glance-material-mode-map (kbd "C-c #") #'org-glance-material:crypt)
-(define-key org-glance-material-mode-map (kbd "C-c d") #'org-glance-material:set-project-dir)
-(define-key org-glance-material-mode-map (kbd "C-c e") #'org-glance-material:extract-here)
-(define-key org-glance-material-mode-map (kbd "C-c y") #'org-glance-clipboard:paste)
-(define-key org-glance-material-mode-map (kbd "C-c j") #'org-glance-material:open-link-here)
-(define-key org-glance-material-mode-map (kbd "C-c i") #'org-glance-material:set-interval)
-(define-key org-glance-material-mode-map (kbd "@") #'org-glance-material:refer)
+(define-keymap :keymap org-glance-material-mode-map
+  "C-c #" #'org-glance-material:crypt
+  "C-c d" #'org-glance-material:set-project-dir
+  "C-c e" #'org-glance-material:extract-here
+  "C-c y" #'org-glance-clipboard:paste
+  "C-c j" #'org-glance-material:open-link-here
+  "C-c i" #'org-glance-material:set-interval
+  "@" #'org-glance-material:refer
+  "C-c h" #'org-glance-material:history)
 
 (defconst org-glance-project-dir-property "ORG_GLANCE_PROJECT_DIR"
   "Drawer property naming the project directory `org-glance-llm' opens in.
@@ -605,8 +607,6 @@ An integer, or t/inf/unlimited for all; junk reads as 0, floats truncate.")
   (interactive)
   (org-glance-material--ensure)
   (org-glance-view:pick-occurrence org-glance-material--graph org-glance-material--id))
-
-(define-key org-glance-material-mode-map (kbd "C-c h") #'org-glance-material:history)
 
 (cl-defun org-glance-material:cleanup-after-repeat (&rest _)
   "Trim the repeated materialized headline to its header and pinned blocks.
