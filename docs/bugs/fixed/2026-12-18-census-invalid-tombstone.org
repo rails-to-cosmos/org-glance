@@ -2,7 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On a disposable graph deliver the three Snapshot metadata files and the
+In a disposable graph, deliver the three Snapshot metadata files and the
 Tombstone from the =café-β= History fixture. Commit the delete hint.
 Write =data.org= beside =versions/tombstone/meta.json=. Run an idle
 inventory census. The deleted row still has a non-null =reconciled_epoch=.

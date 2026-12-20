@@ -7,8 +7,7 @@ compile warning-free.
 
 * Problem
 
-=test/test-helpers.el= had only 4 helpers; the growing suite hand-rolled the
-same idioms inline:
+With only 4 helpers in =test/test-helpers.el=, tests repeated these operations.
 
 - *staleness control* — =set-file-times= on =headlines.jsonl= with a
   copy-pasted magic =100=;

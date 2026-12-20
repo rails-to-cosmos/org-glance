@@ -2,7 +2,7 @@
 #+DATE: 2026-11-29
 #+STATUS: draft
 
-Origin: user — org-glance freezes on "reconciling cache configuration; waiting
+The user reported that org-glance freezes on "reconciling cache configuration; waiting
 for current rows...". The earlier design, append-only text files with a
 committed offset, never had Glance/org-glance cache reconciliation problems.
 

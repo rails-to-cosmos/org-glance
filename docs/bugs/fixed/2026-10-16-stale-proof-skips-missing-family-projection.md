@@ -4,8 +4,8 @@
 
 **Date:** 2026-10-16
 
-S16 interop reproduced a verified ten-event family with a correct current
-Snapshot and no shared or producer projection. Synchronous graph startup
+In S16, a verified ten-event family had a correct current Snapshot but lacked
+both shared and producer projections. Synchronous graph startup
 returned no title even though all authoritative events and payloads existed.
 
 At [commit 1e9eee6](https://github.com/rails-to-cosmos/org-glance/commit/1e9eee6),

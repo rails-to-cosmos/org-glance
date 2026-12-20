@@ -2,8 +2,8 @@
 #+DATE: 2026-12-07
 #+STATUS: done
 
-The [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-cache.el#L1429][old compatibility projector]] accepted optional inputs and reread the WAL
-inside the transaction when the observed snapshot was empty.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-cache.el#L1429][old compatibility projector]] accepted optional inputs. An empty snapshot triggered a WAL reread inside the
+transaction.
 
 =org-glance-cache--project-compatibility-changes= requires the observed WAL and
 the prepared statement map. A present ID with nil statements keeps its row.

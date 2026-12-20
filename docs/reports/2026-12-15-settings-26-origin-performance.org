@@ -2,7 +2,7 @@
 #+date: 2026-12-15
 
 * Candidate and baseline
-Release =1.65.3.0.20261215.0= incorporates [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][origin/master at a5158a1]]. Settings source SHA-256 is =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=; compiled SHA-256 is =a201d7ed128bd91a217b707f726a52e1978b65d9ea2d0788c86fce80e8f82b46=.
+Release =1.65.3.0.20261215.0= incorporates [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][origin/master at a5158a1]]. Settings source SHA-256 =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=; compiled SHA-256 =a201d7ed128bd91a217b707f726a52e1978b65d9ea2d0788c86fce80e8f82b46=.
 The baseline source was extracted from that commit and compiled separately in the same updated Eask environment. Its bytecode SHA-256 is =c19a167105d3a39386e874025625a725fd88dc5872a9b7312ffa19d6951e940d=.
 
 The [[file:2026-12-15-settings-evidence/config-read-pinned.el][same pinned harness]] and [[file:2026-12-15-settings-evidence/compare-pinned.py][analysis script]] from the [[file:2026-12-15-settings-09-performance.org][initial measurement method]] run on Linux, GNU Emacs 31.1.90, Intel i9-10980XE, CPU affinity 17. The source change is frozen during timing. All author and reviewer test jobs and temporary cache workers finished before measurement; the fixture initialization worker is drained before batches.

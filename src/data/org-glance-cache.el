@@ -3130,6 +3130,54 @@ Keep the first stored row, matching the ordinary point-read policy."
       (when (buffer-live-p org-glance-cache--classification-buffer)
         (kill-buffer org-glance-cache--classification-buffer)))))
 
+(defvar org-glance-cache--picker-observation nil
+  "Private witness for a fresh headline spine and its retained source.")
+
+(defvar org-glance-cache--picker-projections (make-hash-table :test #'eq :weakness 'key)
+  "Private picker results held only while their source projection survives.")
+
+(defun org-glance-cache--copy-projection (rows)
+  "Return a fresh spine for ROWS and record retained picker provenance."
+  (let ((copy (copy-sequence rows)))
+    (when (and org-glance-cache--picker-observation rows
+               (memq org-glance-cache--current-reader org-glance-cache--readers))
+      (setcar org-glance-cache--picker-observation copy)
+      (setcdr org-glance-cache--picker-observation rows))
+    copy))
+
+(defun org-glance-cache--copy-picker-key (key)
+  "Copy mutable components of the small picker KEY."
+  (cond ((consp key) (cons (org-glance-cache--copy-picker-key (car key))
+                         (org-glance-cache--copy-picker-key (cdr key))))
+        ((char-table-p key)
+         (let ((copy (copy-sequence key)))
+           (set-char-table-parent copy (org-glance-cache--copy-picker-key (char-table-parent key)))
+           copy))
+        ((stringp key) (copy-sequence key))
+        (t key)))
+
+(cl-defun org-glance-cache:picker-projection (graph kind build &key key)
+  "Return BUILD's private projection for GRAPH and picker KIND.
+Reuse KEY only for the same retained searchable snapshot.  Copy mutable
+parts of the result before passing them to a completion frontend."
+  (cl-check-type kind (member tags material open))
+  (let* ((org-glance-cache--picker-observation (cons nil nil))
+         (rows (org-glance-cache:headlines graph))
+         (source (and (eq rows (car org-glance-cache--picker-observation))
+                      (cdr org-glance-cache--picker-observation))))
+    (if (not source)
+        (funcall build rows)
+      (let* ((slots (gethash source org-glance-cache--picker-projections))
+             (slot (assq kind slots)))
+        (if (and slot (equal key (cadr slot)))
+            (cddr slot)
+          (let* ((frozen-key (org-glance-cache--copy-picker-key key))
+                 (result (funcall build rows)))
+            (puthash source (cons (cons kind (cons frozen-key result))
+                                  (assq-delete-all kind slots))
+                     org-glance-cache--picker-projections)
+            result))))))
+
 (defun org-glance-cache--classified-frame (db key select)
   "Reuse DB's ordered base rows for KEY, using SELECT on a cache miss."
   (let* ((reader org-glance-cache--current-reader)
@@ -3151,7 +3199,7 @@ Keep the first stored row, matching the ordinary point-read policy."
           (setcdr frame (list settings (org-glance-cache--classify-frame-entries (car frame))
                               org-glance-cache--generation-dependent-read))))
       (when (nth 3 frame) (setq org-glance-cache--generation-dependent-read t))
-      (copy-sequence (nth 2 frame)))))
+      (org-glance-cache--copy-projection (nth 2 frame)))))
 
 (cl-defun org-glance-cache--read-projection (db &optional live-only)
   "Return DB's searchable metadata with a fresh list of read-only structs.
@@ -3178,7 +3226,22 @@ Reuse the leased projection until another connection commits or settings change.
               (setf (org-glance-cache--reader-projection reader) held)))
           (when (cadr held)
             (setq org-glance-cache--generation-dependent-read t))
-          (copy-sequence (nth 2 held)))))))
+          (org-glance-cache--copy-projection (nth 2 held)))))))
+
+(defvar org-glance-cache:projection-progress nil
+  "Optional callback receiving the row group, processed count and total.")
+
+(defun org-glance-cache--map-projection (group decode rows)
+  "Apply DECODE to ROWS, reporting progress within GROUP in batches."
+  (if (null org-glance-cache:projection-progress)
+      (mapcar decode rows)
+    (let ((total (length rows)) (done 0))
+      (mapcar (lambda (row)
+                (when (zerop (logand done 127))
+                  (funcall org-glance-cache:projection-progress group done total))
+                (cl-incf done)
+                (funcall decode row))
+              rows))))
 
 (cl-defun org-glance-cache--compute-projection (db &optional live-only)
   "Compute DB's committed metadata, restricted to logical rows for LIVE-ONLY."
@@ -3187,19 +3250,20 @@ Reuse the leased projection until another connection commits or settings change.
          (states (make-hash-table :test #'equal :size (length families)))
          (projected
           (delq nil
-                (mapcar (lambda (row) (org-glance-cache--decode-metadata (car row)))
-                        (sqlite-select
-                         db
-                         (concat "SELECT "
-                                 (cond (classify org-glance-cache--classified-projection)
-                                       (live-only "record_payload")
-                                       (t org-glance-cache--projection-record))
-                                 (if classify org-glance-cache--classified-projection-from
-                                   " FROM headline_projection")
-                                 " WHERE " org-glance-cache--visible-family-projection
-                                 (if live-only
-                                     " AND role IN ('current','recovery') GROUP BY logical_id HAVING count(*)=1 ORDER BY logical_id"
-                                   " AND role IN ('current','conflict','recovery','rejected') ORDER BY logical_id,event_id"))))))
+                (org-glance-cache--map-projection
+                 'versions (lambda (row) (org-glance-cache--decode-metadata (car row)))
+                 (sqlite-select
+                  db
+                  (concat "SELECT "
+                          (cond (classify org-glance-cache--classified-projection)
+                                (live-only "record_payload")
+                                (t org-glance-cache--projection-record))
+                          (if classify org-glance-cache--classified-projection-from
+                            " FROM headline_projection")
+                          " WHERE " org-glance-cache--visible-family-projection
+                          (if live-only
+                              " AND role IN ('current','recovery') GROUP BY logical_id HAVING count(*)=1 ORDER BY logical_id"
+                            " AND role IN ('current','conflict','recovery','rejected') ORDER BY logical_id,event_id"))))))
          (family-rows (make-hash-table :test #'equal :size (length projected)))
          (ordinary (org-glance-cache--ordinary-rows db))
          (ordinary-ids (make-hash-table :test #'equal :size (length ordinary))))
@@ -3211,7 +3275,8 @@ Reuse the leased projection until another connection commits or settings change.
           (puthash id metadata family-rows))))
     (append
      (delq nil
-           (mapcar
+           (org-glance-cache--map-projection
+            'headlines
             (lambda (row)
               (let* ((id (car row))
                      (state (gethash id states))

@@ -1,8 +1,8 @@
 #+TITLE: JSON save isolates originals before semantic comparison
 
 * Status
-Cancelled for this measured generic-copy candidate: correctness passes, but
-object work and no-op collections increase without demonstrated overhead benefit.
+The generic-copy candidate passed correctness checks. Increased object work
+and no-op collections without a measured benefit led to cancellation.
 The independent review recommends deferral and restoring the existing writer. Base [[https://github.com/rails-to-cosmos/org-glance/commit/a4da58d][a4da58d]]. Shared cutover and other Stage6A gates remain separate.
 
 * Contract

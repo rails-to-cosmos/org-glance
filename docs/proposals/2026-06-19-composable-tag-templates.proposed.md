@@ -1,7 +1,7 @@
 # Composable tag templates: tags as Haskell-style type classes
 
 **Status:** Phase 1 **SHIPPED** — implemented 2026-06-22 as a *separate tag-config store*
-(not §1's reserved `:class:` tag), capture path verified end-to-end 2026-06-30 (see the
+(not §1's reserved `:class:` tag), capture verified end to end 2026-06-30 (see the
 implementation-update note below and "Implementation status" at the end) · Phases 2–3 still
 **proposed** · original design exploration 2026-06-19 (5 approaches → 3 adversarial judges
 → synthesis)

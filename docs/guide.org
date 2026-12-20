@@ -5,7 +5,7 @@
 #+CATEGORY: org-glance
 #+STARTUP: overview
 
-Thin [[https://orgmode.org/][org-mode]] metadata layer, query engine and UI for [[https://www.gnu.org/savannah-checkouts/gnu/emacs/emacs.html][Emacs]].
+Use org-glance to index, query and edit [[https://orgmode.org/][Org]] headlines in [[https://www.gnu.org/savannah-checkouts/gnu/emacs/emacs.html][Emacs]].
 
 * Install
 
@@ -18,16 +18,17 @@ Thin [[https://orgmode.org/][org-mode]] metadata layer, query engine and UI for 
   :ensure t)
 #+end_src
 
-The =rails-to-cosmos= archive provides =org-glance= and its [[https://github.com/rails-to-cosmos/table-view][table-view]] dependency; the remaining deps (=dash=, =f=, =s=, =aes=, =transient=) come from MELPA, so keep a MELPA entry in =package-archives= too.
+Install =org-glance= and [[https://github.com/rails-to-cosmos/table-view][table-view]] from =rails-to-cosmos=. Keep MELPA in
+=package-archives= for =dash=, =f=, =s=, =aes= and =transient=.
 
 * Usage
 
-Entrypoint is =org-glance-transient= (=C-x j=).
+Press =C-x j= to open =org-glance-transient=.
 
 ** Capture
 
-=C-x j += → pick (or type) a tag → an org-capture-style buffer opens →
-write an ordinary headline, =C-c C-c=:
+Press =C-x j += and select or enter a tag. Write an Org headline in the
+capture buffer and finish with =C-c C-c=.
 
 #+begin_src org
 ,* TODO [#A] Kopi Luwak :coffee:
@@ -39,7 +40,7 @@ write an ordinary headline, =C-c C-c=:
 
 ** Overview
 
-=C-x j o= → pick a tag → its *table*: one row per headline, colour-coded todo states:
+Press =C-x j o= and choose a tag. The table colour-codes TODO states.
 
 #+begin_example
 | State | Title      | Scheduled        | Deadline         | Pri | Tags   |
@@ -51,7 +52,8 @@ Overview and table views show each current headline once, even when the cache
 retains older snapshots. Separate headline IDs and unresolved conflict versions
 remain separate rows.
 
-=O= toggles to the org-text *overview* — a plain read-only org buffer, so folding, =C-x j a= (agenda) and link clicking all behave exactly as in org. Each overview heading is self-sufficient:
+Press =O= to toggle the read-only Org overview. Each heading stands alone
+and supports folding, agenda access (=C-x j a=) and clickable links.
 
 #+begin_src org
 ,* TODO [#A] Kopi Luwak :coffee:
@@ -95,21 +97,22 @@ from the selected JSON file. See
 
 ** Edit a headline
 
-=RET= on a row/heading (or =C-x j m= anywhere) opens the headline's logical
-Org editor. Reopening the headline returns the same buffer and preserves its
-draft. =C-x C-s= publishes an immutable child and advances the editor's base
-while retaining text, location, folding and undo. =C-x s= includes these editors.
-Check =*Messages*= for =org-glance: Changes applied= or
-=org-glance: Material save failed=. If publication fails, save again to retry.
-Closing a dirty editor offers save, discard or cancel; normal Emacs exit
-requires consent before discarding any remaining drafts.
-Pending publication counts as unsaved work even when undo restores the
-unmodified flag; save, save-all, close and exit retain recovery protection.
+Press =RET= on a row or heading, or =C-x j m= anywhere, to open the
+headline’s Org editor. Reopening returns the same buffer and draft.
 
-Material buffers have no visited file. Backups, lockfiles and automatic disk
-saves are disabled, including Org source edit buffers. Completed saves have
-immutable history; unsaved drafts are lost after process failure. Save or
-discard existing file-visiting material buffers and restart Emacs when upgrading.
+- Save with =C-x C-s= or include the editor in =C-x s=. Publication creates
+  an immutable child and advances the base without losing text, location,
+  folding or undo. Check =*Messages*= for =org-glance: Changes applied= or
+  =org-glance: Material save failed=. Save again to retry a failure.
+- Pending publication counts as unsaved work even if undo clears the
+  modified flag. Save, save-all, close and exit retain recovery protection.
+- Closing a dirty editor offers save, discard or cancel. Normal Emacs exit
+  requires consent to discard remaining drafts.
+
+Material buffers visit no file. They and their Org source editors disable
+backups, lockfiles and autosave. Immutable history protects completed saves.
+Process failure loses unsaved drafts. On upgrade, save or discard existing
+file-visiting Material buffers and restart Emacs.
 
 Bookkeeping properties such as =:ORG_GLANCE_ID:= stay outside the editing text;
 the serializer supplies them on every publication. Revert loads the current
@@ -223,17 +226,16 @@ On disk it is ciphertext, and a materialized headline opens THAT WAY -- no passw
 
 ** Extracting properties
 
-=e= in a table or overview, =C-c e= in a material buffer, and
-=M-x org-glance-extract= copy a body =KEY: value= property.  Ordinary and
-encrypted properties use the same confidential clipboard path.  Sealed
-content prompts for its password before the property picker opens; extraction
-decrypts a scratch copy and preserves the live buffer and stored content.
+To copy a body =KEY: value= property, press =e= in a table or overview,
+=C-c e= in Material, or run =M-x org-glance-extract=. Both ordinary and
+encrypted properties use confidential copy. For sealed content, enter the
+password before choosing a property. Extraction decrypts a scratch copy
+and preserves the live buffer and stored content.
 
-Extraction bypasses the kill ring and message log, and reports success only
-after the helper acknowledges publication.  The lease defaults to 15 seconds;
-=org-glance-clipboard-ttl= accepts positive integers.  Helpers enforce their
-deadlines independently of Emacs.  Linux cleanup retires its own source;
-macOS uses ownership-conditional writes to preserve replacements.
+Extraction bypasses the kill ring and message log. Only acknowledged
+publication counts as success. Set =org-glance-clipboard-ttl= to a positive
+integer in seconds (default 15). Linux helpers enforce the lease independently
+of Emacs and release only their own selection.
 
 - Linux requires Python 3 and permission to lock the source payload buffer.
   Helpers allocate that buffer anonymously, disable core dumps, and refuse
@@ -246,30 +248,27 @@ macOS uses ownership-conditional writes to preserve replacements.
   memory through XCB's raw socket API.  Xlib handles control messages and never
   receives the payload.  Linux helpers reject reads after their sleep-inclusive
   deadline.
-- macOS uses two system JXA processes: a publisher and a cleanup guardian.
-  Confidential/transient markers and =currentHostOnly= discourage history and
-  prevent Handoff sharing.  Either process cleans up if its counterpart exits.
-  Cleanup checks the lease token and generation, then replaces only the text
-  with an empty string using AppKit's ownership-conditional write.  AppKit
-  refuses that write if ownership changes; the nonsecret lease metadata remains.
+- macOS refuses confidential copy before transferring text or changing
+  the pasteboard. See the [[file:proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability decision]].
 
-Use =M-x org-glance-clipboard:paste=, or =C-c y= in a material buffer, to paste
-without importing text into the kill ring.  Ordinary =C-y= can import the
-clipboard into the kill ring and retain it after expiry; history packages may
-persist that copy.  Destination buffer contents, undo, and save policies apply
-to both paste commands.
+Use =M-x org-glance-clipboard:paste= or =C-c y= in Material to bypass the kill
+ring. Ordinary =C-y= can retain clipboard text after expiry. History packages
+may persist it. Both commands follow the destination’s undo and save policies.
 
-Clipboard managers must honor confidentiality hints.  Copies already delivered
-to applications or the macOS pasteboard server cannot be recalled reliably;
-stopping both macOS helpers can delay cleanup.  The shared clipboard does not
-authenticate what a destination receives.  A destination-specific transfer
-avoids that substitution boundary.  Host swap and hibernation policy still
-govern plaintext in Emacs and other applications.  Password-cache expiry and
-=org-glance-material:lock= leave decrypted material text visible.
+Clipboard managers must honour confidentiality hints. Expiry cannot reliably
+recall delivered copies. The shared clipboard cannot authenticate content.
+A destination-specific transfer avoids substitution. Host swap and hibernation
+policy governs memory persistence. Password expiry and =org-glance-material:lock=
+leave decrypted text visible.
 
 ** Repeating headlines
 
-A headline with a repeater (=SCHEDULED: <… +1d>=) stays ONE headline.  With =org-glance-repeat-history-depth= set (N newest, =t= = all, per-headline =:ORG_GLANCE_REPEAT_HISTORY_DEPTH:= wins), each completion snapshots the done state before org resets it; the table's =Rep= column marks repeaters, and =l= (=C-c h= in the buffer) opens any past occurrence read-only.
+A repeater such as =SCHEDULED: <… +1d>= retains one headline. The =Rep=
+column marks repeaters. When =org-glance-repeat-history-depth= is set,
+each completion snapshots the done state before Org resets it. Set N to
+keep the newest N occurrences or =t= to keep all. A headline’s
+=:ORG_GLANCE_REPEAT_HISTORY_DEPTH:= overrides that setting.
+Press =l= or =C-c h= in Material to open a past occurrence read-only.
 
 * Customize
 
@@ -326,12 +325,15 @@ library failed to load:
 
 * Maintenance
 
-UI reads automatically migrate missing or older indexes. An empty headline
-picker, table or overview checks the index against the stored
-families. It waits for pending startup reconciliation and repairs a missing or
-stale empty index automatically. A verified empty graph offers capture guidance;
-an empty filter offers filter guidance. Repair failures report their cause.
-A newer unsupported schema requires an updated package in the running Emacs.
+UI reads migrate missing or older indexes. A newer unsupported schema
+requires an updated package in the running Emacs.
+
+If a picker, table or overview finds an empty projection with stale
+configuration, it reports its status
+immediately. Otherwise the reader waits a bounded time for pending startup
+reconciliation, verifies the family inventory and repairs stale or missing
+indexes. A verified empty graph offers capture guidance. A filter miss offers
+filter guidance. Repair failures report their cause.
 
 ** Storage schema versions
 
@@ -463,20 +465,21 @@ first, the transaction reports a conflict and preserves that client's bytes.
 
 * Measure interactive latency
 
-Enable =M-x org-glance-perf-mode= and use =org-glance-transient= normally.
-Open =*Messages*= to compare materialize, overview and LLM timings. Toggle the
-mode again to remove its instrumentation.
-Set =org-glance-perf-live= to print each stage as it returns, indented by
-nesting depth; its output time is excluded from the reported timings.
+Toggle =M-x org-glance-perf-mode= on, run =org-glance-transient= and compare
+Materialize, Overview and LLM traces in =*Messages*=. Toggle again to remove
+instrumentation. Set =org-glance-perf-live= to print each stage on return,
+indented by depth. Timings exclude live output.
 
-Each numbered command reports inclusive stage times, call counts, synchronous
-elapsed time, minibuffer interaction, work excluding that interaction, and GC
-time/count. Nested stage times overlap. The transient-to-command total includes
-key selection and prompt wait. Logs contain function names and timing values.
-The event-loop marker reports scheduling after return, including log output;
-screen painting and provider readiness require separate measurement. LLM menu
-preparation and terminal creation have separate command traces; first model
-output requires provider tracing.
+Each numbered trace logs function names, inclusive stage times, call counts,
+synchronous duration, minibuffer time, work outside the minibuffer and GC
+time and count. Nested times overlap. The Transient total includes key
+selection and prompt wait. The event-loop marker measures scheduling after
+return, including logging. Measure display and provider readiness separately.
+LLM menu preparation and terminal creation have separate traces. Trace the
+provider for first output.
+
+During a slow rebuild, the echo area shows the percentage of version or
+headline rows processed in the current group. The bar clears before the prompt.
 
 Picker preparation temporarily allows 64 MiB between garbage collections and
 restores the caller's GC policy before entering the minibuffer. Equal serialized
@@ -484,12 +487,16 @@ metadata shares decoding within one committed SQLite read. Searchable metadata
 projections remain reusable until the retained reader observes a peer commit;
 each read still pins and checks a fresh transaction.
 
-Run =make bench-interactive= to measure Overview, Materialize and Open up to
-entry into =completing-read=, plus full materialize with automatic selection and
-a fresh editor, on disposable synthetic stores. Prompt preparation excludes
-completion frontend rendering and user input. The commit gate requires three
-compiled baseline/current process pairs, equal candidate fingerprints and no
-unexplained latency or deserialization-count regression for completion changes.
+Open, Materialize and Overview can [[file:system-design/2026-12-20-picker-terminal-system-design.md::Repeating a picker][reuse prepared choices]] across unchanged
+reads. Open and Materialize disambiguate duplicate labels independently.
+Arbitrary predicates run on every invocation.
+
+Run =make bench-interactive= on disposable synthetic stores. It measures
+Overview, Materialize and Open until =completing-read= starts, excluding
+rendering and input. It also measures full Materialize with automatic
+selection and a fresh editor. For completion changes, follow the
+[[file:../AGENTS.md::Commit gate][commit gate]] for three compiled baseline/current pairs, fingerprint
+equality, latency and decode counts.
 
 See [[file:proposals/2026-11-08-interactive-cache-timing.done.org][interactive timing measurements]].
 
@@ -511,6 +518,20 @@ Run =make bench-readers= to measure committed UI point reads and connection
 opens on disposable synthetic stores.
 
 ** Benchmark commands and tiers
+
+The Python benchmark drivers share a =uv= project. Run =uv sync --locked= to
+install the development tools in =.venv=. The project pins Python 3.13 for
+development and locks =ty= in =uv.lock=. The drivers use the standard library.
+
+Run =make bench-check= to check types and test the benchmark drivers. Set
+=OG_VERTICO=/path/to/vertico= after =eask install-deps= to include the real
+terminal test. The clipboard benchmark needs Linux, Xvfb and xclip.
+
+#+begin_src sh
+uv run --locked ty check
+OG_VERTICO=/path/to/vertico make bench-check
+uv run --locked python test/bench-clipboard.py --baseline HEAD~1
+#+end_src
 
 =eask run command bench= and =make bench= run all four harnesses. Each harness
 also has a named command:
@@ -537,34 +558,34 @@ one superseded record each round. Preparation runs outside the measured window.
 
 #+begin_src sh
 OG_BENCH_QUICK=1 make bench
-python3 tools/bench.py readers --baseline HEAD~1 --quick --samples 7 --pairs 3
+uv run --locked python tools/bench.py readers --baseline HEAD~1 --quick --samples 7 --pairs 3
 OG_BENCH_QUICK=1 make podman-bench
 #+end_src
 
-The Python driver compiles production code extracted from the requested Git
-commit and from the current working tree, then runs the same current harnesses
-against both. It verifies the loaded library locations. Its JSON records source
-revisions, runtime, raw samples, work counters, ratios and fingerprint equality.
-Commit comparisons default to three independent process pairs in alternating
-revision order; current-only runs default to one. =--pairs= overrides that count.
-The driver retains per-process samples and reports =paired_delta_ms= as the
-mean difference between paired process medians, plus =paired_delta_ci95_ms= as
-a deterministic percentile-bootstrap 95% interval. Fewer than three pairs
-report a null interval. Interpret that interval together with counters and
-fingerprints when assessing a latency change.
-Collection runs before each sample; preparation and fingerprint observers run
-outside its timing window. Each revision's fingerprint must stay stable in every
-round and process. A cross-revision
-fingerprint difference is reported separately from latency.
+The driver compiles the requested Git revision and working tree, checks
+library paths and runs the same harnesses on both. JSON records revisions,
+runtime, raw samples, work counters, ratios and fingerprint equality.
 
-The work-counter arm fails inside ERT. Latency samples support review against
-commit baselines; =docs/invariants.org= records accepted measurements. Investigate
-an unexplained regression before committing.
+Use =--pairs= to override the default of three independent process pairs
+in alternating revision order or one current-only run. =paired_delta_ms=
+is the mean difference between paired process medians. With at least three
+pairs, =paired_delta_ci95_ms= gives a deterministic percentile-bootstrap
+95% interval. Otherwise the interval is null.
+
+GC runs before each sample. Preparation and fingerprint checks run outside
+the timed window. Each revision must retain a stable fingerprint across
+rounds and processes. The driver reports cross-revision differences separately.
+ERT enforces work counters. Review intervals, counters and fingerprints
+against [[file:invariants.org][accepted measurements]] and investigate unexplained regressions before commit.
 
 Existing compatible caches can be measured with
-=python3 tools/bench.py interactive --directory /path/to/org-root= or
+=uv run --locked python tools/bench.py interactive --directory /path/to/org-root= or
 =OG_BENCH_DIRECTORY=/path/to/org-root make bench-readers=. Commit comparisons use
 disposable stores. Graph and material workloads always use disposable stores.
+
+For menu, first display, first input and exit timing, use the separate
+[[file:system-design/2026-12-20-picker-terminal-system-design.md][terminal picker benchmark]]. It drives the actual Transient keys in disposable
+Emacs processes with Vertico and tests the first call after a peer edit.
 
 ** Timing registration and test environment
 

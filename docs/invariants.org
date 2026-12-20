@@ -1,40 +1,21 @@
 #+TITLE: Global invariants
 #+DATE: 2026-07-18
 
-Rules the whole codebase enforces; every change must preserve them.  Each entry: the
-rule, the symbol anchors enforcing it, what breaks on violation, and the measurements
-and reproductions that pin it.  Compact index in [[file:../AGENTS.md][AGENTS.md]];
-argument in [[file:proposals][docs/proposals/]].
+Every change must preserve these rules. Each entry identifies enforcement,
+failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and [[file:proposals][design rationale]].
 
 * Store
 
-1. *Append-only WAL, positional last-wins.*  Duplicate ids resolve by physical position
-   (oldest→newest segments, last line wins); =seq= is storage-only — never ordering,
-   never in headline metadata, never re-stamped by compaction.  Enforced:
-   =org-glance-graph--latest-records=, =org-glance-graph--heal=.  Violation:
-   union-merged stores resolve the wrong record; heal misclassifies debris.
+1. *Append-only WAL.* Read segments oldest first. For duplicate IDs the last physical line wins. Keep =seq= in storage only. Never sort by it, expose it in headline metadata or restamp it during compaction. =org-glance-graph--latest-records= and =org-glance-graph--heal= rely on this order to resolve union merges and identify debris.
 
-2. *Atomic writes; MANIFEST swap is the commit point.*  Every store write is
-   temp-then-rename (=org-glance--atomic-write=, =file-precious-flag= on blobs), and so
-   is every =.eld= sidecar (=org-glance--write-eld=); a failed write removes its temp;
-   compaction commits the MANIFEST *before* truncating the open segment.  Violation:
-   crash/ENOSPC truncates data or resurrects a tombstoned headline.
+2. *Atomic publication.* Stage and rename every store write (=org-glance--atomic-write=, =file-precious-flag= for blobs) and =.eld= sidecar (=org-glance--write-eld=). Remove temporary files on failure. Compaction must commit MANIFEST before truncating the open segment. Otherwise a crash or ENOSPC can truncate data or revive tombstoned headlines.
 
-3. *MANIFEST byte-stability.*  A valid MANIFEST is never rewritten; rebuilt only when
-   broken (=org-glance-graph--manifest-broken?=).  Violation: churn that fights
-   compaction and generates sync conflicts.
+3. *Stable MANIFEST bytes.* Rebuild only when =org-glance-graph--manifest-broken?= reports damage. Rewriting a valid MANIFEST interferes with compaction and creates sync conflicts.
 
-4. *Schema tables are the single source of truth.*
-   =org-glance-headline-metadata:fields= drives constructor + serialize + deserialize;
-   row order IS the JSON key order, so new fields append at the END only.  The
-   load-time guard =org-glance-headline-metadata--check-fields= checks slot ORDER
-   against the struct, that each FROM names a known content fact, and that a
-   list-typed slot has a vector ENCODE kind.  =org-glance-filter:table=
-   drives keys + predicate + canonicalisation.  A list-valued field MUST encode to a
-   JSON *vector* (=org-glance-graph--encode= builds =vector=s): =--append= calls
-   =json-serialize= OUTSIDE the error-demoted hook, so a nil/list encoder crashes
-   *every* save.  Violation: silent drift (always-nil field, match-everything filter),
-   broken on-disk byte order, an unsaveable store.
+4. *Schema tables govern encoding.* =org-glance-headline-metadata:fields= drives construction, serialization and deserialization. Append new fields only. Row order determines JSON key order.
+   At load time, =org-glance-headline-metadata--check-fields= checks struct slot order, known FROM facts and vector ENCODE kinds for list slots.
+   =org-glance-filter:table= defines keys, predicates and canonicalization. Drift can leave fields empty or make every record match.
+   Encode lists as JSON vectors (=org-glance-graph--encode=). A nil or list encoder breaks every save because =--append= calls =json-serialize= outside the error-demoting hook.
 
 5. *Canonical blobs, derived indexes.*  Immutable =data/<id>/versions/<version>/data.org=
    snapshots are canonical; metadata,
@@ -143,17 +124,9 @@ argument in [[file:proposals][docs/proposals/]].
 
 9. *Soft paths demote errors with =debug-on-error= enabled.* Side-index hooks, commit listeners, view refresh, occurrence snapshots and plugin loading demote errors. Required family projection and explicit plugin enable propagate failures. Pinned by =graph-listener-errors-do-not-break-commit=.
 
-10. *PUSH-flag + PULL-refresh coherence.*  A save only flags open views stale (boolean;
-    no I/O, never touches point); views re-fill at display boundaries; freshness checks
-    are strict — when in doubt, rebuild.  Enforced: =org-glance-view=,
-    =org-glance-material:save=.  Violation: serving stale is the only real bug.
-
-    Materialize, Open link and Overview consume one committed SQLite generation
-    through =org-glance-cache:headlines= or =org-glance-cache:headline=. These
-    entrypoints never scan the complete WAL or enter cache maintenance.
-    Reconciliation owns freshness in an isolated batch Emacs. A cache miss is a
-    miss in that generation; reads neither fold notifications nor retry after
-    maintenance.
+10. *View freshness.* On save, =org-glance-material:save= only flags open views stale, without I/O or point movement. =org-glance-view= refills at display boundaries. Rebuild whenever freshness is uncertain.
+    Materialize, Open link and Overview read one committed SQLite generation via =org-glance-cache:headlines= or =org-glance-cache:headline=. Treat a miss as final for that generation.
+    An isolated batch Emacs reconciles the cache. Interactive reads never scan the full WAL, enter maintenance, fold notifications or retry after maintenance.
 
 11. *Never clobber unsaved edits.*  Any operation rewriting a blob open in a modified
     buffer must =user-error= or skip that row (=org-glance-material--replace-headline=,
@@ -167,10 +140,7 @@ argument in [[file:proposals][docs/proposals/]].
 
 * Parsing and data hygiene
 
-12. *Store content parses in temp buffers via =org-glance--org-mode=.*
-    =delay-mode-hooks= (no globalized minor modes, no undo-tree litter) and =tab-width
-    8= set after mode init; sources are never =find-file='d for reading.  Violation:
-    user =tab-width= mis-parses content; hook litter.
+12. *Parse in temporary buffers.* Use =org-glance--org-mode= with =delay-mode-hooks= and set =tab-width= to 8 after initialization. Never read sources with =find-file=. This prevents user tab settings from changing the parse and keeps global minor modes and undo-tree files out of the read path.
 
 13. *Tags are canonical downcased interned symbols; relation kinds are canonical
     dash-slugs.*  Kinds slug (downcase, spaces→dashes) at EVERY boundary — link encode,
@@ -915,7 +885,9 @@ today, up from 50.
 
 * Confidential extraction
 
-47. Extraction requires acknowledged publication; Linux locks source payloads and enforces sleep-inclusive deadlines; X11 sends payloads directly through XCB's raw socket API; macOS refuses confidential copy before transferring text or changing the pasteboard; extraction and confidential paste bypass the kill ring.
+47. Report extraction success only after publication acknowledgement. Extraction and confidential paste bypass the kill ring.
+    Linux must lock source payloads and count sleep toward expiry. X11 sends payloads directly through XCB's raw socket API.
+    macOS must refuse confidential copy before transferring text or changing the pasteboard.
 
 - [[file:../test/test-clipboard.el][Extraction contracts]]: warm ordinary table extraction performs zero blob reads and zero blob parses.
 - [[file:../test/test-clipboard-native.py][Native clipboard contracts]]: stopped Emacs does not extend Linux leases; stopped helpers reject late reads; expired X11 replies retire ownership before client retries; helper termination removes the source; replacement owners survive cleanup; Wayland file writes are refused by an audit hook.
@@ -1033,8 +1005,13 @@ three saves per fixture. Baseline:
 
 - Searchable metadata projections reuse a retained reader's pinned =PRAGMA data_version=; file replacement, retirement and peer commits invalidate reuse; overview declaration receipts compute afresh.
 - =picker-projection-reuses-unchanged-snapshots= bounds repeated tag and material candidate preparation to zero projection scans and deserializations; result list spines remain fresh.
+- =picker-reuses-final-candidates= requires zero repeated label builds and tag sorts across warm Open, Overview and Materialize prompts, independent prompt collections and fresh labels after a peer commit.
+- =picker-respects-live-filters-and-labels= checks dynamic predicates, done keywords and link rendering on consecutive prompts.
+- =picker-rechecks-inherited-case-tables= and =picker-isolates-dynamic-tag-comparisons= check inherited mapping changes and tag deduplication under a temporary Dash comparator.
+- =picker-budget-covers-done-keyword-setup= checks a single scratch done-keyword lookup under the picker allocation budget and restoration before Open and Materialize read input.
 - =picker-projection-keeps-pinned-snapshots= verifies an in-read peer commit preserves the pinned result and invalidates the next snapshot.
 - =overview-selection-restores-gc-before-prompt= checks Overview's temporary 64 MiB allocation budget and caller-policy restoration before input.
+- Final-choice reuse against [[https://github.com/rails-to-cosmos/org-glance/commit/7db82151eeba8a0e6cb14283a0860ccbf246f669][7db8215]] on macOS, Emacs 31.2, 1,000 synthetic rows (=python3 tools/bench.py interactive --baseline 7db8215 --quick --samples 5 --pairs 3=) reduces median preparation in ms for Open 1.477→0.250, Overview 0.483→0.163 and Materialize 1.445→0.250. Automatic selection falls from 2.414 to 1.337 ms. All ordered fingerprints and work counters match.
 - Three alternating compiled pairs against [[https://github.com/rails-to-cosmos/org-glance/commit/2f97cfa][2f97cfa]] (=python3 tools/bench.py interactive --baseline 2f97cfa --quick --sizes 1000 --samples 5 --pairs 3=) measure warm pre-prompt Overview 19.777→1.306 ms, Materialize 22.408→3.598 ms and Open 22.557→3.601 ms; fingerprints match and each preparation drops 1,000 deserializations to zero.
 - The same three-pair interactive comparison at N=10,000 (=--sizes 10000=) measures Overview 199.053→11.401 ms, Materialize 221.261→31.298 ms and Open 222.342→31.435 ms; fingerprints match and each preparation drops 10,000 deserializations to zero; frontend rendering is outside the measurement.
 - Projection-reuse validation: Emacs 31.1.90 passes 781 tests with six environment skips and zero failures; compilation is warning-free; reader and material comparisons retain work counters with latency differences spanning zero; three-pair graph comparisons at N=1,000 preserve all fingerprints and show no latency regression outside paired uncertainty.

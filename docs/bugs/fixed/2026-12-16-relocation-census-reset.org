@@ -4,7 +4,7 @@
 
 * Same-cache census
 
-The explicit segment reader retains a verified Snapshot during a partial move. A separately invoked full census can replace that Row with a damaged projection and clear the private offsets. The source stream then starts at an earlier put whose Snapshot now lives only at the destination. Restoring the missing bytes leaves that stream blocked. The current worker does not invoke the segment reader.
+The explicit segment reader retains a verified Snapshot during a partial move. A separate full census can replace that Row with a damaged projection and clear the private offsets. The source stream then starts at an earlier put whose Snapshot now lives only at the destination. Restoring the missing bytes leaves that stream blocked. The current worker does not invoke the segment reader.
 
 * Reproduction
 

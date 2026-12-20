@@ -25,3 +25,7 @@ devenv.local.nix
 *.*#
 /dist/packages/
 /docs/tasks/
+
+# Python benchmark tooling
+/.venv/
+__pycache__/

@@ -6,8 +6,7 @@ Status: *done*
 * Measured problem
 
 On the warm =~/sync/views= cache, 7,157 searchable headlines required 14,308
-metadata deserializations per picker. Ordinary and family tables commonly carry
-equal serialized records. Duplicate label disambiguation walked the frequency
+metadata deserializations per picker. Ordinary and family tables often store identical serialized records. Duplicate label disambiguation walked the frequency
 alist once for every label. The running Emacs collected repeatedly during those
 allocations: scripted materialize and LLM menu traces took roughly 1.2–1.5 s,
 with roughly 1.0–1.3 s in GC.

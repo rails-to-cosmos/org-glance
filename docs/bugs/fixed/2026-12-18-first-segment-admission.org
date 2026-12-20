@@ -2,8 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-Bootstrap a disposable cache from =café-β= History without supplying any
-segments. Change the producer in the accepted Tombstone from =fixture=
+Bootstrap a disposable cache from =café-β= History without segments. Change the producer in the accepted Tombstone from =fixture=
 to =another=. Supply its delete as the first segment in an explicit rescan.
 The rescan replaces the producer and acknowledges 38 bytes. It should keep
 the accepted envelope and hold at zero.

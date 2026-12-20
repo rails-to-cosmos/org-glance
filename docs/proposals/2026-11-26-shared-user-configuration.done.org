@@ -7,8 +7,8 @@
 both clients. Missing configuration starts with ={"format":1}=, selecting the
 existing production defaults. Valid existing bytes remain unchanged.
 
-The existing mkdir lock, exact-byte revision check and atomic rename protocol
-preserve peer fields. Repository-local settings stay outside this authority;
+The mkdir lock, exact-byte revision check and atomic rename preserve peer
+fields. Repository-local settings stay outside this authority;
 there is no automatic import. Low-level explicit-root callers retain their
 previous file selection until application initialization selects the user file.
 

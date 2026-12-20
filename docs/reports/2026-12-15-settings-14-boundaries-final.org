@@ -2,8 +2,8 @@
 #+date: 2026-12-15
 
 * PASS
-No remaining actionable generalization, simplification or defect in this review's scope.
-Independent dry review of the diff and production callers against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+Independent static review found no actionable generalization, simplification
+or defect in the diff and production callers against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
 This static pass ran no builds, tests, mutations or timings.
 
 * Frozen inputs

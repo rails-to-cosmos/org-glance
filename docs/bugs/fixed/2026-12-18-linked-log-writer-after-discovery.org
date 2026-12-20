@@ -2,7 +2,7 @@
 #+DATE: 2026-12-18
 #+STATUS: fixed
 
-On a disposable graph append one portable put. During capture, after
+Append one portable put to a disposable graph. During capture, after
 segment discovery, move the writer directory out of the log and create a
 symlink to it at its old path. Capture returns the put, although direct
 discovery now rejects the writer.

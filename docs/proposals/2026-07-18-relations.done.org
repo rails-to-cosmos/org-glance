@@ -1,8 +1,7 @@
 #+TITLE: Relations: @-references with optional kinds, edges derived from links
 #+DATE: 2026-07-18
 
-Status: *done* · 2026-07-18 · design adversarially verified against the code
-(4 reviewers; findings folded in below).  Suite 269/269, compile warning-free.
+Status: *done* · 2026-07-18 · 4 reviewers challenged the design against the code. Their findings follow.  Suite 269/269, compile warning-free.
 
 Current link spelling: =glance:ID[?kind=SLUG]=.  The original
 =org-glance-material:= spelling and =org-glance-visit:= remain deprecated
@@ -139,7 +138,7 @@ Commands (table-only): =org-glance-relations:references= / =:backlinks= on
 
 Incoming edges = one pass over the in-memory metadata structs testing
 =relations= membership.  No persisted reverse index.  If N ever makes this hot,
-[[file:2026-07-09-graph-change-listeners.proposed.org][graph-change-listeners]]
+[[file:2026-07-09-graph-change-listeners.done.org][graph-change-listeners]]
 is the caching layer.
 
 ** Crypt
@@ -195,7 +194,7 @@ tests ~half day.
 
 - [[file:2026-07-09-relations-edge-model.done.org][relations-edge-model]] — superseded store half; its =cloned-from= lineage
   consumer becomes a follow-up (a capture-time body link).
-- [[file:2026-07-09-graph-change-listeners.proposed.org][graph-change-listeners]] — future reverse-lookup caching.
+- [[file:2026-07-09-graph-change-listeners.done.org][graph-change-listeners]] — future reverse-lookup caching.
 - Touched: =src/data/org-glance-utils.el= (=--buffer-links= 5-tuple),
   =org-glance-headline.el= (=--content-facts= =:links=), =org-glance-graph.el=
   (slot + row + kinds + pcase arm), =org-glance-filter.el= (rows, match kinds,

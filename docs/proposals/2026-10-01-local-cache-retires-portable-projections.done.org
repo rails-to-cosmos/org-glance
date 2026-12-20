@@ -3,7 +3,7 @@
 
 Status: *done*
 
-The machine-local payload rule remains in force. Cache ownership now follows
+Payloads remain machine-local. Cache ownership follows
 [[file:2026-10-17-applications-own-their-caches.done.org][independent application caches]].
 
 * Decision

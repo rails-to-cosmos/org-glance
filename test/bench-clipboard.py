@@ -19,6 +19,8 @@ if args.samples < 2 or args.reads < 1:
     parser.error('Use at least two samples and one read per sample')
 root = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('clipboard_native', root / 'test/test-clipboard-native.py')
+if spec is None or spec.loader is None:
+    raise ImportError('Cannot load clipboard test helpers')
 test = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(test)
 baseline = tempfile.TemporaryDirectory()
@@ -38,7 +40,7 @@ try:
                                     c.c_ulong, c.POINTER(c.c_ulong), c.POINTER(c.c_int),
                                     c.POINTER(c.c_ulong), c.POINTER(c.c_ulong), c.POINTER(c.c_void_p)]
     x.XFree.argtypes = [c.c_void_p]
-    def read():
+    def read(reader):
         target = reader.atoms['UTF8_STRING']
         x.XConvertSelection(d, reader.atoms['CLIPBOARD'], target, target, reader.window, 0)
         x.XFlush(d)
@@ -54,15 +56,15 @@ try:
     for iteration in range(args.samples):
         for name in (('baseline', 'current') if iteration % 2 else ('current', 'baseline')):
             case = test.X11('test_memory_transfer_and_primary_unchanged')
-            test.HELPER = paths[name]
-            process = case.start('x11', b'synthetic-benchmark-value', ttl=20, env=case.environment)
+            with test.patch.object(test, 'HELPER', paths[name]):
+                process = case.start('x11', b'synthetic-benchmark-value', ttl=20, env=case.environment)
             try:
                 case.ready(process)
                 for _ in range(5):
-                    read()
+                    read(reader)
                 start = time.perf_counter()
                 for _ in range(args.reads):
-                    read()
+                    read(reader)
                 records[name].append((time.perf_counter() - start) / args.reads * 1000)
             finally:
                 case.doCleanups()
@@ -74,5 +76,4 @@ finally:
 result = {name: {'median_ms': round(statistics.median(samples), 4),
                  'p95_ms': round(statistics.quantiles(samples, n=20)[18], 4),
                  'samples': len(samples), 'reads_per_sample': args.reads} for name, samples in records.items()}
-result['samples_ms'] = records
-print(json.dumps(result, indent=2))
+print(json.dumps({**result, 'samples_ms': records}, indent=2))

@@ -3,10 +3,9 @@
 
 Status: *done*.
 
-Part of the [[file:2026-07-06-performance-audit.org][performance audit]].  A review of the
-measurement setup — harnesses, in-suite contracts, =org-glance-perf-mode= and the
-=CLAUDE.md= commit gate — found one O(N²) read on a public API, and six gaps in the
-setup that let it print its own regression unnoticed.
+The [[file:2026-07-06-performance-audit.org][performance audit]] reviewed harnesses, in-suite contracts,
+=org-glance-perf-mode= and the =CLAUDE.md= commit gate. Six gaps let
+a public API’s O(N²) read escape detection despite recorded timings.
 
 * Problem
 

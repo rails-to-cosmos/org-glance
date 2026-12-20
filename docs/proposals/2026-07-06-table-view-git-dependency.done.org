@@ -3,7 +3,7 @@
 
 Status: *done* · tooling 2026-07-06
 
-Implemented: =src/view/table-view.el= deleted; =table-view= declared in =Eask=
+Removed =src/view/table-view.el=; =table-view= declared in =Eask=
 (=:fetcher github :repo rails-to-cosmos/table-view :commit
 1db0b23f4068dfe7f43fee8b9f28f7c21bee854f=) and in the =Package-Requires= header;
 the =update-table-view= skill removed.  Suite green (212/212), =make fat= treats

@@ -3,9 +3,8 @@
 
 * Finding
 The [[file:../reports/2026-12-15-settings-16-performance-review.org][warm lookup review]]
-measured a fixed cost from checking the cached settings layout. Snapshot and
-dependency-key access each called the current settings API and then looked up
-the graph observation again.
+measured a fixed cost from checking the cached settings layout. Both snapshot and dependency-key reads called the current settings API and
+repeated the graph observation lookup.
 
 * Implementation
 The four settings accessors share one inlined observation read. Warm calls

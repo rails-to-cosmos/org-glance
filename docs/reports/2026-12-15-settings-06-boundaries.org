@@ -7,7 +7,7 @@ Candidate line numbers refer to [[file:../../src/data/org-glance-config.el][org-
 SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=.
 The inspected [[file:../../test/test-config.el][test-config.el]] had SHA-256
 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
-This pass performed no builds, test runs, mutations or timings.
+This review excluded builds, execution, mutations and timing.
 
 * Ownership and recovery
 No additional defect or eligible abstraction in the layout recovery path.

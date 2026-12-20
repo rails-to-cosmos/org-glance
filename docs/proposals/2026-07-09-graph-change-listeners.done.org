@@ -6,7 +6,7 @@ Status: *done* · performance audit 2026-07-09 · part of
 
 * Resolution (2026-10-12)
 
-Status: *done* in =1.55.0.0.20261012.14=.
+Released in =1.55.0.0.20261012.14=.
 
 - The graph publishes scoped, removable, error-isolated commit listeners with
   bounded logical IDs or =:structural=.

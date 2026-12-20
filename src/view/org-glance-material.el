@@ -64,14 +64,45 @@
                               (org-glance-headline-metadata:id (cdr entry))))))
     candidates))
 
-(cl-defun org-glance-material--selection (graph filter)
+(defun org-glance-material--reusable-filter-p (spec)
+  "Return non-nil if SPEC uses only the default picker exclusions."
+  (cl-loop for (key value) on spec by #'cddr
+           always (and (memq key '(:done :archived :commented)) (null value))))
+
+(cl-defun org-glance-material--selection (graph filter &key kind spec)
   "Return GRAPH's (TOTAL . CANDIDATES) accepted by FILTER.
-Allow 64 MiB of allocation between collections during picker preparation."
+For built-in KIND, use SPEC and reuse admitted default picker candidates.
+Allow 64 MiB of allocation between collections during preparation."
   (cl-check-type graph org-glance-graph)
   (let* ((gc-cons-threshold (max gc-cons-threshold org-glance-view:picker-gc-threshold-bytes))
-         (org-done-keywords (org-glance--done-keywords))
-         (metas (org-glance-cache:headlines graph)))
-    (cons (length metas) (org-glance-material--candidates metas filter))))
+         (reusable (and kind (org-glance-material--reusable-filter-p spec)))
+         (org-done-keywords (if (and reusable (not (plist-member spec :done)))
+                                org-done-keywords
+                              (org-glance--done-keywords)))
+         (build
+          (lambda (metas)
+            (let* ((effective (if (and reusable (null org-done-keywords))
+                                  (cl-loop for (key value) on spec by #'cddr
+                                           unless (eq key :done) append (list key value))
+                                spec))
+                   (keep (if kind (org-glance-filter:predicate effective) filter))
+                   (wanted (if (eq kind 'open)
+                               (lambda (meta) (and (funcall keep meta)
+                                                   (org-glance-headline-metadata:linked? meta)))
+                             keep)))
+              (cons (length metas) (org-glance-material--candidates metas wanted))))))
+    (if reusable
+        (let ((selection
+               (org-glance-view:picker-projection
+                graph kind build
+                :key (list spec (and (plist-member spec :done) org-done-keywords)
+                           org-link-bracket-re case-fold-search (org-glance-view:picker-case-key)))))
+          (cons (car selection)
+                (cl-loop for (label . meta) in (cdr selection)
+                         collect (cons (copy-sequence label) meta))))
+      (if kind
+          (org-glance-view:picker-projection graph nil build)
+        (funcall build (org-glance-cache:headlines graph))))))
 
 (cl-defun org-glance-material:candidates (graph &optional filter)
   "Return indexed completion entries for GRAPH accepted by FILTER."
@@ -91,12 +122,9 @@ Allow 64 MiB of allocation between collections during picker preparation."
   "Describe why FILTER matched none of TOTAL headlines in DIRECTORY."
   (format-message org-glance-material--empty-filter-format filter total directory))
 
-(cl-defun org-glance-material:completing-read (graph &key (prompt "Headline: ") filter)
-  "Choose a live headline from GRAPH under PROMPT; return its metadata.
-FILTER, if non-nil, is a predicate on the metadata."
-  (cl-check-type graph org-glance-graph)
-  (let* ((selection (org-glance-material--selection graph filter))
-         (candidates (cdr selection)))
+(defun org-glance-material--read-selection (graph prompt selection)
+  "Read GRAPH's metadata from SELECTION under PROMPT."
+  (let ((candidates (cdr selection)))
     (unless candidates
       (let ((total (car selection))
             (dir (org-glance-graph:directory graph)))
@@ -107,6 +135,12 @@ FILTER, if non-nil, is a predicate on the metadata."
                  :filter (org-glance-filter:describe org-glance-filter-spec)
                  :total total :directory dir)))))
     (cdr (assoc (completing-read prompt candidates nil t) candidates))))
+
+(cl-defun org-glance-material:completing-read (graph &key (prompt "Headline: ") filter)
+  "Choose a live headline from GRAPH under PROMPT; return its metadata.
+FILTER, if non-nil, is a predicate on the metadata."
+  (org-glance-material--read-selection
+   graph prompt (org-glance-material--selection graph filter)))
 
 ;;; Materialized buffer
 
@@ -1927,8 +1961,10 @@ They stop hiding archived and completed headlines, respectively."
 
 (cl-defun org-glance-material:pick-metadata (graph)
   "Choose a live GRAPH headline gated by the ambient `org-glance-filter-spec'."
-  (org-glance-material:completing-read
-   graph :filter (org-glance-filter:predicate (org-glance-material--filter-spec))))
+  (org-glance-material--read-selection
+   graph "Headline: "
+   (org-glance-material--selection graph nil :kind 'material
+                                   :spec (org-glance-material--filter-spec))))
 
 ;;;###autoload
 (cl-defun org-glance-materialize ()
@@ -1967,15 +2003,18 @@ The transient's `-d' switch decrypts it on open; otherwise it opens sealed."
   (org-glance-material--ensure)
   (save-excursion (org-glance-material--choose-link-and-open)))
 
-(cl-defun org-glance-material--pick-headline (prompt extra-pred)
-  "Read a graph headline matching the ambient filter AND EXTRA-PRED under PROMPT."
+(cl-defun org-glance-material--pick-headline (prompt &key kind extra-pred)
+  "Read a graph headline under PROMPT using built-in KIND or EXTRA-PRED."
   (org-glance-ensure-init)
   (let* ((graph org-glance-graph)
-         (keep? (org-glance-filter:predicate (org-glance-material--filter-spec)))
-         (metadata (org-glance-material:completing-read
-                    graph :prompt prompt
-                    :filter (lambda (m) (and (funcall keep? m)
-                                        (funcall extra-pred m))))))
+         (spec (org-glance-material--filter-spec))
+         (metadata
+          (if kind
+              (org-glance-material--read-selection
+               graph prompt (org-glance-material--selection graph nil :kind kind :spec spec))
+            (let ((keep (org-glance-filter:predicate spec)))
+              (org-glance-material:completing-read
+               graph :prompt prompt :filter (lambda (m) (and (funcall keep m) (funcall extra-pred m))))))))
     (let* ((id (org-glance-headline-metadata:id metadata))
            (contents (org-glance-graph:get-content graph id)))
       (and contents (org-glance-graph--reparse-blob graph metadata contents)))))
@@ -1985,7 +2024,7 @@ The transient's `-d' switch decrypts it on open; otherwise it opens sealed."
   "Choose a headline from the graph and open a link inside it."
   (interactive)
   (org-glance-material:open-link
-   (org-glance-material--pick-headline "Open: " #'org-glance-headline-metadata:linked?)))
+   (org-glance-material--pick-headline "Open: " :kind 'open)))
 
 (cl-defun org-glance-material:extract-pairs (pairs &optional key)
   "Copy the value of KEY in alist PAIRS confidentially; return it.
@@ -2075,7 +2114,7 @@ Confidential copying is unavailable on macOS."
   (interactive)
   (org-glance-material:extract
    (org-glance-material--pick-headline
-    "Extract from: "
+    "Extract from: " :extra-pred
     (lambda (m) (or (org-glance-headline-metadata:propertized? m)
                     (org-glance-headline-metadata:encrypted? m))))))
 

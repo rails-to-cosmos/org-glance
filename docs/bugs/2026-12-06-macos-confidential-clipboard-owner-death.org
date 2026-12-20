@@ -3,7 +3,7 @@
 #+STATUS: blocked
 
 The [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/probes/protocol.org][generation-scoped protocol controls]] and [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/macos-clipboard-2026-12-07/probes/ownership-method.org][server method inspection]]
-leave owner-death cleanup unresolved. The approved [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability proposal]]
+do not establish cleanup on owner death. The approved [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][availability proposal]]
 refuses macOS confidential copy before changing the pasteboard or sending text
 to a helper. Restoring publication remains blocked.
 

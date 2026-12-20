@@ -3,11 +3,10 @@
 
 Status: *audit; compatible write-path fixes implemented 2026-11-09* · companion to [[file:2026-07-06-performance-audit.org][the 2026-07-06 performance audit]]
 
-Every audit so far has measured reads.  Reads are now fast: the point read is
-0.21 ms and flat ([[file:2026-11-08-performance-gate-measures-the-live-path.done.org][the performance gate]]).  This one measures the WRITE path and
-the STORE, where the remaining cost sits.  Measured on Linux, Emacs 31.1.90,
-synthetic stores from =org-glance-test:with-graph=, plus the real 7,119-headline
-=~/sync/views= store read-only.
+After [[file:2026-11-08-performance-gate-measures-the-live-path.done.org][the performance gate]] measured a flat 0.21 ms point read, this audit
+measured writes and storage on Linux with Emacs 31.1.90. Inputs included
+synthetic =org-glance-test:with-graph= stores and read-only access to the
+7,119-headline =~/sync/views= store.
 
 The profiles below are the 2026-11-08 baseline. The compatible implementation
 and remaining coordinated work are recorded below.

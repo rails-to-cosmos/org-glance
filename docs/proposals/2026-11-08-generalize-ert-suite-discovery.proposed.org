@@ -4,8 +4,8 @@
 
 * Pattern
 
-The test command enumerates 29 suite files by hand. A new suite requires a
-second edit to join the gate, and an omitted registration leaves the gate green.
+The test command lists 29 suites manually. Missing registrations let new
+suites escape the gate without a failure.
 The performance work added both =test/test-bench.el= and its Eask registration.
 
 * Files

@@ -5,8 +5,8 @@ Status: *proposed* · security 2026-07-06
 
 * Context — what ships today
 
-Encrypted headlines open sealed; explicit decryption prompts and caches the
-password with a TTL. The virtual material serializer seals crypt blocks in
+Encrypted headlines open sealed. Explicit decryption prompts for a password and caches
+it until expiry. The virtual material serializer seals crypt blocks in
 scratch memory before immutable publication while preserving the editor's
 presentation. A retained sealed block validates a password re-entered after
 expiry. All material and Org source edit buffers disable disk autosave,

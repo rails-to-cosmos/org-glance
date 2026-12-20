@@ -5,8 +5,7 @@
 * Contract
 
 Org-glance and Glance share schema-1 immutable version metadata under
-=data/HH/ID/versions/VERSION-ID/=. A snapshot carries =data.org= and
-=meta.json=; a tombstone carries metadata alone. Parent references over every
+=data/HH/ID/versions/VERSION-ID/=. Snapshots contain =data.org= and =meta.json=. Tombstones contain only metadata. Parent references over every
 identifiable node derive the structural leaf set. Payload integrity is a
 separate fact. UUIDv7 names ordinary versions; UUIDv5 over logical id and
 content digest names migration roots.
