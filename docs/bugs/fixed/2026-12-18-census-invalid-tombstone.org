@@ -1,0 +1,17 @@
+#+TITLE: A census can mark a Tombstone with an unexpected payload current
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+On a disposable graph deliver the three Snapshot metadata files and the
+Tombstone from the =café-β= History fixture. Commit the delete hint.
+Write =data.org= beside =versions/tombstone/meta.json=. Run an idle
+inventory census. The deleted row still has a non-null =reconciled_epoch=.
+It must keep the admitted deletion private until the payload disappears.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-version.el#L213][Tombstone rule at src/data/org-glance-version.el:213]] requires
+absence of a payload. The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L1151][candidate check at src/data/org-glance-cache.el:1151]] treated
+every Tombstone candidate as available regardless of validity.
+
+Both the idle proof and the complete census now reject an unexpected
+Tombstone payload. The deleted-idle case in [[file:../../../test/test-change-log-interop.el][the wire suite]] verifies
+that removing it restores the family’s inventory proof.

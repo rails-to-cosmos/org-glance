@@ -1,0 +1,18 @@
+#+TITLE: A settled pilot segment stays unread after a same-process cache reset
+#+DATE: 2026-12-18
+#+STATUS: fixed
+
+On a disposable pilot graph save a staged copy of the empty private
+generation. Publish a peer Snapshot, append its put and run the pilot
+consumer. The first poll commits the notice's end offset. Restore the
+earlier copy using =org-glance-cache:publish-staged=. The next poll skips
+the unchanged segment and leaves the cursor absent.
+
+The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L1511][publisher at src/data/org-glance-cache.el:1511]] excludes private
+positions during generic replacement. The pilot also remembered completed
+segment stamps in memory. Those stamps are valid only for the generation
+whose cursor reached the end of the segment.
+
+Generic replacement now drops this graph’s settled stamps with its
+positions. The =org-glance-change-log-wire-pilot-replacement= ERT
+regression polls again after replacement and checks the restored offset.

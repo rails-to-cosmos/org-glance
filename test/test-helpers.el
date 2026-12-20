@@ -85,6 +85,41 @@ OURS and THEIRS are newline-terminated line strings; the sole marker speller."
        (org-glance-init org-glance-directory)
        ,@body)))
 
+(cl-defun org-glance-test--write-family-event (dir id fields &optional contents)
+  "Write event ID with FIELDS and optional CONTENTS under DIR."
+  (let ((target (org-glance-version:path dir id)))
+    (f-mkdir-full-path target)
+    (when contents
+      (f-write-text contents 'utf-8 (f-join target "data.org")))
+    (f-write-text (concat (json-serialize fields) "\n") 'utf-8
+                  (f-join target "meta.json"))))
+
+(cl-defun org-glance-test--reject-left (dir &key headline parent left right)
+  "Write sibling snapshots for HEADLINE under DIR and reject the left one.
+Both descend from PARENT and carry LEFT and RIGHT as their respective text."
+  (let ((created "2026-10-10T00:00:00Z"))
+    (pcase-dolist (`(,id . ,contents) (list (cons "left" left) (cons "right" right)))
+      (org-glance-test--write-family-event
+       dir id
+       (list :version 2 :event "snapshot-published" :headline headline
+             :id id :parents (vector parent)
+             :contentSha256 (secure-hash 'sha256 contents)
+             :created created :producer "glance")
+       contents))
+    (org-glance-test--write-family-event
+     dir "reject-left"
+     (list :version 2 :event "leaves-rejected" :headline headline
+           :id "reject-left" :targets ["left"]
+           :observedLeaves ["left" "right"] :contentSha256 nil
+           :created created :producer "glance"))))
+
+(cl-defmacro org-glance-test:with-sqlite ((db path) &body body)
+  "Bind DB to a new connection to PATH and close it when BODY exits."
+  (declare (indent 1) (debug ((symbolp form) body)))
+  `(let ((,db (sqlite-open ,path)))
+     (unwind-protect (progn ,@body)
+       (sqlite-close ,db))))
+
 (cl-defmacro org-glance-test:with-graph (graph &rest body)
   "Create a graph in a fresh temp directory, bind it to GRAPH, run BODY."
   (declare (indent 1))
@@ -179,6 +214,18 @@ Negative SECONDS makes existing caches read fresh; positive, stale."
   "Return org text: HEADING, ORG_GLANCE_ID drawer for ID, then optional BODY."
   (format "%s\n:PROPERTIES:\n:ORG_GLANCE_ID: %s\n:END:\n%s"
           heading id (if body (concat body "\n") "")))
+
+(defun org-glance-test--seed-history (graph depth)
+  "Write DEPTH snapshots of headline a to GRAPH and return its directory."
+  (let ((dir (org-glance-graph:headline-data-path graph "a")) parents)
+    (dotimes (index depth)
+      (let ((text (org-glance-test:org-with-id (format "* History %d" index) "a")))
+        (setq parents
+              (list (org-glance-version:id
+                     (org-glance-version:write-snapshot dir "a" parents "test" text))))))
+    (org-glance-cache:reconcile-families graph '("a"))
+    (should (= depth (length (org-glance-version:inventory dir))))
+    dir))
 
 (cl-defmacro org-glance-test:with-material ((buffer graph id &rest opts) &rest body)
   "Materialize ID from GRAPH into BUFFER and run BODY there.

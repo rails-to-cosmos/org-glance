@@ -19,10 +19,8 @@
       (should (org-glance-checkpoint:seal graph "test-writer"))
       (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
       (should (equal before (org-glance-cache:authority graph)))
-      (let ((reader (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (should-not (org-glance-cache:log-cursor reader segment))
-          (sqlite-close reader))))))
+      (org-glance-test:with-sqlite (reader (org-glance-cache:path graph))
+        (should-not (org-glance-cache:log-cursor reader segment))))))
 
 (ert-deftest org-glance-test:checkpoint-gzip-fallback-without-emacs-zlib ()
   "Decode exact checkpoint bytes through gzip when Emacs has no zlib."
@@ -368,18 +366,15 @@
                           (org-glance-test:headline "race" "* Before"))
     (org-glance-cache:refresh graph)
     (org-glance-checkpoint:seal graph "test-writer")
-    (let ((writer (sqlite-open (org-glance-cache:path graph)))
-          (hydrate (symbol-function 'org-glance-checkpoint--hydrate-artifact)))
-      (unwind-protect
-          (progn
-            (cl-letf (((symbol-function 'org-glance-checkpoint--hydrate-artifact)
-                       (lambda (&rest args)
-                         (sqlite-execute writer "UPDATE headline SET title='Peer commit'")
-                         (apply hydrate args))))
-              (should-error (org-glance-checkpoint:hydrate graph) :type 'error))
-            (should (equal '(("Peer commit"))
-                           (sqlite-select writer "SELECT title FROM headline"))))
-        (sqlite-close writer)))))
+    (org-glance-test:with-sqlite (writer (org-glance-cache:path graph))
+      (let ((hydrate (symbol-function 'org-glance-checkpoint--hydrate-artifact)))
+        (cl-letf (((symbol-function 'org-glance-checkpoint--hydrate-artifact)
+                   (lambda (&rest args)
+                     (sqlite-execute writer "UPDATE headline SET title='Peer commit'")
+                     (apply hydrate args))))
+          (should-error (org-glance-checkpoint:hydrate graph) :type 'error))
+        (should (equal '(("Peer commit"))
+                       (sqlite-select writer "SELECT title FROM headline")))))))
 
 (ert-deftest org-glance-test:checkpoint-refuses-loss-of-admitted-events ()
   "An older self-consistent artifact cannot erase a newer admitted family."

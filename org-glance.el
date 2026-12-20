@@ -6,7 +6,7 @@
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.68.1.0.20261220.0
+;; Version: 1.70.0.0.20261220.1
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance
@@ -191,10 +191,12 @@ Open its graph store and warn when legacy metadata awaits `org-glance-migrate'."
            unless (string-match-p "/\\.org-glance/" file)
            collect file))
 
+(defconst org-glance-migrate--header-probe-bytes 256)
+
 (cl-defun org-glance-migrate--overview-file? (file)
   "Non-nil if FILE is a v1 `org-glance-overview' clone, per its prop-line."
   (with-temp-buffer
-    (insert-file-contents file nil 0 256)
+    (insert-file-contents file nil 0 org-glance-migrate--header-probe-bytes)
     (goto-char (point-min))
     (re-search-forward "mode:[ \t]*org-glance-overview" nil t)))
 

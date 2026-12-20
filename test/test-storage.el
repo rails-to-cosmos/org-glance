@@ -68,44 +68,39 @@
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (org-glance-cache:close-readers graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (let ((events (sqlite-select db "SELECT envelope FROM headline_event")))
-            (sqlite-execute db "DROP TABLE cache_migration")
-            (sqlite-execute db "PRAGMA user_version=11")
-            (let ((org-glance-cache--schema-migrations
-                   '((11 12 (lambda (stage)
-                              (org-glance-cache--add-migration-ledger stage)
-                              (error "interrupted migration")) "upgrade"))))
-              (should-error (org-glance-cache:recover graph)))
-            (should (equal '((11)) (sqlite-select db "PRAGMA user_version")))
-            (should-not (sqlite-select db "SELECT name FROM sqlite_master WHERE name='cache_migration'"))
-            (should (equal events (sqlite-select db "SELECT envelope FROM headline_event")))
-            (should (equal '("a") (mapcar #'org-glance-headline-metadata:id
-                                          (org-glance-cache:headlines graph))))
-            (should (equal '((12)) (sqlite-select db "PRAGMA user_version")))
-            (should (equal '((11 12 "upgrade"))
-                           (sqlite-select db "SELECT * FROM cache_migration")))
-            (should (equal events (sqlite-select db "SELECT envelope FROM headline_event"))))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (let ((events (sqlite-select db "SELECT envelope FROM headline_event")))
+        (sqlite-execute db "DROP TABLE cache_migration")
+        (sqlite-execute db "PRAGMA user_version=11")
+        (let ((org-glance-cache--schema-migrations
+               '((11 12 (lambda (stage)
+                          (org-glance-cache--add-migration-ledger stage)
+                          (error "interrupted migration")) "upgrade"))))
+          (should-error (org-glance-cache:recover graph)))
+        (should (equal '((11)) (sqlite-select db "PRAGMA user_version")))
+        (should-not (sqlite-select db "SELECT name FROM sqlite_master WHERE name='cache_migration'"))
+        (should (equal events (sqlite-select db "SELECT envelope FROM headline_event")))
+        (should (equal '("a") (mapcar #'org-glance-headline-metadata:id
+                                      (org-glance-cache:headlines graph))))
+        (should (equal '((12)) (sqlite-select db "PRAGMA user_version")))
+        (should (equal '((11 12 "upgrade"))
+                       (sqlite-select db "SELECT * FROM cache_migration")))
+        (should (equal events (sqlite-select db "SELECT envelope FROM headline_event")))))))
 
 (ert-deftest org-glance-test:cache-refuses-future-schema-without-rebuilding ()
   "Keep a newer private database intact during reads and recovery attempts."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (org-glance-cache:close-readers graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph)))
-          (future (1+ org-glance-cache:version)))
-      (unwind-protect
-          (progn
-            (sqlite-execute db (format "PRAGMA user_version=%d" future))
-            (should-error (org-glance-cache:headlines graph)
-                          :type 'org-glance-storage-unsupported)
-            (should-error (org-glance-cache:recover graph)
-                          :type 'org-glance-storage-unsupported)
-            (should (equal (list (list future)) (sqlite-select db "PRAGMA user_version")))
-            (should (equal '(("Alpha")) (sqlite-select db "SELECT title FROM headline"))))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (let ((future (1+ org-glance-cache:version)))
+        (sqlite-execute db (format "PRAGMA user_version=%d" future))
+        (should-error (org-glance-cache:headlines graph)
+                      :type 'org-glance-storage-unsupported)
+        (should-error (org-glance-cache:recover graph)
+                      :type 'org-glance-storage-unsupported)
+        (should (equal (list (list future)) (sqlite-select db "PRAGMA user_version")))
+        (should (equal '(("Alpha")) (sqlite-select db "SELECT title FROM headline")))))))
 
 (ert-deftest org-glance-test:cache-historical-private-migrations-preserve-evidence ()
   "Upgrade historical private schemas and skip parsing for additive upgrades."
@@ -113,28 +108,26 @@
     (org-glance-test:with-graph graph
       (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
       (org-glance-cache:close-readers graph)
-      (let ((db (sqlite-open (org-glance-cache:path graph))))
-        (unwind-protect
-            (let ((events (sqlite-select db "SELECT envelope FROM headline_event")))
-              (sqlite-execute db "DROP TABLE cache_migration")
-              (when (<= version 10)
-                (sqlite-execute db "DROP INDEX headline_projection_logical_role"))
-              (when (= version 7)
-                (sqlite-execute db "DROP TABLE configuration_dependency")
-                (delete-file (expand-file-name
-                              "meta.json"
-                              (file-name-directory (org-glance-graph:content-path graph "a")))))
-              (sqlite-execute db (format "PRAGMA user_version=%d" version))
-              (if (= version 7)
-                  (org-glance-cache:upgrade graph)
-                (cl-letf (((symbol-function 'org-glance-cache--version-metadata)
-                           (lambda (&rest _) (ert-fail "additive migration parsed a payload"))))
-                  (org-glance-cache:upgrade graph)))
-              (should (equal '((12)) (sqlite-select db "PRAGMA user_version")))
-              (should (equal events (sqlite-select db "SELECT envelope FROM headline_event")))
-              (should (equal '("a") (mapcar #'org-glance-headline-metadata:id
-                                            (org-glance-cache:headlines graph)))))
-          (sqlite-close db))))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (let ((events (sqlite-select db "SELECT envelope FROM headline_event")))
+          (sqlite-execute db "DROP TABLE cache_migration")
+          (when (<= version 10)
+            (sqlite-execute db "DROP INDEX headline_projection_logical_role"))
+          (when (= version 7)
+            (sqlite-execute db "DROP TABLE configuration_dependency")
+            (delete-file (expand-file-name
+                          "meta.json"
+                          (file-name-directory (org-glance-graph:content-path graph "a")))))
+          (sqlite-execute db (format "PRAGMA user_version=%d" version))
+          (if (= version 7)
+              (org-glance-cache:upgrade graph)
+            (cl-letf (((symbol-function 'org-glance-cache--version-metadata)
+                       (lambda (&rest _) (ert-fail "additive migration parsed a payload"))))
+              (org-glance-cache:upgrade graph)))
+          (should (equal '((12)) (sqlite-select db "PRAGMA user_version")))
+          (should (equal events (sqlite-select db "SELECT envelope FROM headline_event")))
+          (should (equal '("a") (mapcar #'org-glance-headline-metadata:id
+                                        (org-glance-cache:headlines graph)))))))))
 
 (ert-deftest org-glance-test:storage-format-checks-are-per-operation ()
   "Check canonical formats once for a batched write and again next operation."
@@ -156,19 +149,16 @@
     (org-glance-test:publish-config graph "{\"format\":1}")
     (org-glance-graph:add graph (org-glance-test:headline "a" "* Alpha"))
     (org-glance-cache:close-readers graph)
-    (let ((db (sqlite-open (org-glance-cache:path graph))))
-      (unwind-protect
-          (progn
-            (sqlite-execute db "DROP TABLE cache_migration")
-            (sqlite-execute db "PRAGMA user_version=11")
-            (sqlite-execute db "UPDATE configuration_dependency SET fingerprint='stale'")
-            (should (equal "Alpha" (org-glance-headline-metadata:title
-                                    (org-glance-cache:headline graph "a"))))
-            (unless (org-glance-cache--configuration-current-p graph)
-              (org-glance-test:await-cache-worker graph))
-            (should (org-glance-cache--configuration-current-p graph))
-            (should (equal '((12)) (sqlite-select db "PRAGMA user_version"))))
-        (sqlite-close db)))))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute db "DROP TABLE cache_migration")
+      (sqlite-execute db "PRAGMA user_version=11")
+      (sqlite-execute db "UPDATE configuration_dependency SET fingerprint='stale'")
+      (should (equal "Alpha" (org-glance-headline-metadata:title
+                              (org-glance-cache:headline graph "a"))))
+      (unless (org-glance-cache--configuration-current-p graph)
+        (org-glance-test:await-cache-worker graph))
+      (should (org-glance-cache--configuration-current-p graph))
+      (should (equal '((12)) (sqlite-select db "PRAGMA user_version"))))))
 
 (ert-deftest org-glance-test:cache-current-schema-skips-creation-work ()
   "Keep healthy writes free of DDL and still restore a missing derived table."

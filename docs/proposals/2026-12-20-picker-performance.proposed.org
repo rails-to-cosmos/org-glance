@@ -24,6 +24,8 @@ of the Emacs version unresolved.
 
 * P0 — Measure the full key sequence
 
+The terminal benchmark implements this step. See [[file:../system-design/2026-12-20-picker-terminal-system-design.md][Measuring picker response in a terminal]] for the runner and timing boundaries.
+
 Drive =C-x j j= (Open), =C-x j o= (Overview) and =C-x j m= (Materialize) in
 isolated Emacs terminal processes on a disposable synthetic graph. Measure
 initial use, unchanged repeats and the first call after one external edit.

@@ -27,6 +27,11 @@
 (declare-function org-glance-capture "org-glance-capture")
 (declare-function org-glance-capture:completing-read-tag "org-glance-capture")
 
+(defconst org-glance-overview--spec-prefix-length 12)
+(defconst org-glance-overview--header-slack-bytes 16)
+(defconst org-glance-overview--agenda-start "-7d")
+(defconst org-glance-overview--agenda-days 21)
+
 (defconst org-glance-overview:header
   "#    -*- mode: org; mode: org-glance-overview -*-\n#+TITLE: org-glance overview\n\n"
   "Prop-line header written at the top of the overview file.")
@@ -41,7 +46,7 @@ chars of the SHA-1 of its `org-glance-filter:identity'.
      ((null spec) "all")
      ((org-glance-filter:transient? spec) nil)   ; :where / relation views: never cached
      (t (substring (secure-hash 'sha1 (org-glance-filter:identity spec))
-                   0 12)))))
+                   0 org-glance-overview--spec-prefix-length)))))
 
 (cl-defun org-glance-overview--spec-sidecar (file)
   "Return the publication manifest path for anchor or artifact FILE."
@@ -274,7 +279,7 @@ Exports themselves are immutable artifacts resolved through the SPEC manifest."
   "Non-nil if FILE begins with the prop-line of `org-glance-overview:header'."
   (let ((prop-line (car (s-lines org-glance-overview:header))))
     (with-temp-buffer
-      (insert-file-contents file nil 0 (+ 16 (length prop-line)))
+      (insert-file-contents file nil 0 (+ org-glance-overview--header-slack-bytes (length prop-line)))
       (looking-at-p (regexp-quote prop-line)))))
 
 (cl-defun org-glance-overview:write (graph &optional filter)
@@ -363,31 +368,33 @@ A manifest hit fetches no Rows; transient filters always render."
     ;; org needs tab-width 8 to parse node properties (invariant 12).
     (setq tab-width 8 indent-tabs-mode nil)))
 
-(define-key org-glance-overview-mode-map (kbd "n") #'org-next-visible-heading)
-(define-key org-glance-overview-mode-map (kbd "p") #'org-previous-visible-heading)
-(define-key org-glance-overview-mode-map (kbd "f") #'org-forward-heading-same-level)
-(define-key org-glance-overview-mode-map (kbd "b") #'org-backward-heading-same-level)
-(define-key org-glance-overview-mode-map (kbd ",") #'beginning-of-buffer)
-(define-key org-glance-overview-mode-map (kbd "<") #'beginning-of-buffer)
-(define-key org-glance-overview-mode-map (kbd ".") #'end-of-buffer)
-(define-key org-glance-overview-mode-map (kbd ">") #'end-of-buffer)
-(define-key org-glance-overview-mode-map (kbd "TAB") #'org-cycle)
-(define-key org-glance-overview-mode-map (kbd "RET") #'org-glance-overview:materialize)
-(define-key org-glance-overview-mode-map (kbd "j") #'org-glance-overview:open)
-(define-key org-glance-overview-mode-map (kbd "!") #'org-glance-overview:open)  ; dired execute rhyme
-(define-key org-glance-overview-mode-map (kbd "e") #'org-glance-overview:extract)
-(define-key org-glance-overview-mode-map (kbd "a") #'org-glance-agenda)
-(define-key org-glance-overview-mode-map (kbd "g") #'org-glance-overview:refresh)
-(define-key org-glance-overview-mode-map (kbd "O") #'org-glance-overview:table)
-(define-key org-glance-overview-mode-map (kbd "@") #'org-glance-overview:relations)
-(define-key org-glance-overview-mode-map (kbd "C") #'org-glance-overview:configure-tag)
-(define-key org-glance-overview-mode-map (kbd "+") #'org-glance-overview:capture)
-(define-key org-glance-overview-mode-map (kbd "l") #'org-glance-overview:history)
-(define-key org-glance-overview-mode-map (kbd "D") #'org-glance-overview:delete)
-(define-key org-glance-overview-mode-map (kbd "C-c C-t") #'org-glance-overview:todo)
-(define-key org-glance-overview-mode-map (kbd "C-c C-s") #'org-glance-overview:schedule)
-(define-key org-glance-overview-mode-map (kbd "C-c C-d") #'org-glance-overview:deadline)
-(define-key org-glance-overview-mode-map (kbd "q") #'quit-window)
+(define-keymap :keymap org-glance-overview-mode-map
+  "n" #'org-next-visible-heading
+  "p" #'org-previous-visible-heading
+  "f" #'org-forward-heading-same-level
+  "b" #'org-backward-heading-same-level
+  "," #'beginning-of-buffer
+  "<" #'beginning-of-buffer
+  "." #'end-of-buffer
+  ">" #'end-of-buffer
+  "TAB" #'org-cycle
+  "RET" #'org-glance-overview:materialize
+  "j" #'org-glance-overview:open
+  "!" #'org-glance-overview:open
+  "e" #'org-glance-overview:extract
+  "a" #'org-glance-agenda
+  "g" #'org-glance-overview:refresh
+  "O" #'org-glance-overview:table
+  "@" #'org-glance-overview:relations
+  "C" #'org-glance-overview:configure-tag
+  "+" #'org-glance-overview:capture
+  "l" #'org-glance-overview:history
+  "D" #'org-glance-overview:delete
+  "C-c C-t" #'org-glance-overview:todo
+  "C-c C-s" #'org-glance-overview:schedule
+  "C-c C-d" #'org-glance-overview:deadline
+  "q" #'quit-window
+  "/" #'org-glance-overview-filter)
 
 (defvar-local org-glance-overview--spec nil
   "Normalised filter spec this overview buffer renders; nil for all headlines.")
@@ -555,7 +562,6 @@ the ambient `org-glance-filter-spec'; interactively, read it (empty = none).
       (org-glance-table:visit graph filter)
     (org-glance-overview:visit graph filter)))
 
-
 (cl-defun org-glance-overview--revisit (spec)
   "Re-visit the current overview with the (already composed) filter SPEC."
   (org-glance-ensure-init)
@@ -590,8 +596,6 @@ the ambient `org-glance-filter-spec'; interactively, read it (empty = none).
    ("/" "Title substring" org-glance-overview:filter-by-substring)
    ("c" "Clear (show all)" org-glance-overview:filter-clear)])
 
-(define-key org-glance-overview-mode-map (kbd "/") #'org-glance-overview-filter)
-
 ;; Invariant 10: a save flags views stale; each refills at a display boundary.
 
 (cl-defun org-glance-overview--stale? ()
@@ -611,7 +615,8 @@ the ambient `org-glance-filter-spec'; interactively, read it (empty = none).
          (org-agenda-files (list file))
          (org-agenda-start-on-weekday nil)
          (org-agenda-overriding-header "org-glance agenda"))
-    (org-agenda-list nil "-7d" 21)))
+    (org-agenda-list nil org-glance-overview--agenda-start
+                     org-glance-overview--agenda-days)))
 
 (provide 'org-glance-overview)
 ;;; org-glance-overview.el ends here
