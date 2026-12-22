@@ -1,0 +1,20 @@
+#+TITLE: A reindex hook can read the wrong graph's Snapshot
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+An append hook reading another graph during reindex can receive the first graph's contents if both graphs contain the same Headline ID.
+
+* Reproduction
+1. Create two isolated graphs, each containing =shared= with distinct contents =First= and =Second=.
+2. Install an =org-glance-graph-before-append-functions= hook that reads =shared= from the second graph.
+3. Reindex the first graph and inspect the hook result.
+4. Expect the bytes for =Second=.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1447-L1470][src/data/org-glance-graph.el:1447]] submits reindex batches through the [[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L644][before-append hook]].
+The regression =org-glance-test:family-case-reindex-hook-isolates-graphs= in [[file:../../../test/test-graph.el][test/test-graph.el]] returned =First= after the reindex optimization reused paths by ID across graphs.
+
+* Resolution
+A resolved path belongs to the graph that observed it.
+The reindex hook now reads =Second= from graph B even during graph A’s metadata flush.

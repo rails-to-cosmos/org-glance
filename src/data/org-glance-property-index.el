@@ -102,8 +102,11 @@ This read never opens the headline or repairs the derived property index."
 
 (cl-defun org-glance-property-index:ensure (graph ids)
   "Refresh GRAPH's index for IDS (parse stale/absent ones); flush if changed."
-  (dolist (id ids) (org-glance-property-index--entry graph id))
-  (org-glance-property-index--flush-if-dirty graph))
+  (let ((org-glance-graph--family-components
+         (or org-glance-graph--family-components
+             (and (cdr ids) (make-hash-table :test #'equal)))))
+    (dolist (id ids) (org-glance-property-index--entry graph id))
+    (org-glance-property-index--flush-if-dirty graph)))
 
 (cl-defun org-glance-property-index:keys (graph ids)
   "Return the sorted union of candidate drawer keys across IDS in GRAPH.

@@ -1,0 +1,23 @@
+#+TITLE: The two migrators publish different owners for identical legacy bytes
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+When the directory and stored Headline ID differ in ASCII case, converting one legacy file independently in each client creates two different roots.
+An unrelated stored ID can also be published under the physical spelling.
+
+* Reproduction
+1. Put a Headline titled =Alpha= and an =ORG_GLANCE_ID= drawer entry of =Article-case= in =.org-glance/data/ar/ticle-case/data.org=.
+2. Run =org-glance-graph:migrate-versions= on one temporary copy and Glance =migrate-versions= on another.
+3. Compare the =headline= and =id= fields in the two resulting =meta.json= files.
+4. Expect both clients to publish =Article-case= and =bc904d06-6d8d-56b0-b222-8042db856ba9=.
+5. Without an ID, expect the directory spelling to remain the owner.
+6. With an unrelated ID, expect refusal and preservation of the original file.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] passes the directory spelling to the legacy migrator.
+The compatibility vector =org-glance-test:family-case-fresh-migration= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] instead produced =article-case= and =b1508618-e1f9-5da1-a371-c1993fa8a9bb=.
+
+* Resolution
+Explicit conversion checks the first Headline ID against the directory and preserves the exact matching owner.
+The compatibility vector now yields =bc904d06-6d8d-56b0-b222-8042db856ba9= in both clients.

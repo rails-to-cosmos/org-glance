@@ -2,6 +2,116 @@
 
 (require 'test-helpers)
 
+(ert-deftest org-glance-test:family-case-retry-migration ()
+  "Retrying a migration must not publish the same bytes under a second owner."
+  (dolist (residue '("data.org" "versions/.version-legacy-retry/data.org"))
+    (org-glance-test:with-graph graph
+      (let* ((id "Article")
+             (dir (f-join (org-glance-graph:data-path graph) "ar" "ticle"))
+             (doc (org-glance-test:org-with-id "* First" id)))
+        (org-glance-test:write (f-join dir "data.org") doc)
+        (org-glance-version:migrate-legacy dir id)
+        (let ((inventory (org-glance-version:inventory dir)))
+          (org-glance-test:write (f-join dir residue) doc)
+          (org-glance-graph:migrate-versions graph)
+          (should (equal inventory (org-glance-version:inventory dir)))
+          (should-not (file-exists-p (f-join dir residue)))
+          (should (equal doc (org-glance-graph:get-content graph id))))))))
+
+(ert-deftest org-glance-test:family-case-warm-legacy-conflict ()
+  "A warm census cannot ignore a conflicting legacy-only directory."
+  (org-glance-test:with-graph graph
+    (let* ((data (org-glance-graph:data-path graph))
+           (id "abMixed")
+           (dir (f-join data "ab" "mixed"))
+           (other (if (file-name-case-insensitive-p data)
+                      (org-glance-graph:local-data-path graph)
+                    data)))
+      (org-glance-version:write-snapshot
+       dir id nil "glance" (org-glance-test:org-with-id "* First" id))
+      (org-glance-cache:rebuild graph)
+      (org-glance-test:write (f-join other "ab" "Mixed" "data.org")
+                             (org-glance-test:org-with-id "* Other" id))
+      (should-error (org-glance-cache:refresh graph))
+      (should (equal "First" (org-glance-headline-metadata:title
+                              (org-glance-graph:live-meta graph id)))))))
+
+(ert-deftest org-glance-test:family-case-fresh-migration ()
+  "Both clients derive the same immutable root from a legacy Headline."
+  (org-glance-test:with-graph graph
+    (let* ((dir (f-join (org-glance-graph:data-path graph) "ar" "ticle-case"))
+           (doc (org-glance-test:org-with-id "* Alpha" "Article-case")))
+      (org-glance-test:write (f-join dir "data.org") doc)
+      (should (equal doc (org-glance-graph:get-content graph "article-case")))
+      (should (= 1 (org-glance-graph:migrate-versions graph)))
+      ;; Glance migrate-versions on this exact document and directory.
+      (should (equal '("bc904d06-6d8d-56b0-b222-8042db856ba9")
+                     (org-glance-version:inventory dir)))
+      (should (equal doc (org-glance-graph:get-content graph "Article-case")))
+      (should-not (org-glance-graph:get-content graph "article-case")))))
+
+(ert-deftest org-glance-test:family-case-migration-without-id ()
+  "A legacy document without an ID keeps the directory spelling."
+  (org-glance-test:with-graph graph
+    (let ((dir (f-join (org-glance-graph:data-path graph) "Ar" "ticle-case")))
+      (org-glance-test:write (f-join dir "data.org") "* Alpha\n")
+      (should (= 1 (org-glance-graph:migrate-versions graph)))
+      (should (equal "* Alpha\n" (org-glance-graph:get-content graph "Article-case"))))))
+
+(ert-deftest org-glance-test:family-case-migration-unrelated-id ()
+  "An unrelated ID cannot be published under the directory spelling."
+  (org-glance-test:with-graph graph
+    (let* ((dir (f-join (org-glance-graph:data-path graph) "ar" "ticle-case"))
+           (doc (org-glance-test:org-with-id "* Alpha" "Other"))
+           (file (f-join dir "data.org")))
+      (org-glance-test:write file doc)
+      (should-error (org-glance-graph:migrate-versions graph))
+      (should (equal doc (f-read-text file 'utf-8)))
+      (should-not (org-glance-version:inventory dir)))))
+
+(ert-deftest org-glance-test:family-case-invalid-migration-history ()
+  "An unreadable, unsupported or foreign event cannot authorize conversion."
+  (dolist (existing '(foreign corrupt unsupported))
+    (org-glance-test:with-graph graph
+      (let* ((dir (org-glance-graph:headline-data-path graph "article"))
+             (doc (org-glance-test:org-with-id "* First" "article"))
+             (legacy (f-join dir "data.org"))
+             (snapshot (org-glance-version:write-snapshot
+                        dir "other" nil "glance"
+                        (org-glance-test:org-with-id "* Other" "other")))
+             (meta (f-join (org-glance-version:directory snapshot) "meta.json")))
+        (pcase existing
+          ('corrupt (org-glance-test:write meta "{"))
+          ('unsupported (org-glance-test:write meta "{\"version\":3}")))
+        (org-glance-test:write legacy doc)
+        (should-error (org-glance-graph:migrate-versions graph))
+        (should (equal doc (f-read-text legacy 'utf-8)))
+        (should (equal (list (org-glance-version:id snapshot))
+                       (org-glance-version:inventory dir)))))))
+
+(ert-deftest org-glance-test:family-case-recovery-with-new-legacy-file ()
+  "Recovery must not publish a concurrent replacement under the claim's ID."
+  (org-glance-test:with-graph graph
+    (let* ((dir (org-glance-graph:headline-data-path graph "article"))
+           (claim (f-join dir "versions" ".version-legacy-retry" "data.org"))
+           (legacy (f-join dir "data.org"))
+           (replacement (org-glance-test:org-with-id "* Changed" "Other"))
+           (migrate (symbol-function 'org-glance-version:migrate-legacy)))
+      (org-glance-test:write claim (org-glance-test:org-with-id "* First" "article"))
+      (cl-letf (((symbol-function 'org-glance-version:migrate-legacy)
+                 (lambda (&rest args)
+                   (org-glance-test:write legacy replacement)
+                   (apply migrate args))))
+        ;; Either refuse or recover the original claim alone.
+        (condition-case nil (org-glance-graph:migrate-versions graph)
+          (user-error nil)
+          (org-glance-version-migration-pending nil)))
+      (should (equal replacement (f-read-text legacy 'utf-8)))
+      (should-not (file-exists-p
+                   (org-glance-version:path
+                    dir (org-glance-version:legacy-id
+                         "article" (secure-hash 'sha256 replacement))))))))
+
 (ert-deftest org-glance-test:migrate-detect ()
   "Legacy .metadata.el files are detected; backed-up .bak files are not."
   (with-temp-directory dir

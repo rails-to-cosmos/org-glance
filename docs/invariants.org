@@ -883,6 +883,11 @@ today, up from 50.
     both roots is a storage conflict. Reads and later writes retain the
     established root. Canonical published events or a legacy payload establish ownership; empty and staging-only directories do not. A complete census reuses each observed event inventory through projection. Portable checkpoints omit local authority paths and derived rows. Pinned by =local-family-is-searchable-and-keeps-its-authority=, =duplicate-storage-authority-is-refused=, =shard-directory-does-not-own-its-prefix-id= and =local-family-creation-beside-portable-shards=.
 
+    Compare only ASCII case within each root and keep the exact owner from the immutable envelope.
+    An occupied spelling with competing owners or physical locations stops the census.
+    A physical move changes the cache evidence even when the immutable event names stay the same.
+    Pinned by =family-case-local-append=, =family-case-separate-authorities= and =family-case-warm-rename=.
+
 * Confidential extraction
 
 47. Report extraction success only after publication acknowledgement. Extraction and confidential paste bypass the kill ring.

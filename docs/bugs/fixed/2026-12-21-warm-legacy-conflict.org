@@ -1,0 +1,21 @@
+#+TITLE: Warm refresh overlooks an occupied legacy directory
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+Refreshing a graph can accept a new conflicting legacy directory even though a full census would reject it.
+A subsequent point read can then disagree with the committed Row.
+
+* Reproduction
+1. Write a Snapshot for =abMixed= below portable =ab/mixed= and rebuild.
+2. On case-sensitive storage, create a legacy file for the same owner at portable =ab/Mixed/data.org=.
+3. On case-insensitive storage, use the local data root for the competing =ab/Mixed/data.org=.
+4. Run =org-glance-cache:refresh= and expect refusal with the last verified Row still available.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1355-L1372][src/data/org-glance-cache.el:1355]] filters out legacy-only locations when the caller requests immutable families.
+The regression =org-glance-test:family-case-warm-legacy-conflict= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] observed successful refresh on both Linux and macOS.
+
+* Resolution
+Warm discovery checks occupied legacy locations for conflicts before filtering the list of families to refresh.
+The previous projection remains readable on failure.

@@ -1,0 +1,20 @@
+#+TITLE: Distinct owners in independent roots block each other's put notices
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+A portable and a local Headline differing only in ASCII case can both be discoverable while neither change-log cursor advances.
+
+* Reproduction
+1. Publish =Article= in portable =Ar/ticle= and =article= in local =ar/ticle=.
+2. Encode a put notice for each exact owner and event.
+3. Consume the two corresponding segments and inspect the SQLite cursors and titles.
+4. Expect both offsets to reach the end of their records and each title to come from its own root.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L368-L382][src/data/org-glance-cache.el:368]] checks both storage authorities before committing a notice.
+The regression =org-glance-change-log-wire-family-case-independent-puts= in [[file:../../../test/test-change-log.el][test/test-change-log.el]] measured both offsets at 61 on the Linux baseline and both absent after the initial ownership repair.
+
+* Resolution
+Change-log replay distinguishes a different verified owner from unresolved storage.
+Both independent updates advance their cursors while duplicate exact owners and linked destinations still block replay.

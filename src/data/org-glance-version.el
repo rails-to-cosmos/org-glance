@@ -27,6 +27,9 @@
 (defvar org-glance-version--payloads nil
   "Attribute-guarded payloads shared within one write operation.")
 
+(defvar org-glance-version--inventories nil
+  "Stamped event-directory inventories shared within one operation.")
+
 (defvar org-glance-version--observed-paths nil
   "Read-time source stamps collected for the current family observation.")
 
@@ -50,7 +53,7 @@
   (when org-glance-version--observed-paths
     (org-glance-version--record-path path (org-glance-version--payload-attributes-at path))))
 
-(cl-defstruct org-glance-version--payload attributes contents text digest)
+(cl-defstruct org-glance-version--payload attributes contents text digest envelope)
 
 (defun org-glance-version--make-payload (bytes attributes)
   "Decode exact BYTES and attach their digest and source ATTRIBUTES."
@@ -61,19 +64,24 @@
      :text (if (equal contents text) contents text)
      :digest (secure-hash 'sha256 bytes))))
 
+(defun org-glance-version--payload-stamp (attributes)
+  "Return the identity and mutation stamp from ATTRIBUTES, or nil if absent."
+  (when attributes
+    (list (file-attribute-size attributes)
+          (file-attribute-modification-time attributes)
+          (file-attribute-status-change-time attributes)
+          (file-attribute-inode-number attributes)
+          (file-attribute-device-number attributes))))
+
 (defun org-glance-version--payload-attributes-at (path)
-  "Return PATH's identity and mutation stamp, excluding access time."
-  (if (file-symlink-p path)
-      (progn
-        (when org-glance-version--observed-paths
-          (setq org-glance-version--observed-symlink t))
-        nil)
-    (when-let* ((attributes (file-attributes path)))
-      (list (file-attribute-size attributes)
-            (file-attribute-modification-time attributes)
-            (file-attribute-status-change-time attributes)
-            (file-attribute-inode-number attributes)
-            (file-attribute-device-number attributes)))))
+  "Return PATH's stamp and mark a symlink source as non-reusable."
+  (let ((attributes (file-attributes path)))
+    (if (stringp (file-attribute-type attributes))
+        (progn
+          (when org-glance-version--observed-paths
+            (setq org-glance-version--observed-symlink t))
+          nil)
+      (org-glance-version--payload-stamp attributes))))
 
 (defun org-glance-version--observation-key (directory headline)
   "Return DIRECTORY and HEADLINE's operation-local observation key."
@@ -99,8 +107,7 @@
                    (not (equal attributes (org-glance-version--payload-attributes-at path))))
           (error "Snapshot changed while reading %s" path))
         (org-glance-version--record-path path attributes)
-        (when (and attributes org-glance-version--payloads
-                   (equal attributes (org-glance-version--payload-attributes-at path)))
+        (when (and attributes org-glance-version--payloads)
           (puthash path payload org-glance-version--payloads))
         payload))))
 
@@ -117,10 +124,10 @@ With EXHAUSTIVE, compare every recorded source stamp."
          (and proof
               (cl-loop for path being the hash-keys of proof
                        using (hash-values stamp)
-                       always (and (not (file-symlink-p path))
-                                   (equal stamp
-                                          (org-glance-version--payload-attributes-at
-                                           path))))))))
+                       always (let ((attributes (file-attributes path)))
+                                (and (not (stringp (file-attribute-type attributes)))
+                                     (equal stamp
+                                            (org-glance-version--payload-stamp attributes)))))))))
 
 (defun org-glance-version--frontier-proof (observation)
   "Return OBSERVATION's recorded root, legacy and structural leaf stamps."
@@ -227,7 +234,7 @@ With EXHAUSTIVE, compare every recorded source stamp."
 (cl-defun org-glance-version--version-event-p (version)
   (memq (org-glance-version:kind version) '(snapshot tombstone)))
 
-(cl-defun org-glance-version--candidate (dir headline raw payload)
+(cl-defun org-glance-version--candidate (dir headline raw)
   "Decode structurally local RAW metadata at DIR for HEADLINE."
   (when (and (listp raw) (integerp (plist-get raw :version))
              (> (plist-get raw :version) 2))
@@ -255,7 +262,7 @@ With EXHAUSTIVE, compare every recorded source stamp."
                        :message-seal-sha256
                        (when (plist-member raw :messageSealSha256)
                          (or (plist-get raw :messageSealSha256) :invalid)))))
-        (when (and (memq schema '(1 2)) kind (stringp id)
+        (when (and (memq schema '(1 2)) kind (stringp id) (stringp headline)
                    (equal headline (plist-get raw :headline))
                    (equal (f-filename dir) id)
                    (stringp (org-glance-version:created version))
@@ -275,8 +282,6 @@ With EXHAUSTIVE, compare every recorded source stamp."
                            (cl-every (lambda (target) (member target observed)) targets)
                            (cl-some (lambda (leaf) (not (member leaf targets)))
                                     observed)))))
-          (setf (org-glance-version:valid version)
-                (org-glance-version--valid-content-p version payload))
           version))
     (error nil)))
 
@@ -464,7 +469,21 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
 (cl-defun org-glance-version:inventory (headline-dir)
   "Return HEADLINE-DIR's published immutable event-directory names."
   (let* ((root (f-join headline-dir "versions"))
-         (parent (file-name-directory (directory-file-name (expand-file-name headline-dir))))
+         (cache (and (not (equal org-glance-version--recovering-legacy headline-dir))
+                     org-glance-version--inventories))
+         (stamp (and cache (org-glance-storage--record-stamp root)))
+         (held (and stamp (gethash root cache))))
+    (if (and held (equal stamp (car held))) (cdr held)
+      (let ((inventory (org-glance-version--scan-inventory headline-dir root)))
+        (when stamp
+          (unless (equal stamp (org-glance-storage--record-stamp root))
+            (user-error "Headline inventory changed while reading %s" headline-dir))
+          (puthash root (cons stamp inventory) cache))
+        inventory))))
+
+(defun org-glance-version--scan-inventory (headline-dir root)
+  "List published immutable events of HEADLINE-DIR below ROOT."
+  (let* ((parent (file-name-directory (directory-file-name (expand-file-name headline-dir))))
          (shared (equal (file-name-nondirectory (directory-file-name parent)) "data")))
     (when (f-directory? root)
       (sort
@@ -489,17 +508,32 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
                 (f-directories root)))
        #'string<))))
 
+(defun org-glance-version--stored-envelope (directory)
+  "Read and validate the event envelope in DIRECTORY without its payload."
+  (when-let* ((payload (condition-case nil
+                         (org-glance-version--read-payload (f-join directory "meta.json"))
+                       (error nil))))
+    (cdr (or (org-glance-version--payload-envelope payload)
+             (setf (org-glance-version--payload-envelope payload)
+                   (cons t
+                         (when-let* ((raw (condition-case nil
+                                              (json-parse-string
+                                               (org-glance-version--payload-text payload)
+                                               :object-type 'plist :array-type 'list
+                                               :null-object nil :false-object nil)
+                                            (error nil))))
+                           (org-glance-version--candidate
+                            directory (and (listp raw) (plist-get raw :headline))
+                            raw))))))))
+
 (defun org-glance-version--read-candidate (dir headline payload)
-  "Read DIR's event envelope for HEADLINE and verify it against PAYLOAD."
-  (let* ((meta (f-join dir "meta.json"))
-         (raw (condition-case nil
-                  (json-parse-string
-                   (org-glance-version--payload-text
-                    (org-glance-version--read-payload meta))
-                   :object-type 'plist :array-type 'list
-                   :null-object nil :false-object nil)
-                (error nil))))
-    (when raw (org-glance-version--candidate dir headline raw payload))))
+  "Read DIR's event for exact HEADLINE and verify it against PAYLOAD."
+  (when-let* ((envelope (org-glance-version--stored-envelope dir))
+              ((equal headline (org-glance-version:headline envelope)))
+              (version (copy-org-glance-version envelope)))
+    (setf (org-glance-version:valid version)
+          (org-glance-version--valid-content-p version payload))
+    version))
 
 (cl-defun org-glance-version--observe-directories
     (headline-dir headline inventory directories)
@@ -682,19 +716,40 @@ Refuse publication if CLAIM differs from EXPECTED-DIGEST when supplied."
 (defconst org-glance-version--unsafe-migration-path-format
   "Unsafe legacy migration path: %s")
 
-(cl-defun org-glance-version:migrate-legacy (headline-dir headline &key expected-digest)
+(defun org-glance-version--legacy-claims (root)
+  "Return the pending legacy claim directories under event ROOT."
+  (when (file-directory-p root)
+    (cl-remove-if-not
+     #'org-glance-version--legacy-claim-p
+     (directory-files root t (concat "\\`" org-glance-version--legacy-claim-prefix)))))
+
+(defun org-glance-version--validate-migration-history (directory headline)
+  "Refuse unreadable or foreign immutable events for HEADLINE in DIRECTORY."
+  (let ((org-glance-version--recovering-legacy directory))
+    (dolist (event (org-glance-version:inventory directory))
+      (unless (equal headline
+                     (when-let* ((entry (org-glance-version--stored-envelope
+                                         (org-glance-version:path directory event))))
+                       (org-glance-version:headline entry)))
+        (user-error "Invalid migration event %s for headline %s" event headline)))))
+
+(cl-defun org-glance-version:migrate-legacy
+    (headline-dir headline &key expected-digest expected-sources)
   "Claim HEADLINE's legacy data atomically, then publish deterministic roots.
 EXPECTED-DIGEST restricts migration to one previously observed source.
+EXPECTED-SOURCES pairs observed source directories with their digests.
 Return the last root.  Interrupted claims remain recoverable in HEADLINE-DIR."
   (let* ((data (f-join headline-dir "data.org"))
          (root (f-join headline-dir "versions"))
-         (claims (and (file-directory-p root)
-                      (cl-remove-if-not
-                       #'org-glance-version--legacy-claim-p
-                       (directory-files root t
-                                        (concat "\\`" org-glance-version--legacy-claim-prefix)))))
-         version)
-    (when (or claims (file-regular-p data))
+         (claims (org-glance-version--legacy-claims root))
+         (sources (if (file-regular-p data) (cons headline-dir claims) claims))
+         new-claim version)
+    (when expected-sources
+      (unless (and (= (length sources) (length expected-sources))
+                   (cl-every (lambda (source) (assoc source expected-sources)) sources))
+        (user-error org-glance-version:save-refused-format headline))
+      (org-glance-version--validate-migration-history headline-dir headline))
+    (when sources
       (when (and claims expected-digest)
         (signal 'org-glance-version-migration-pending (list headline-dir)))
       (when (file-symlink-p root)
@@ -707,10 +762,18 @@ Return the last root.  Interrupted claims remain recoverable in HEADLINE-DIR."
       (when (file-regular-p data)
         (when (file-symlink-p data)
           (error org-glance-version--unsafe-migration-path-format data))
-        (push (org-glance-version--claim-legacy data root) claims))
+        (when (and expected-sources (not (assoc headline-dir expected-sources)))
+          (user-error org-glance-version:save-refused-format headline))
+        (setq new-claim (org-glance-version--claim-legacy data root))
+        (push new-claim claims))
       (dolist (claim claims)
-        (setq version (org-glance-version--publish-legacy-claim
-                       headline-dir headline claim :expected-digest expected-digest))))
+        (when expected-sources
+          (org-glance-version--validate-migration-history headline-dir headline))
+        (let ((digest (or expected-digest
+                          (cdr (assoc (if (equal claim new-claim) headline-dir claim)
+                                      expected-sources)))))
+          (setq version (org-glance-version--publish-legacy-claim
+                         headline-dir headline claim :expected-digest digest)))))
     version))
 
 (cl-defun org-glance-version:leaves (versions)

@@ -1,0 +1,21 @@
+#+TITLE: Preserve Headline ownership across family path spelling changes
+#+STATUS: done
+#+DATE: 2026-12-21
+
+A legacy =data.org= under =ar/ticle-case= can name =Article-case=.
+Two clients converting the same bytes with different owners will derive different roots.
+A directory-only census can then hide one client's History.
+
+Extend the [[file:2026-12-08-share-checkpoint-and-family-observations.done.org][shared family traversal]] with an ASCII comparison key scoped to one storage root.
+Use the physical directory for file access and require one exact owner from matching event envelopes.
+Keep exact equality for event admission, parent links, log verification and writes.
+Ambiguous locations or owners stop reconciliation while the previous projection remains readable.
+Recheck old cache evidence on upgrade because even unchanged files can yield a different owner.
+
+Before conversion a legacy-only family remains readable by its path.
+On explicit conversion, preserve the first Headline's ID when its key matches the path, retain the path spelling if the ID is absent and reject an unrelated ID.
+Recover interrupted publication against the same immutable root.
+The [[file:../system-design/2026-12-21-family-path-spelling.md][walkthrough]] describes recovery and [[file:../../test/test-migrate.el][the compatibility vector]] pins the root derived by Glance.
+
+Changing existing identifiers would also require rewriting references and accommodating offline clients.
+This decision leaves both the stored identifiers and directory names in place.

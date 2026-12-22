@@ -1,0 +1,21 @@
+#+TITLE: A Git replacement leaves two owners current for one physical directory
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+Replacing an immutable family in one clean Git transition can leave its previous owner marked current alongside the new owner.
+
+* Reproduction
+1. Commit a Snapshot for =Article-case= below =ar/ticle-case= and reconcile the clean graph.
+2. Remove that directory and write an independent Snapshot for =article-case= at the same physical path.
+3. Commit both changes together and reconcile again.
+4. Expect both admitted events retained independently, with only the new owner holding a current inventory proof.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1439-L1461][src/data/org-glance-cache.el:1439]] derives affected families from Git paths.
+The regression =org-glance-test:family-case-clean-git-replacement= in [[file:../../../test/test-cache.el][test/test-cache.el]] found both owners still current on Linux and macOS.
+Forcing a complete census invalidated the prior proof and retained both event IDs.
+
+* Resolution
+Clean Git reconciliation includes the previously indexed owners as well as current owners for each affected comparison key.
+The old proof becomes stale and only the new event remains current.

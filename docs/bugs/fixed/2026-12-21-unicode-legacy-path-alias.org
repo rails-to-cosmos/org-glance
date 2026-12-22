@@ -1,0 +1,22 @@
+#+TITLE: A filesystem alias can expose another legacy Headline during ASCII matching
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+The first discovery candidate returned the legacy =abÅ= document for =abå= on case-insensitive APFS.
+The baseline correctly returned nil.
+
+* Reproduction
+1. On a case-insensitive volume write a legacy document to =.org-glance/data/ab/Å/data.org=.
+2. Request =abå= through =org-glance-graph:get-content=.
+3. Expect no content for that ID, even when the filesystem resolves the path.
+
+* Evidence
+The first candidate's =org-glance-graph--headline-data-path= in =src/data/org-glance-graph.el= returned the constructed spelling after failing to match a directory entry by ASCII key.
+The filesystem resolved that fallback as an alias.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L864-L878][original exact component checks at src/data/org-glance-graph.el:864]] guarded against this.
+The regression is =org-glance-test:family-case-unicode-legacy= in [[file:../../../test/test-graph.el][test/test-graph.el]].
+
+* Resolution
+Lookup compares physical names using ASCII letters only.
+The test passes on both case-sensitive and case-insensitive filesystems.

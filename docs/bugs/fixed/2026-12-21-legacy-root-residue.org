@@ -1,0 +1,21 @@
+#+TITLE: A published migration root can look like two different owners
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+An interruption between publishing a deterministic root and removing the legacy file leaves two byte-identical copies.
+An initial discovery repair treated the directory spelling as a competing owner even when the immutable event accounted for those exact bytes.
+
+* Reproduction
+1. Publish =Article= in =ar/ticle= with =org-glance-version:migrate-legacy=.
+2. Restore the original =data.org= bytes next to =versions/= and rebuild.
+3. Expect the original owner once and leave the compatibility file intact.
+4. Change the compatibility file to contain a different owner and expect refusal.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-version.el#L648-L697][src/data/org-glance-version.el:653]] computes the root from the exact owner and digest before removing the legacy file.
+The first discovery candidate rejected the identical copy in =org-glance-test:family-case-published-legacy-root= in [[file:../../../test/test-version.el][test/test-version.el]].
+
+* Resolution
+A byte-identical copy with a verified deterministic root retains its original owner.
+Conflicting bytes in the alternate spelling still stop the census.

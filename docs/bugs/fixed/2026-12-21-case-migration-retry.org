@@ -1,0 +1,21 @@
+#+TITLE: Retrying migration publishes a second root under the directory spelling
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+An interrupted migration leaves a verified immutable Snapshot and the same bytes in a legacy file or pending claim.
+Retrying =org-glance-graph:migrate-versions= can publish those bytes again under the directory spelling and leave the family with two owners.
+
+* Reproduction
+1. Publish a migration root for =Article= in =ar/ticle= with =org-glance-version:migrate-legacy=.
+2. Restore the original bytes at =data.org= or =versions/.version-legacy-retry/data.org=.
+3. Run =org-glance-graph:migrate-versions= and inspect the event inventory.
+4. Expect the original event alone, the verified residue removed and =Article= readable.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] passes the directory spelling to the legacy migrator.
+The regression =org-glance-test:family-case-retry-migration= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] found =b2f912c7-ff2f-5c5e-8993-c67ab8aebd0c= alongside the original =7b6703fd-9e3f-5fa6-9fce-9a8b98601dfe=.
+
+* Resolution
+Retry uses the verified owner for both a legacy file and a pending claim.
+The two retry cases leave one event and remove the matching residue.

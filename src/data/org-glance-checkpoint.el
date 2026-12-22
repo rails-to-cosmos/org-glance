@@ -388,8 +388,7 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
                                        ((equal digest (secure-hash 'sha256 bytes)))
                                        (version (org-glance-version--candidate
                                                  directory id
-                                                 (org-glance-checkpoint--decode bytes)
-                                                 nil)))
+                                                 (org-glance-checkpoint--decode bytes))))
                              (equal envelope (org-glance-cache--event-envelope version)))))
             (error "Org-glance: checkpoint event changed: %s" path))
           (puthash (cons id event) source-digest events)))

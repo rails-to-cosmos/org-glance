@@ -38,6 +38,25 @@
       (should (equal before (org-glance-version:inventory dir)))
       (should (equal bytes (mapcar #'f-read-bytes files))))))
 
+(ert-deftest org-glance-test:family-case-published-legacy-root ()
+  "An identical legacy file does not create another owner after publication."
+  (org-glance-test:with-graph graph
+    (let* ((id "Article")
+           (dir (f-join (org-glance-graph:data-path graph) "ar" "ticle"))
+           (legacy (f-join dir "data.org"))
+           (doc (org-glance-test:org-with-id "* First" id)))
+      (org-glance-test:write legacy doc)
+      (org-glance-version:migrate-legacy dir id)
+      (org-glance-test:write legacy doc)
+      (org-glance-cache:rebuild graph)
+      (should (equal dir (org-glance-graph:headline-data-path graph id)))
+      (should (equal (list id) (mapcar #'org-glance-headline-metadata:id
+                                       (org-glance-graph:headlines graph))))
+      (should-not (org-glance-graph:get-content graph "article"))
+      (should (equal doc (f-read-text legacy 'utf-8)))
+      (org-glance-test:write legacy (org-glance-test:org-with-id "* Other" "article"))
+      (should-error (org-glance-cache:rebuild graph)))))
+
 (ert-deftest org-glance-test:peer-message-refuses-content-write ()
   (org-glance-test--peer-message-refusal
    org-glance-test--peer-message-seal
