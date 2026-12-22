@@ -128,6 +128,15 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
     Materialize, Open link and Overview read one committed SQLite generation via =org-glance-cache:headlines= or =org-glance-cache:headline=. Treat a miss as final for that generation.
     An isolated batch Emacs reconciles the cache. Interactive reads never scan the full WAL, enter maintenance, fold notifications or retry after maintenance.
 
+    A synchronized =.org-glance/cache-epoch.json= requests one full reconstruction per private cache.
+    A successful rebuild records the requested UUID with its projection and retains admitted recovery evidence.
+    A failed rebuild leaves the previous receipt in place for retry.
+    With 100 single-Snapshot families on macOS arm64 and Emacs 31.2, 12 alternating pairs against =611ebb65= gave median rebuild 375.99 → 379.04 ms and warm refresh 0.69 → 0.99 ms.
+    Writing a fresh request before refresh took the next refresh to 247.46 ms with 100 payload reads, then 1.23 ms with zero payload reads on reuse.
+    Each rebuild and requested refresh collected once, with median aggregate GC time 18.73 and 21.14 ms respectively, and neither warm path collected.
+    Emacs reports aggregate GC time here, with no per-generation pause maximum.
+    Five quick process pairs with three samples each preserved work counts for graph, readers and Material and all available graph and reader fingerprints.
+
 11. *Never clobber unsaved edits.*  Any operation rewriting a blob open in a modified
     buffer must =user-error= or skip that row (=org-glance-material--replace-headline=,
     =:retag= — its =user-error= trapped by the table's =org-glance-table--act-deltag=,

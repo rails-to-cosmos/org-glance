@@ -1,0 +1,29 @@
+#+TITLE: Carry one cache rebuild request across disconnected clients
+#+DATE: 2026-12-22
+
+Status: *done*.
+
+* Decision
+
+A conversion can leave another checkout with stale indexes and a valid
+schema. A transient notice cannot reach every disconnected machine.
+
+Keep one synchronized =.org-glance/cache-epoch.json= at the graph root.
+Use UTF-8 JSON with a format version of 1, an opaque UUID named =epoch=
+and a nonempty =reason=. Writers generate a new UUID for each request.
+A migration that changes files and the Glance invalidation command publish
+requests. Publish the marker and the migrated files together.
+
+Record the UUID in the private SQLite transaction that publishes a
+[[file:2026-11-12-cache-rebuild-and-freshness.done.org][complete reconstruction]].
+A reader compares identities for equality. No ordering, wall clock, schema
+migration or replay of intermediate requests is needed. Leave the marker in
+place for other readers. A local repair keeps the graph request unchanged.
+
+* Recovery
+
+Preserve the previous generation on failure. Resolve a conflicted marker
+before issuing another request. A rollback must publish a new UUID even
+if it restores an older marker. See the [[file:../guide.org::*Request a rebuild on other computers][operator procedure]].
+
+The [[file:../system-design/2026-12-22-cache-rebuild-epoch.md][walkthrough]] follows a request through interactive startup and background reconciliation.

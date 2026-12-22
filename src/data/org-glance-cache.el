@@ -1700,7 +1700,8 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
           (setq org-glance-cache--publication-check
                 (lambda ()
                   (unless (org-glance-cache--directory-proof-current-p proof)
-                    (error "org-glance: source inventory changed before publication")))))
+                    (signal 'org-glance-cache-rebuild-raced
+                            '("source inventory changed before publication"))))))
         (puthash graph proof org-glance-cache--inventory-directory-proofs)
         (org-glance-cache--persist-inventory-proof graph proof)
         (org-glance-cache--with-db
@@ -1754,7 +1755,8 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
          (lambda ()
            (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
              (error "%s" org-glance-cache--generation-changed-message))
-           (when (and log-census org-glance-cache--publication-check)
+           (when (and log-census (not (eq log-census 'rebuild))
+                      org-glance-cache--publication-check)
              (funcall org-glance-cache--publication-check))
            (let ((objects
                   (sqlite-select
@@ -1781,7 +1783,9 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
            (sqlite-execute
             db (format "PRAGMA user_version=%d" org-glance-cache:version))
            (when (sqlite-select db "PRAGMA foreign_key_check")
-             (error "org-glance: published SQLite foreign-key failure")))))
+             (error "org-glance: published SQLite foreign-key failure"))
+           (when (and (eq log-census 'rebuild) org-glance-cache--publication-check)
+             (funcall org-glance-cache--publication-check)))))
     (sqlite-execute db "PRAGMA foreign_keys=ON")
     (sqlite-execute db "DETACH DATABASE cache_stage")))
 
@@ -1812,6 +1816,15 @@ Call HOOK after validation and before publication when non-nil."
                    org-glance-graph:list))
       (sqlite-close db))))
 
+(defconst org-glance-cache--receipt-schema
+  "CREATE TABLE IF NOT EXISTS %scache_rebuild_receipt(singleton INTEGER PRIMARY KEY CHECK(singleton=1), epoch TEXT NOT NULL)"
+  "SQL format for the cache rebuild receipt with an optional schema qualifier.")
+
+(defun org-glance-cache--read-rebuild-receipt (db)
+  "Return DB's applied graph rebuild epoch, or nil."
+  (when (sqlite-select db "SELECT name FROM sqlite_master WHERE type='table' AND name='cache_rebuild_receipt'")
+    (caar (sqlite-select db "SELECT epoch FROM cache_rebuild_receipt WHERE singleton=1"))))
+
 (cl-defun org-glance-cache--seed-rebuild-stage (db stage)
   "Create fresh STAGE from DB's admitted family recovery evidence."
   (let ((fresh (sqlite-open stage)))
@@ -1831,6 +1844,10 @@ Call HOOK after validation and before publication when non-nil."
             (sqlite-execute
              db (format "INSERT INTO rebuild_stage.%s SELECT * FROM main.%s"
                         table table))))
+        (when-let* ((epoch (org-glance-cache--read-rebuild-receipt db)))
+          (sqlite-execute db (format org-glance-cache--receipt-schema "rebuild_stage."))
+          (sqlite-execute db "INSERT INTO rebuild_stage.cache_rebuild_receipt VALUES(1,?)"
+                          (vector epoch)))
         (sqlite-execute db "UPDATE rebuild_stage.headline_family SET verified=0"))
     (sqlite-execute db "DETACH DATABASE rebuild_stage")))
 
@@ -1951,31 +1968,115 @@ Preserve admitted evidence; reconstruct pre-configuration projections."
     (funcall org-glance-cache--recovery-phase-hook 'after-publication))
   (org-glance-graph--invalidate-cache graph))
 
+(define-error 'org-glance-cache-rebuild-raced
+  "Source state or requested cache epoch changed during rebuild")
+
+(defconst org-glance-cache--rebuild-attempts 3
+  "Maximum attempts to publish a cache rebuild from a stable observation.")
+
+(defun org-glance-cache--applied-rebuild-epoch (graph)
+  "Return GRAPH's last applied request from its private database."
+  (let ((path (org-glance-cache:path graph)))
+    (when (file-exists-p path)
+      (let ((db (sqlite-open path)))
+        (unwind-protect
+            (org-glance-cache--read-rebuild-receipt db)
+          (sqlite-close db))))))
+
+(defun org-glance-cache--rebuild-state (graph)
+  "Return GRAPH's requested and applied epochs, checking for a lost marker."
+  (let ((requested (org-glance-graph--requested-cache-epoch graph))
+        (applied (org-glance-cache--applied-rebuild-epoch graph)))
+    (when (and applied (null requested))
+      (error "Cache epoch missing for %s; restore the marker or run glance cache invalidate"
+             (org-glance-graph:directory graph)))
+    (cons requested applied)))
+
+(defun org-glance-cache:apply-rebuild-request (graph)
+  "Apply GRAPH's outstanding rebuild request and return non-nil on publication."
+  (unless (or org-glance-cache--staging-path
+              (memq graph org-glance-cache--rebuilds))
+    (org-glance-cache--process-rebuild graph nil)))
+
 (cl-defun org-glance-cache:rebuild (graph)
-  "Rebuild GRAPH's private cache from canonical files with a fresh schema.
-Retain admitted recovery evidence and publish atomically (invariant 35).
-Return the number of searchable rows; leave the live cache intact on failure."
+  "Rebuild GRAPH's private cache and return its number of searchable rows.
+Retain admitted evidence and leave the prior generation intact on failure."
   (when org-glance-cache--staging-path
     (user-error "Cannot rebuild the cache inside a staged publication"))
+  (org-glance-cache--process-rebuild graph t))
+
+(defun org-glance-cache--process-rebuild (graph force)
+  "Apply GRAPH's pending epoch, including a local rebuild when FORCE is set."
+  (cl-loop for attempt from 1 to org-glance-cache--rebuild-attempts
+           for (requested . applied) = (org-glance-cache--rebuild-state graph)
+           do
+           (unless (or force (not (equal requested applied)))
+             (cl-return nil))
+           (message "org-glance: cache rebuild attempt %d/%d (requested %s, applied %s)"
+                    attempt org-glance-cache--rebuild-attempts requested applied)
+           (condition-case err
+               (cl-return (org-glance-cache--rebuild-to-epoch graph requested applied))
+             (error
+              (message "org-glance: cache rebuild attempt %d/%d (requested %s, applied %s): %s"
+                       attempt org-glance-cache--rebuild-attempts requested applied
+                       (error-message-string err))
+              (unless (and (< attempt org-glance-cache--rebuild-attempts)
+                           (or (eq (car err) 'org-glance-cache-rebuild-raced)
+                               (equal (error-message-string err)
+                                      org-glance-cache--generation-changed-message)))
+                (signal (car err) (cdr err)))))))
+
+(defun org-glance-cache--rebuild-to-epoch (graph requested applied)
+  "Rebuild GRAPH from source and stage REQUESTED over prior receipt APPLIED."
   (let ((org-glance-cache--rebuilds (cons graph org-glance-cache--rebuilds)))
     (org-glance-graph--check-storage graph)
     (org-glance-cache--migrate graph)
     (org-glance-config:refresh graph)
-    (let ((org-glance-version--observations nil)
-          (org-glance-version--exhaustive-revalidation t)
-          (org-glance-version--payloads nil)
-          (org-glance-graph--parsed-blobs nil)
-          (org-glance-cache--known-payloads (make-hash-table :test #'equal)))
-      (prog1
-          (org-glance-cache--with-staged-generation
-           graph
-           (lambda ()
-             (org-glance-cache--reconcile-in-stage graph t :include-legacy t)
-             (org-glance-cache--with-db
-              graph (lambda (db) (length (org-glance-cache--compute-projection db)))))
-           :fresh t)
-        (org-glance-cache:close-readers graph)
-        (org-glance-graph--invalidate-cache graph)))))
+    (org-glance-graph--with-source-context
+      (let ((org-glance-version--observations (make-hash-table :test #'equal))
+            (org-glance-version--exhaustive-revalidation t)
+            (org-glance-version--payloads (make-hash-table :test #'equal))
+            (org-glance-graph--parsed-blobs (make-hash-table :test #'equal))
+            (org-glance-cache--known-payloads (make-hash-table :test #'equal))
+            (wal (org-glance-graph--store-snapshot graph))
+            (pilot (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
+        (prog1
+            (org-glance-cache--with-staged-generation
+             graph
+             (lambda ()
+               (org-glance-cache--with-db
+                graph (lambda (db)
+                        (unless (equal applied (org-glance-cache--read-rebuild-receipt db))
+                          (error "%s" org-glance-cache--generation-changed-message))))
+               (org-glance-cache--reconcile-in-stage graph t :include-legacy t)
+               (when pilot
+                 (org-glance-cache--seed-log-segments
+                  graph (org-glance-change-log:capture (org-glance-graph:directory graph))))
+               (let ((prior org-glance-cache--publication-check))
+                 (setq org-glance-cache--publication-check
+                       (lambda ()
+                         (unless (and (equal wal (org-glance-graph--store-snapshot graph))
+                                      (cl-loop for observation being the hash-values of org-glance-version--observations
+                                               always (org-glance-version--observation-current-p observation t))
+                                      (cl-loop for path being the hash-keys of org-glance-version--payloads
+                                               using (hash-values payload)
+                                               always (equal (org-glance-version--payload-attributes payload)
+                                                             (org-glance-version--payload-attributes-at path))))
+                           (signal 'org-glance-cache-rebuild-raced nil))
+                         (when prior (funcall prior))
+                         (unless (equal requested (org-glance-graph--requested-cache-epoch graph))
+                           (signal 'org-glance-cache-rebuild-raced '("requested epoch changed"))))))
+               (org-glance-cache--with-db
+                graph (lambda (db)
+                        (when requested
+                          (sqlite-execute db (format org-glance-cache--receipt-schema ""))
+                          (sqlite-execute db "INSERT OR REPLACE INTO cache_rebuild_receipt VALUES(1,?)"
+                                          (vector requested)))
+                        (length (org-glance-cache--compute-projection db)))))
+             :fresh t :log-census 'rebuild)
+          (remhash graph org-glance-cache--change-log-settled)
+          (org-glance-cache:close-readers graph)
+          (org-glance-graph--invalidate-cache graph))))))
 
 (defun org-glance-cache--family-rows-by-id (rows)
   "Index family ROWS by the logical ID in their first column."
@@ -2527,6 +2628,7 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
   (cond
    (org-glance-cache--staging-path
     (org-glance-cache--refresh-in-stage graph))
+   ((org-glance-cache:apply-rebuild-request graph))
    ((org-glance-cache--inventory-proof-current-p graph)
     (message org-glance-cache--proof-current-format "0.0s"))
    (t (org-glance-cache--with-staged-generation
@@ -2933,22 +3035,26 @@ Return the number of families folded."
 
 (cl-defun org-glance-cache--worker-command (graph)
   "Return the argv that reconciles GRAPH in an isolated batch Emacs."
-  (org-glance--batch-worker-command
-   'org-glance-cache:refresh-worker
-   (list (org-glance-graph:directory graph) org-glance-cache-classify-on-read)))
+  (let ((root (org-glance-graph:directory graph)))
+    (org-glance--batch-worker-command
+     'org-glance-cache:refresh-worker
+     (list root org-glance-cache-classify-on-read
+           (org-glance-change-log:pilot-p root)))))
 
 (cl-defun org-glance-cache--reconcile-now (graph)
   "Bring GRAPH's cache generation current from authoritative families."
   (let ((org-glance-cache--retain-new-readers nil))
     (org-glance-cache--migrate graph)
-    (if (file-exists-p (org-glance-cache:path graph))
-        (progn
+    (cond
+     ((org-glance-cache:apply-rebuild-request graph))
+     ((file-exists-p (org-glance-cache:path graph))
+      (progn
           (org-glance-cache:upgrade graph)
           (when-let* ((reason (org-glance-cache:needs-reconciliation-p graph)))
             (if (eq reason 'projection)
                 (org-glance-cache:reconcile-inventory graph t)
-              (org-glance-cache:reconcile-inventory graph))))
-      (org-glance-cache:recover graph))))
+              (org-glance-cache:reconcile-inventory graph)))))
+     (t (org-glance-cache:recover graph)))))
 
 (cl-defun org-glance-cache:needs-reconciliation-p (graph)
   "Return GRAPH's stale-cache reason, or nil when its proofs are current.
@@ -2976,9 +3082,10 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defconst org-glance-cache--worker-failure-format
   "org-glance: cache reconciliation failed: %s\n")
 
-(cl-defun org-glance-cache:refresh-worker (directory &optional classify)
-  "Reconcile DIRECTORY in a batch worker, recording receipts with CLASSIFY."
-  (let ((org-glance-cache-classify-on-read classify))
+(cl-defun org-glance-cache:refresh-worker (directory &optional classify pilot)
+  "Reconcile DIRECTORY in batch with CLASSIFY and PILOT selected by the caller."
+  (let ((org-glance-cache-classify-on-read classify)
+        (org-glance-change-log-pilot-directory (and pilot directory)))
     (condition-case err
         (org-glance-cache:refresh-batch directory)
       (error
@@ -3015,6 +3122,7 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
             (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
               (puthash graph stamp org-glance-cache--refresh-observations)
               (remhash graph org-glance-cache--inventory-directory-proofs)
+              (remhash graph org-glance-cache--change-log-settled)
               (org-glance-graph--notify-commit graph :structural)))
           (message "org-glance: cache reconciliation process complete"))
       (let ((buffer (process-buffer process)))
@@ -3090,28 +3198,47 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
 (defvar org-glance-cache--change-log-timer nil
   "Timer polling the selected change-log graph.")
 
+(defvar org-glance-cache--checked-epoch-stamps
+  (make-hash-table :test #'eq :weakness 'key)
+  "Successfully checked graph epoch files by path stamp.")
+
+(defun org-glance-cache--ready-for-notices-p (graph)
+  "Return whether GRAPH can accept cursors.  Queue any required rebuild."
+  (let* ((stamp (org-glance-cache--path-stamp
+                 (org-glance-graph--cache-epoch-path graph)))
+         (checked (gethash graph org-glance-cache--checked-epoch-stamps 'unchecked)))
+    (or (equal stamp checked)
+        (pcase-let ((`(,requested . ,applied) (org-glance-cache--rebuild-state graph)))
+          (if (equal requested applied)
+              (progn
+                (puthash graph stamp org-glance-cache--checked-epoch-stamps)
+                t)
+            (org-glance-cache:refresh-async graph t)
+            nil)))))
+
 (defun org-glance-cache--poll-change-log (graph)
   "Publish available verified change-log records for GRAPH."
-  (let* ((root (org-glance-graph:directory graph))
-         (own (org-glance-change-log:own-writers root))
-         (held (or (gethash graph org-glance-cache--change-log-settled)
-                   (puthash graph (make-hash-table :test #'equal)
-                            org-glance-cache--change-log-settled)))
-         changed)
-    (dolist (segment (org-glance-change-log:segments root))
-      (pcase-let ((`(,key ,file ,stamp ,ancestors) segment))
-        (unless (or (member (nth 1 (split-string key "/")) own)
-                    (equal stamp (gethash key held)))
-          (org-glance--with-demoted-errors "org-glance: change-log segment: %S"
-            (let* ((bytes (org-glance-change-log:read-segment file stamp ancestors))
-                   (end (org-glance-cache:consume-log-segment
-                         graph key bytes (lambda (id) (cl-pushnew id changed :test #'equal)))))
-              (when (= (or end 0) (length bytes))
-                (puthash key stamp held)))))))
-    (when changed
-      (org-glance-graph--invalidate-cache graph)
-      (org-glance-graph--notify-commit graph changed)
-      (run-hook-with-args 'org-glance-cache-change-log-commit-functions graph changed))))
+  (when (org-glance-cache--ready-for-notices-p graph)
+    (let* ((root (org-glance-graph:directory graph))
+           (own (org-glance-change-log:own-writers root))
+           (held (or (gethash graph org-glance-cache--change-log-settled)
+                     (puthash graph (make-hash-table :test #'equal)
+                              org-glance-cache--change-log-settled)))
+           changed)
+      (dolist (segment (org-glance-change-log:segments root))
+        (pcase-let ((`(,key ,file ,stamp ,ancestors) segment))
+          (unless (or (member (nth 1 (split-string key "/")) own)
+                      (equal stamp (gethash key held)))
+            (org-glance--with-demoted-errors "org-glance: change-log segment: %S"
+              (let* ((bytes (org-glance-change-log:read-segment file stamp ancestors))
+                     (end (org-glance-cache:consume-log-segment
+                           graph key bytes (lambda (id) (cl-pushnew id changed :test #'equal)))))
+                (when (= (or end 0) (length bytes))
+                  (puthash key stamp held)))))))
+      (when changed
+        (org-glance-graph--invalidate-cache graph)
+        (org-glance-graph--notify-commit graph changed)
+        (run-hook-with-args 'org-glance-cache-change-log-commit-functions graph changed)))))
 
 (defun org-glance-cache--change-log-tick (directory)
   "Poll the verified graph registered under DIRECTORY."
@@ -3124,7 +3251,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
   "Verify GRAPH and start its pilot consumer when selected."
   (when (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
     (org-glance-cache--migrate graph)
-    (let* ((path (org-glance-cache:path graph))
+    (let* ((rebuilt (org-glance-cache:apply-rebuild-request graph))
+           (path (org-glance-cache:path graph))
            (root (org-glance-graph:directory graph))
            (capture (lambda () (org-glance-change-log:capture root)))
            (cold (or (not (file-exists-p path))
@@ -3132,15 +3260,21 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                        (unwind-protect
                            (= 0 (org-glance-cache--require-supported-version db))
 			 (sqlite-close db))))))
-      (if cold
-          (org-glance-cache:bootstrap-log-cache graph capture)
-	(org-glance-cache:reconcile-log-cache graph capture))
+      (unless rebuilt
+        (if cold
+            (org-glance-cache:bootstrap-log-cache graph capture)
+          (org-glance-cache:reconcile-log-cache graph capture)))
       (when (timerp org-glance-cache--change-log-timer)
         (cancel-timer org-glance-cache--change-log-timer))
       (setq org-glance-cache--change-log-timer
             (run-with-timer org-glance-cache--change-log-poll-seconds
                             org-glance-cache--change-log-poll-seconds
                             #'org-glance-cache--change-log-tick root)))))
+
+(defun org-glance-cache--check-rebuild-on-open (graph)
+  "Validate GRAPH's request before asynchronous startup refresh."
+  (unless (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+    (org-glance-cache--rebuild-state graph)))
 
 (cl-defun org-glance-cache--refresh-on-open (graph)
   "Refresh GRAPH according to the current startup execution policy."
@@ -3976,6 +4110,7 @@ FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
 (add-hook 'org-glance-graph-after-family-append-functions
           #'org-glance-cache--after-append)
 (add-hook 'org-glance-graph-required-open-functions #'org-glance-cache--start-change-log)
+(add-hook 'org-glance-graph-required-open-functions #'org-glance-cache--check-rebuild-on-open)
 (add-hook 'org-glance-graph-after-open-functions #'org-glance-cache--refresh-on-open)
 (add-hook 'org-glance-graph-after-open-functions
           #'org-glance-cache--start-inventory-timer)

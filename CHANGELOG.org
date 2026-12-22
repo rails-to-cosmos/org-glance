@@ -5,6 +5,14 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.71.0.0.20261222.0
+
+** Added
+
+- Each private cache rebuilds once when it receives a new request in =.org-glance/cache-epoch.json=.
+- =org-glance-graph:migrate-versions= requests a rebuild when it converts legacy Headlines.
+- Use Glance 0.10.1.0 or later to honor requests in shared graphs.
+
 * 1.70.1.0.20261222.0
 
 ** Fixed

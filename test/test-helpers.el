@@ -120,6 +120,16 @@ Both descend from PARENT and carry LEFT and RIGHT as their respective text."
      (unwind-protect (progn ,@body)
        (sqlite-close ,db))))
 
+(defun org-glance-test:epoch-request (file epoch)
+  "Request EPOCH in FILE as a remote client would."
+  (org-glance-test:write
+   file (json-serialize (list :version 1 :epoch epoch :reason "manual"))))
+
+(defun org-glance-test:epoch-receipt (graph)
+  "Read GRAPH's committed receipt independently of its active cache."
+  (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+    (sqlite-select db "SELECT epoch FROM cache_rebuild_receipt")))
+
 (cl-defmacro org-glance-test:with-graph (graph &rest body)
   "Create a graph in a fresh temp directory, bind it to GRAPH, run BODY."
   (declare (indent 1))

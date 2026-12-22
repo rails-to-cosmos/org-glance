@@ -277,6 +277,26 @@
         (when graph (org-glance-cache:close-readers graph))
         (remhash (f-full dir) org-glance-graph:list)))))
 
+(ert-deftest org-glance-change-log-wire-cache-epoch-worker ()
+  "Keep verified pilot progress when a live request starts a batch rebuild."
+  (org-glance-change-log-test--pilot (graph t)
+    (let* ((id "worker")
+           (dir (org-glance-graph:headline-data-path graph id))
+           (event (org-glance-version:write-snapshot
+                   dir id nil "peer" (org-glance-test:org-with-id "* First" id)))
+           (put (org-glance-change-log:encode "put" id (org-glance-version:id event)))
+           (file (org-glance-change-log-test--peer-file graph))
+           (epoch "12345678-2222-4333-8444-555566667777"))
+      (make-directory (file-name-directory file) t)
+      (f-write-bytes put file)
+      (org-glance-cache--poll-change-log graph)
+      (should (equal (length put) (org-glance-change-log-test--offset graph)))
+      (org-glance-test:epoch-request (f-join root ".org-glance" "cache-epoch.json") epoch)
+      (org-glance-cache--poll-change-log graph)
+      (org-glance-test:await-cache-worker graph)
+      (should (equal (list (list epoch)) (org-glance-test:epoch-receipt graph)))
+      (should (equal (length put) (org-glance-change-log-test--offset graph))))))
+
 (ert-deftest org-glance-change-log-wire-pilot-held ()
   "Retry unchanged notices when a payload arrives and keep scope strict."
   (org-glance-change-log-test--pilot (graph t)

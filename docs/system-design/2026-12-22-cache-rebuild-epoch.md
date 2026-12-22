@@ -1,0 +1,62 @@
+# Applying a graph-wide cache rebuild request
+
+Published 2026-12-22.
+
+Each graph can carry one version 1 cache rebuild request in
+`.org-glance/cache-epoch.json`. Its opaque UUID is shared by Glance and
+org-glance. The receipt lives in each client's private SQLite generation.
+
+## Open a warm graph after a remote migration
+
+1. A migration on another computer publishes an immutable source and a fresh
+   graph epoch. The files arrive together through graph synchronization.
+2. org-glance compares the requested UUID with its own receipt before cache
+   reconciliation and external notice replay. A missing marker is compatible
+   with a graph that has no receipt. A malformed record, an unmerged marker,
+   or a missing marker with a receipt needs operator recovery.
+3. If the UUID differs, org-glance creates a staged cache with its admitted
+   events, Snapshot observations and recovery rows. It reconstructs the
+   searchable projection through the complete family census and records the
+   requested UUID in the stage.
+4. Before SQLite commits the staged generation, org-glance checks the source
+   inventory, observed payload stamps, configuration, WAL snapshot and latest
+   marker. A changed marker or source invalidates the attempt. A bounded retry
+   can pick up the newer request. Any failed publication leaves the prior
+   generation and its receipt available for recovery.
+5. Successful publication releases stale readers. The next reconciliation
+   uses its usual warm cache checks and can replay later notices with the
+   existing cursor rules.
+
+Run `M-x org-glance-migrate-versions` to migrate legacy Headline families
+with org-glance. A successful migration that converted a family publishes a
+new UUID with reason `migration`. If source retirement succeeded and marker
+publication fails, recover the source and use `glance cache invalidate DIR`.
+The same command publishes a fresh epoch for restored files after rollback.
+
+[org-glance-graph.el](../../src/data/org-glance-graph.el) owns the shared marker.
+[org-glance-cache.el](../../src/data/org-glance-cache.el) owns staged publication
+and the private receipt.
+
+In the publication test, Headline `cached` already has receipt
+`12345678-2222-4333-8444-555566667777`. A rebuild for the next epoch pauses
+at the publication hook, where a new Snapshot titled “Second” arrives with
+another epoch. The first attempt rolls back. The next commits “Second” with
+receipt `12345678-2222-4333-8444-555566667779`.
+[Publication test](../../test/test-cache.el#L2393)
+
+Interactive startup queues the batch worker. The worker applies the request
+before reconciling external notices. The pilot also checks for changed
+requests in its poll and waits for the worker before advancing cursors.
+A later startup can still discover an unannounced Snapshot after applying the
+epoch. The worker keeps verified cursor progress when the expected source is
+present. [Interactive startup test](../../test/test-cache.el#L2428)
+[Pilot reopen test](../../test/test-cache.el#L2444)
+[Live pilot worker test](../../test/test-change-log.el#L280)
+
+## Refresh cost
+
+For 100 families in batch Emacs, median ordinary warm refresh increased
+from 0.69 ms at `611ebb65` to 0.99 ms. A new request caused 100 payload
+reads and took 247.46 ms. Reusing the receipt took 1.23 ms with no
+payload reads. These [12 paired runs](../invariants.org) measure refresh
+inside Emacs and exclude launching the worker and displaying the result.
