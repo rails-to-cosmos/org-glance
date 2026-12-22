@@ -407,6 +407,20 @@ tables atomically.  It preserves canonical content, unsaved editors and admitted
 recovery evidence.  Progress appears in =*Messages*=; worker failures name their
 diagnostics buffer.  Rebuild requires the canonical files to be present locally.
 
+** Request a rebuild on other computers
+
+Run =glance cache invalidate DIR= with the graph root as =DIR=.
+Sync =.org-glance/cache-epoch.json= with the source files, including it in
+the same commit as any migration. Each client remembers the last request
+it applied in its own SQLite database. Leave the file in place for offline
+clients. Several requests while a client is offline require one rebuild
+when it returns.
+
+Use =M-x org-glance-rebuild-cache= for local Emacs repairs.
+After a rollback, run =glance cache invalidate DIR= again on the restored
+tree. If the marker conflicts, resolve the source and Git conflict first,
+then publish a fresh request. Never copy another computer's SQLite receipt.
+
 * Hacking
 
 Run =make test= from the checkout. It runs =make init= first to install

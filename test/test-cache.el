@@ -2367,6 +2367,123 @@ body
     (should (equal "Title" (org-glance-headline-metadata:title
                            (org-glance-cache:headline graph "cached"))))))
 
+(ert-deftest org-glance-test:cache-epoch-git-discovery ()
+  "Avoid Git on plain graphs and notice a newly enclosing worktree."
+  (with-temp-directory parent
+    (let ((temporary-file-directory (file-name-as-directory parent))
+          (process-environment (copy-sequence process-environment))
+          (trace (f-join parent "git-trace")))
+      (org-glance-test:with-graph graph
+        (org-glance-test:epoch-request (f-join dir ".org-glance" "cache-epoch.json")
+                                        "12345678-2222-4333-8444-555566667777")
+        (org-glance-cache:refresh graph)
+        (setenv "GIT_TRACE2_EVENT" trace)
+        (org-glance-cache:refresh graph)
+        (should-not (file-exists-p trace))
+        (let ((process-environment (copy-sequence process-environment)))
+          (setenv "GIT_TRACE2_EVENT" nil)
+          (should (= 0 (process-file "git" nil nil nil "-C" parent "init" "-q"
+                                     "--separate-git-dir" (f-join parent "index.git")))))
+        (let ((exec-path nil))
+          (org-glance-cache:refresh graph))
+        (should-not (file-exists-p trace))
+        (org-glance-cache:refresh graph)
+        (should (file-exists-p trace))))))
+
+(ert-deftest org-glance-test:cache-epoch-publication ()
+  "Retry a superseded request and acknowledge only the accepted generation."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cached" "* First"))
+    (let* ((file (f-join dir ".org-glance" "cache-epoch.json"))
+           (a "12345678-2222-4333-8444-555566667777")
+           (b "12345678-2222-4333-8444-555566667778")
+           (c "12345678-2222-4333-8444-555566667779")
+           (family (org-glance-graph:headline-data-path graph "cached"))
+           (event (car (org-glance-version:inventory family)))
+           (attempts 0))
+      (org-glance-test:epoch-request file a)
+      (org-glance-cache:refresh graph)
+      (should (equal (list (list a)) (org-glance-test:epoch-receipt graph)))
+      (org-glance-test:epoch-request file b)
+      (let ((org-glance-cache--recovery-publication-hook
+             (lambda () (error "Injected failure before receipt"))))
+        (should-error (org-glance-cache:refresh graph)))
+      (should (equal (list (list a)) (org-glance-test:epoch-receipt graph)))
+      (let ((org-glance-cache--recovery-publication-hook
+             (lambda ()
+               (cl-incf attempts)
+               (should (equal (list (list a)) (org-glance-test:epoch-receipt graph)))
+               (when (= attempts 1)
+                 (org-glance-version:write-snapshot
+                  family "cached" (list event) "peer" "* Second\n")
+                 (org-glance-test:epoch-request file c)))))
+        (org-glance-cache:refresh graph)
+        (should (= attempts 2))
+        (should (equal (list (list c)) (org-glance-test:epoch-receipt graph)))
+        (should (equal "Second" (org-glance-headline-metadata:title
+                                 (org-glance-cache:headline graph "cached"))))
+        (org-glance-cache:refresh graph)
+        (should (= attempts 2))))))
+
+(ert-deftest org-glance-test:cache-epoch-interactive-reopen ()
+  "Keep a requested rebuild in the batch worker on interactive open."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "warm" "* Warm"))
+    (org-glance-cache:close-readers graph)
+    (let ((org-glance-cache--refresh-synchronously nil)
+          (epoch "12345678-2222-4333-8444-555566667777")
+          (foreground 0))
+      (org-glance-test:epoch-request (f-join dir ".org-glance" "cache-epoch.json") epoch)
+      (let ((org-glance-cache--recovery-publication-hook
+             (lambda () (cl-incf foreground))))
+        (setq graph (org-glance-test:reopen graph))
+        (org-glance-test:await-cache-worker graph))
+      (should (zerop foreground))
+      (should (equal (list (list epoch)) (org-glance-test:epoch-receipt graph))))))
+
+(ert-deftest org-glance-test:cache-epoch-pilot-reopen ()
+  "Reconcile a later unannounced Snapshot when reopening an applied epoch."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-change-log-pilot-directory (file-name-as-directory dir))
+          (org-glance-cache--change-log-timer nil)
+          (epoch "12345678-2222-4333-8444-555566667777"))
+      (unwind-protect
+          (progn
+            (org-glance-test:epoch-request (f-join dir ".org-glance" "cache-epoch.json") epoch)
+            (org-glance-cache--start-change-log graph)
+            (should (equal (list (list epoch)) (org-glance-test:epoch-receipt graph)))
+            (org-glance-version:write-snapshot
+             (org-glance-graph:headline-data-path graph "offline") "offline" nil
+             "peer" (org-glance-test:org-with-id "* Arrived" "offline"))
+            (org-glance-cache:close-readers graph)
+            (setq graph (org-glance-test:reopen graph))
+            (should (equal "Arrived" (org-glance-headline-metadata:title
+                                      (org-glance-cache:headline graph "offline")))))
+        (when (timerp org-glance-cache--change-log-timer)
+          (cancel-timer org-glance-cache--change-log-timer))))))
+
+(ert-deftest org-glance-test:cache-epoch-invalid-request ()
+  "Keep the last receipt on malformed, conflicted or lost requests."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cached" "* First"))
+    (let ((file (f-join dir ".org-glance" "cache-epoch.json"))
+          (epoch "12345678-2222-4333-8444-555566667777"))
+      (org-glance-test:epoch-request file epoch)
+      (org-glance-cache:refresh graph)
+      (dolist (bytes (list (concat (f-read-text file 'utf-8) "{}")
+                           "{}" "<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> other" nil))
+        (if bytes (org-glance-test:write file bytes) (delete-file file))
+        (should-error (org-glance-cache:refresh graph))
+        (should (equal (list (list epoch))
+                       (org-glance-test:epoch-receipt graph))))
+      (org-glance-test:epoch-request file "12345678-2222-4333-8444-555566667778")
+      (let* ((latest "12345678-2222-4333-8444-555566667779")
+             (org-glance-cache--recovery-publication-hook
+              (lambda () (org-glance-test:epoch-request file latest))))
+        (org-glance-cache:refresh graph)
+        (should (equal (list (list latest))
+                       (org-glance-test:epoch-receipt graph)))))))
+
 (ert-deftest org-glance-test:cache-rebuild-keeps-live-state-on-failure-and-evidence ()
   "Preserve committed rows on failure and retain missing admitted events."
   (org-glance-test:with-graph graph

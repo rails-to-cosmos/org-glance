@@ -3,6 +3,7 @@
 (require 'cl-lib)
 (require 'dash)
 (require 'f)
+(require 'json)
 (require 'org)
 (require 'org-id)
 
@@ -13,6 +14,7 @@
 (require 'org-glance-version)
 (require 'org-glance-storage)
 
+(declare-function org-glance-cache:apply-rebuild-request "org-glance-cache" (graph))
 (declare-function org-glance-cache:headline "org-glance-cache")
 (declare-function org-glance-cache:live-headlines "org-glance-cache")
 (declare-function org-glance-cache:material-state "org-glance-cache")
@@ -1301,6 +1303,79 @@ SPELLING is DIRECTORY's path-derived family name."
         (org-glance-version:migrate-legacy directory id
                                           :expected-sources (cdr identity))))))
 
+(defconst org-glance-graph--cache-epoch-name ".org-glance/cache-epoch.json")
+
+(defun org-glance-graph--cache-epoch-path (graph)
+  "Return GRAPH's synchronized cache rebuild marker path."
+  (expand-file-name org-glance-graph--cache-epoch-name
+                    (org-glance-graph:directory graph)))
+
+(defun org-glance-graph--may-be-git-repository-p (directory)
+  "Return non-nil if Git may govern DIRECTORY or its ancestors."
+  (or (cl-some #'getenv '("GIT_DIR" "GIT_WORK_TREE" "GIT_COMMON_DIR" "GIT_INDEX_FILE"))
+      (file-remote-p directory)
+      (condition-case nil
+          (cl-labels
+              ((visit (dir)
+                 (let ((parent (file-name-directory (directory-file-name dir))))
+                   (or (not (file-accessible-directory-p dir))
+                       (file-attributes (expand-file-name ".git" dir))
+                       (file-attributes (expand-file-name "HEAD" dir))
+                       (and (not (equal dir parent)) (visit parent))))))
+            (visit (file-name-as-directory (file-truename directory))))
+        (file-error t))))
+
+(defun org-glance-graph--require-resolved-cache-epoch (graph)
+  "Refuse a cache epoch in GRAPH's unmerged Git index."
+  (when-let* ((directory (org-glance-graph:directory graph))
+              ((org-glance-graph--may-be-git-repository-p directory))
+              ((executable-find "git")))
+    (with-temp-buffer
+      (let ((default-directory directory))
+        (when (and (equal 0 (process-file "git" nil (list (current-buffer) nil)
+                                         nil "ls-files" "-u" "--"
+                                         org-glance-graph--cache-epoch-name))
+                   (> (buffer-size) 0))
+          (error "Conflicted cache epoch at %s"
+                 (org-glance-graph--cache-epoch-path graph)))))))
+
+(defun org-glance-graph--requested-cache-epoch (graph)
+  "Read GRAPH's requested UUID, refusing malformed or conflicted records."
+  (let* ((path (org-glance-graph--cache-epoch-path graph))
+         (record (condition-case err
+                     (with-temp-buffer
+                       (insert-file-contents path)
+                       (list (json-parse-string (buffer-string) :object-type 'alist)))
+                   (file-missing nil)
+                   (json-parse-error
+                    (error "Invalid cache epoch at %s: %s"
+                           path (error-message-string err))))))
+    (when record
+      (org-glance-graph--require-resolved-cache-epoch graph)
+      (let* ((object (car record))
+             (epoch (and (listp object) (alist-get 'epoch object)))
+             (reason (and (listp object) (alist-get 'reason object)))
+             (case-fold-search t))
+        (unless (and (listp object) (eql (alist-get 'version object) 1)
+                     (stringp epoch)
+                     (string-match-p
+                      (rx string-start (= 8 xdigit) "-" (= 4 xdigit) "-"
+                          (= 4 xdigit) "-" (= 4 xdigit) "-" (= 12 xdigit)
+                          string-end)
+                      epoch)
+                     (stringp reason) (not (string-empty-p (string-trim reason))))
+          (error "Invalid cache epoch at %s (expected version 1, UUID and reason)"
+                 path))
+        epoch))))
+
+(defun org-glance-graph--publish-cache-epoch (graph reason)
+  "Publish GRAPH's next requested rebuild with diagnostic REASON."
+  (org-glance-graph--require-resolved-cache-epoch graph)
+  (let ((org-id-method 'uuid))
+    (org-glance--atomic-write
+     (org-glance-graph--cache-epoch-path graph)
+     (json-serialize (list :version 1 :epoch (downcase (org-id-uuid)) :reason reason)))))
+
 (cl-defun org-glance-graph:migrate-versions (graph)
   "Migrate each legacy headline blob in GRAPH and return the migrated count."
   (org-glance-graph--with-source-context
@@ -1308,14 +1383,24 @@ SPELLING is DIRECTORY's path-derived family name."
     (let ((org-glance-graph--family-components (make-hash-table :test #'equal))
           (roots (org-glance-graph:data-paths graph))
           (count 0))
-      (dolist (data roots)
-        (let ((other (if (equal data (car roots)) (cadr roots) (car roots))))
-          (org-glance-graph--map-family-directories
-           (lambda (spelling directory)
-             (when (org-glance-graph--migrate-family data other spelling directory)
-               (cl-incf count)))
-           data)))
-      count)))
+      (org-glance-graph--require-resolved-cache-epoch graph)
+      (condition-case err
+          (progn
+            (dolist (data roots)
+              (let ((other (if (equal data (car roots)) (cadr roots) (car roots))))
+                (org-glance-graph--map-family-directories
+                 (lambda (spelling directory)
+                   (when (org-glance-graph--migrate-family data other spelling directory)
+                     (cl-incf count)))
+                 data)))
+            (when (> count 0)
+              (org-glance-graph--publish-cache-epoch graph "migration"))
+            count)
+        (error
+         (when (> count 0)
+           (message "Migration changed files.  After recovery, run glance cache invalidate %s"
+                    (org-glance-graph:directory graph)))
+         (signal (car err) (cdr err)))))))
 
 (cl-defun org-glance-graph:add (graph &rest headlines)
   "Add HEADLINES, each a headline or pre-built metadata, to GRAPH; return GRAPH.
@@ -2081,6 +2166,8 @@ resurrecting a tombstoned one (invariant 30); a DELETE appends the tombstone
 still spent.  Records land in one append, cursors move after (invariant 33),
 then the file may rotate.  Return the number of entries refreshed."
   (interactive)
+  (when (fboundp 'org-glance-cache:apply-rebuild-request)
+    (org-glance-cache:apply-rebuild-request graph))
   (let* ((survey (or survey (org-glance-graph--external-survey graph)))
          (read (org-glance-graph--read-external graph survey))
          (entries (plist-get read :entries))
