@@ -1,0 +1,20 @@
+#+TITLE: An old empty projection can survive an owner discovery upgrade
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+A cache built before case-aware discovery can record an empty family under the path spelling.
+Unchanged directory stamps can hide the actual owner even after installing a corrected reader.
+
+* Reproduction
+1. Build a format 2 cache with an empty =article= family for a Snapshot owned by =Article= in =ar/ticle=.
+2. Reopen with corrected discovery while retaining the old dependency format and unchanged files.
+3. Check the first Headline list and look up =Article=.
+   Both should see the original title.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L2138-L2148][src/data/org-glance-cache.el:2141]] uses the dependency format when deciding whether to reuse committed evidence.
+Keeping format 2 fails =org-glance-test:family-case-warm-upgrade= in [[file:../../../test/test-cache-readers.el][test/test-cache-readers.el]].
+
+* Resolution
+Dependency format 3 invalidates the old projection evidence and triggers a new census.

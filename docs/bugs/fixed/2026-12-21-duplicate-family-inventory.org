@@ -1,0 +1,19 @@
+#+TITLE: Resolving a family owner can enumerate the same History twice
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+The first ownership repair scanned the event directories once to select the owner and again during projection or a direct write.
+
+* Reproduction
+1. Run =eask run command test= with the discovery repair.
+2. Check =empty-family-projection-censuses-once=, =family-projection-observes-filesystem-once= and =versioned-write-observes-family-once=.
+3. The first candidate enumerated the same versions directory twice instead of once in all three cases.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/test/test-cache.el#L985-L1049][test/test-cache.el:985]] and [[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/test/test-graph.el#L251-L266][test/test-graph.el:251]] count directory visits before and after the change.
+Reuse observations within an operation and revalidate the directory before reuse.
+
+* Resolution
+Owner discovery and observation now share the event inventory for one operation.
+The three filesystem work contracts pass.

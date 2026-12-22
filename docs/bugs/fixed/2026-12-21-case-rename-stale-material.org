@@ -1,0 +1,19 @@
+#+TITLE: A case-only move leaves Material pointing at the old Snapshot path
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+An existing family can retain a stale Material path when its directory spelling changes without any change to the event IDs.
+
+* Reproduction
+1. Publish one Snapshot for =abMixed= and rebuild the cache.
+2. Rename =ab/Mixed= through a temporary directory to =ab/mixed=.
+3. Refresh the graph and inspect =org-glance-cache:material-state=.
+4. Expect the same logical owner and the Snapshot path below =ab/mixed=.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L2633-L2642][src/data/org-glance-cache.el:2633]] checks accepted event and location evidence during a census.
+The first discovery candidate still returned the old Material path in =org-glance-test:family-case-warm-rename= in [[file:../../../test/test-cache-readers.el][test/test-cache-readers.el]].
+
+* Resolution
+Warm refresh compares the projected path with the observed directory before reusing an unchanged event inventory.

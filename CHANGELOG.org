@@ -5,6 +5,16 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.70.1.0.20261222.0
+
+** Fixed
+
+- =org-glance-cache:rebuild= recovers immutable Headline History from case-variant family directories while preserving its exact owner.
+- =org-glance-graph:migrate-versions= preserves an explicit Headline ID when its ASCII comparison name matches the directory and retries verified migration residue under the same owner.
+- =org-glance-cache:reconcile-inventory= retires stale ownership evidence after a clean Git deletion or replacement.
+- Change-log updates reach distinct owners in separate storage roots.
+- =org-glance-graph:reindex= keeps paths isolated when an append hook reads a second graph.
+
 * 1.70.0.0.20261220.2
 
 ** Added

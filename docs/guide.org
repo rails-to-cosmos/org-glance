@@ -335,6 +335,17 @@ reconciliation, verifies the family inventory and repairs stale or missing
 indexes. A verified empty graph offers capture guidance. A filter miss offers
 filter guidance. Repair failures report their cause.
 
+** Family IDs and directory spelling
+
+A Snapshot for =Article-case= can live under =ar/ticle-case=.
+Search and Material use the exact ID from History.
+A save appends the next Snapshot in the existing directory.
+Case matching applies only to ASCII letters in the directory name within one storage root.
+
+If reconciliation reports conflicting owners or multiple occupied locations, keep both histories intact and inspect the event metadata before changing any files.
+A cache rebuild cannot decide which history to keep.
+See [[file:system-design/2026-12-21-family-path-spelling.md][recovering a Headline from a case-variant directory]].
+
 ** Storage schema versions
 
 Canonical layout and derived SQLite schemas evolve independently:

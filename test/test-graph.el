@@ -447,6 +447,22 @@ MANIFEST mtimes are pinned, so only [seg-01] -> [seg-02] differs."
       (should (= 2 (length (org-glance-graph:headlines reader))))
       (should (eq 'tombstone (org-glance-graph:get-headline reader "A"))))))
 
+(ert-deftest org-glance-test:family-case-reindex-hook-isolates-graphs ()
+  "A hook consulting another graph must read that graph's own Snapshot."
+  (org-glance-test:with-graph first
+    (org-glance-test:with-graph second
+      (org-glance-graph:add first (org-glance-test:headline "shared" "* First"))
+      (org-glance-graph:add second (org-glance-test:headline "shared" "* Second"))
+      (let* ((expected (org-glance-graph:get-content second "shared"))
+             (observed nil)
+             (org-glance-graph-before-append-functions
+              (cons (lambda (graph _)
+                      (when (eq graph first)
+                        (push (org-glance-graph:get-content second "shared") observed)))
+                    org-glance-graph-before-append-functions)))
+        (org-glance-graph:reindex first)
+        (should (equal (list expected) observed))))))
+
 (ert-deftest org-glance-test:reindex-leaves-blobs-alone ()
   "Reindex appends metadata records only: blobs are read, never rewritten."
   (org-glance-test:with-graph graph
@@ -718,6 +734,14 @@ the two paths rather than trusting either."
                                      (org-glance-graph:live-meta graph portable))))
           (should (equal "Local" (org-glance-headline-metadata:title
                                   (org-glance-graph:live-meta graph local)))))))))
+
+(ert-deftest org-glance-test:family-case-unicode-legacy ()
+  "A filesystem alias outside ASCII must never expose another legacy blob."
+  (org-glance-test:with-graph graph
+    (let ((dir (org-glance-graph:headline-data-path graph "abÅ")))
+      (org-glance-test:write (f-join dir "data.org")
+                             (org-glance-test:org-with-id "* Private" "abÅ"))
+      (should-not (org-glance-graph:get-content graph "abå")))))
 
 (ert-deftest org-glance-test:family-write-preserves-logical-id-case ()
   "Keep acknowledged IDs discoverable with their original case."

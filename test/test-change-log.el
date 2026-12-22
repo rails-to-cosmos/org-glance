@@ -197,6 +197,49 @@
       (org-glance-cache:log-cursor
        db (concat (if local "local/" "portable/") org-glance-change-log-test--peer)))))
 
+(ert-deftest org-glance-change-log-wire-family-case-independent-puts ()
+  "Each root advances its own cursor for a distinct exact owner."
+  (org-glance-test:with-graph graph
+    (let* ((portable (f-join (org-glance-graph:data-path graph) "Ar" "ticle"))
+           (local (f-join (org-glance-graph:local-data-path graph) "ar" "ticle"))
+           (notices
+            (cl-loop for dir in (list portable local)
+                     for id in '("Article" "article")
+                     for title in '("Portable" "Local")
+                     for event = (org-glance-version:write-snapshot
+                                  dir id nil "peer"
+                                  (org-glance-test:org-with-id (concat "* " title) id))
+                     collect (org-glance-change-log:encode
+                              "put" id (org-glance-version:id event)))))
+      (cl-loop for scope in '("portable/" "local/")
+               for bytes in notices
+               do (org-glance-cache:consume-log-segment
+                   graph (concat scope org-glance-change-log-test--peer) bytes))
+      (should (equal (mapcar #'length notices)
+                     (list (org-glance-change-log-test--offset graph)
+                           (org-glance-change-log-test--offset graph t))))
+      (should (equal '("Portable" "Local")
+                     (mapcar (lambda (id)
+                               (org-glance-headline-metadata:title
+                                (org-glance-cache:headline graph id)))
+                             '("Article" "article")))))))
+
+(ert-deftest org-glance-change-log-wire-family-case-unsafe-destination ()
+  "A duplicate owner or linked destination must still hold the cursor."
+  (org-glance-test:with-graph graph
+    (let* ((portable (f-join (org-glance-graph:data-path graph) "Ar" "ticle"))
+           (local (f-join (org-glance-graph:local-data-path graph) "Ar" "ticle"))
+           (doc (org-glance-test:org-with-id "* First" "Article"))
+           (event (org-glance-version:write-snapshot portable "Article" nil "peer" doc))
+           (put (org-glance-change-log:encode "put" "Article" (org-glance-version:id event)))
+           (key (concat "portable/" org-glance-change-log-test--peer)))
+      (org-glance-version:write-snapshot local "Article" nil "peer" doc)
+      (should-not (org-glance-cache:consume-log-segment graph key put))
+      (rename-file local (concat local "-away"))
+      (make-symbolic-link (make-temp-file (concat local "-empty-") t) local)
+      (should-not (org-glance-cache:consume-log-segment graph key put))
+      (should-not (org-glance-change-log-test--offset graph)))))
+
 (ert-deftest org-glance-change-log-wire-pilot-reopen ()
   "A failed first census must not leave a graph with no consumer."
   (with-temp-directory root

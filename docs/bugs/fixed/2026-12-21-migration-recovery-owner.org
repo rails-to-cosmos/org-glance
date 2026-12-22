@@ -1,0 +1,20 @@
+#+TITLE: Claim recovery can publish a replacement under the wrong owner
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+A legacy file arriving while the migrator recovers an interrupted claim can be published with the claim's owner even when the file names a different Headline.
+
+* Reproduction
+1. Leave a pending legacy claim for =article= in =ar/ticle/versions/=.
+2. Run =org-glance-graph:migrate-versions= and place a new =data.org= with ID =Other= in the family after source inspection and before the writer claims files.
+3. Check that the replacement remains intact and no immutable event publishes its bytes under =article=.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-version.el#L685-L714][src/data/org-glance-version.el:685]] can collect an additional legacy file while recovering earlier claims.
+The regression =org-glance-test:family-case-recovery-with-new-legacy-file= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] reproduced loss of the replacement.
+The resulting event =f73bb589-29ec-5859-95bf-10aec4ca1497= named =article= in the envelope and =Other= in its payload.
+
+* Resolution
+The migration writer checks the observed source list and verifies the digest of each claim before publication.
+An unexpected replacement remains available to its writer.

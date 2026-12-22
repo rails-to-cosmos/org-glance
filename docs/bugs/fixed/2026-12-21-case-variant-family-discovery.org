@@ -1,0 +1,25 @@
+#+TITLE: A case-only directory difference hides a migrated Headline
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+A cold rebuild shows an empty =article-case= family instead of the live =Article-case= owner.
+A targeted refresh can use the authored path after the directory has moved.
+A local update can then miss the parent, and distinct owners in separate storage roots can point at each other's directories.
+
+* Reproduction
+1. Create a disposable graph with =.org-glance/data/ar/ticle-case/data.org= containing a Headline titled =Alpha= and =ORG_GLANCE_ID= set to =Article-case=.
+2. Run =glance migrate-versions GRAPH= using [[https://gitlab.com/rails-to-cosmos/glance/-/commit/3d2cb92f6e47ad7b5fb62cfc6140e2f751ac9004][Glance 0.10.0.1]].
+3. Run =org-glance-cache:rebuild= on that graph with empty derived caches.
+4. Compare the search result and current Snapshot with Glance.
+   Both clients should report the original exact ID and one current Snapshot at the physical path.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L780-L789][src/data/org-glance-graph.el:780]] constructs a candidate name from the directory components.
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1355-L1370][src/data/org-glance-cache.el:1355]] uses that name for the inventory.
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-version.el#L258-L261][src/data/org-glance-version.el:258]] requires the exact owner during event admission.
+Keep that exact check and resolve ownership before admission.
+
+* Resolution
+The census resolves one exact owner per occupied location using an ASCII comparison key.
+The [[file:../../../test/test-cache.el][family-case tests]] check local saves, targeted refresh, ambiguous ownership and separate roots.

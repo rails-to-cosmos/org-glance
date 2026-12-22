@@ -1,0 +1,20 @@
+#+TITLE: A clean Git deletion leaves stale proof for the stored owner
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+Deleting a family in Git can leave a stale current inventory proof when the directory and stored Headline ID differ in ASCII case.
+
+* Reproduction
+1. Commit a Snapshot for =Article-case= below =ar/ticle-case= and reconcile the graph.
+2. Remove the physical family directory and commit that deletion.
+3. Reconcile again while the Git worktree is clean.
+4. Expect the original owner and event retained as recovery evidence with no current proof, as after a complete census.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1439-L1461][src/data/org-glance-cache.el:1439]] identifies changed families from Git paths.
+The regression =org-glance-test:family-case-clean-git-deletion= in [[file:../../../test/test-cache.el][test/test-cache.el]] found that a missing directory left the exact owner's verified proof current on both macOS and Linux.
+
+* Resolution
+When a changed Git path disappears, reconciliation includes the previously indexed owner for that comparison key.
+The stored owner and admitted event remain available for recovery, with the old current proof invalidated.

@@ -2,6 +2,44 @@
 
 (require 'test-helpers)
 
+(ert-deftest org-glance-test:family-case-warm-upgrade ()
+  "A format 2 directory proof may hide an immutable owner under an empty Row."
+  (with-temp-directory root
+    (let* ((graph (org-glance-graph root))
+           (dir (f-join (org-glance-graph:data-path graph) "ar" "ticle")))
+      (org-glance-version:write-snapshot
+       dir "Article" nil "glance" (org-glance-test:org-with-id "* First" "Article"))
+      (org-glance-cache:rebuild graph)
+      ;; Reproduce the old cache while retaining its current directory stamps.
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (sqlite-execute db "PRAGMA foreign_keys=ON")
+        (sqlite-execute db "DELETE FROM source")
+        (sqlite-execute db "DELETE FROM headline_family")
+        (sqlite-execute
+         db "INSERT INTO headline_family VALUES('article','empty',NULL,'','',0,0)")
+        (sqlite-execute db "UPDATE configuration_dependency SET format=2"))
+      (org-glance-cache:close-readers graph)
+      (remhash (org-glance-graph:directory graph) org-glance-graph:list))
+    (let ((graph (org-glance-graph root)))
+      (should (equal '("Article") (mapcar #'org-glance-headline-metadata:id
+                                          (org-glance-graph:headlines graph))))
+      (should (equal "First" (org-glance-headline-metadata:title
+                              (org-glance-graph:live-meta graph "Article")))))))
+
+(ert-deftest org-glance-test:family-case-warm-rename ()
+  "Directory spelling changes invalidate the path even with identical events."
+  (org-glance-test:with-graph graph
+    (let* ((dir (org-glance-graph:headline-data-path graph "abMixed"))
+           (moved (f-join (file-name-directory dir) "mixed"))
+           (root (org-glance-version:write-snapshot
+                  dir "abMixed" nil "glance" (org-glance-test:org-with-id "* First" "abMixed"))))
+      (org-glance-cache:rebuild graph)
+      (rename-file dir (concat dir "-temporary"))
+      (rename-file (concat dir "-temporary") moved)
+      (org-glance-cache:refresh graph)
+      (should (equal (f-join moved "versions" (org-glance-version:id root) "data.org")
+                     (plist-get (org-glance-cache:material-state graph "abMixed") :path))))))
+
 (ert-deftest org-glance-test:cache-reader-reuses-one-open-for-warm-reads ()
   "One hundred reads share one connection and end every transaction."
   (org-glance-test:with-graph graph

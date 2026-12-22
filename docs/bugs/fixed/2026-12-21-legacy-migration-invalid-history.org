@@ -1,0 +1,21 @@
+#+TITLE: Migration publishes a root beside unverifiable or unrelated History
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+An occupied event directory with malformed metadata or a different owner can be overlooked during legacy conversion.
+The command then publishes a new immutable root and removes the legacy file.
+
+* Reproduction
+1. Under =ar/ticle= publish an event for =other= or damage its =meta.json=.
+2. Create =data.org= under the family directory with stored ID =article=.
+3. Run =org-glance-graph:migrate-versions=.
+4. Expect refusal, the original legacy bytes and no additional event.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] delegates publication to the version writer without validating each existing envelope.
+The regression =org-glance-test:family-case-invalid-migration-history= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] found that migration still accepted an unrelated event after the first ownership repair.
+
+* Resolution
+Explicit migration verifies each existing event envelope and its exact owner before publishing a legacy root.
+The regression retains the legacy source on failure.

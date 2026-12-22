@@ -440,6 +440,83 @@
        (file-directory-p
         (f-join (org-glance-graph:data-path graph) "lo" "cal-family"))))))
 
+(ert-deftest org-glance-test:family-case-targeted-refresh ()
+  "An existing graph follows a renamed family when a peer appends."
+  (org-glance-test:with-graph graph
+    (let* ((id "abMixed")
+           (dir (org-glance-graph:headline-data-path graph id))
+           (lower (downcase (file-name-nondirectory dir)))
+           (moved (f-join (file-name-directory dir) lower))
+           (root (org-glance-version:write-snapshot
+                  dir id nil "glance" (org-glance-test:org-with-id "* First" id))))
+      (org-glance-cache:reconcile-inventory graph t)
+      (rename-file dir (concat dir "-temporary"))
+      (rename-file (concat dir "-temporary") moved)
+      (org-glance-version:write-snapshot
+       moved id (list (org-glance-version:id root)) "glance"
+       (org-glance-test:org-with-id "* Second" id))
+      (org-glance-cache:reconcile-families graph (list id))
+      (should (equal "Second" (org-glance-headline-metadata:title
+                               (org-glance-graph:live-meta graph id))))
+      (should (equal moved (org-glance-graph:headline-data-path graph id))))))
+
+(ert-deftest org-glance-test:family-case-local-append ()
+  "A local Snapshot keeps both its exact owner and actual directory."
+  (org-glance-test:with-graph graph
+    (let* ((id "Local-Case")
+           (dir (f-join (org-glance-graph:local-data-path graph) "lo" "cal-case"))
+           (root (org-glance-version:write-snapshot
+                  dir id nil "glance" (org-glance-test:org-with-id "* Local" id))))
+      (org-glance-cache:reconcile-inventory graph t)
+      (should (equal (list id) (mapcar #'org-glance-headline-metadata:id
+                                       (org-glance-graph:headlines graph))))
+      (should (equal dir (org-glance-graph:headline-data-path graph id)))
+      (let ((file (org-glance-graph:put-content
+                   graph (org-glance-test:headline id "* Updated"))))
+        (should (string-prefix-p (file-name-as-directory dir) file))
+        (should (equal (list (org-glance-version:id root))
+                       (org-glance-version:parents
+                        (car (org-glance-version:current dir id)))))))))
+
+(ert-deftest org-glance-test:family-case-rejects-impostor ()
+  "Directory spelling alone cannot authorize a second owner."
+  (org-glance-test:with-graph graph
+    (let* ((dir (f-join (org-glance-graph:data-path graph) "ar" "ticle"))
+           (root (org-glance-version:write-snapshot
+                  dir "Article" nil "glance"
+                  (org-glance-test:org-with-id "* Original" "Article"))))
+      (should-not (org-glance-version:history dir "article"))
+      (should-error (org-glance-graph:put-content
+                     graph (org-glance-test:headline "article" "* Impostor")))
+      (should (equal (list (org-glance-version:id root))
+                     (org-glance-version:inventory dir))))))
+
+(ert-deftest org-glance-test:family-case-ambiguous-owners ()
+  "A census must refuse conflicting exact owners even in one directory."
+  (org-glance-test:with-graph graph
+    (let ((dir (f-join (org-glance-graph:data-path graph) "ar" "ticle")))
+      (dolist (id '("Article" "article"))
+        (org-glance-version:write-snapshot
+         dir id nil "glance" (org-glance-test:org-with-id "* Conflict" id)))
+      (should-error (org-glance-cache:reconcile-inventory graph t)))))
+
+(ert-deftest org-glance-test:family-case-separate-authorities ()
+  "Portable and local owners stay distinct until their exact IDs coincide."
+  (org-glance-test:with-graph graph
+    (let ((portable (f-join (org-glance-graph:data-path graph) "ar" "ticle"))
+          (local (f-join (org-glance-graph:local-data-path graph) "Ar" "ticle")))
+      (org-glance-version:write-snapshot
+       portable "Article" nil "glance" (org-glance-test:org-with-id "* Portable" "Article"))
+      (org-glance-version:write-snapshot
+       local "article" nil "glance" (org-glance-test:org-with-id "* Local" "article"))
+      (org-glance-cache:reconcile-inventory graph t)
+      (should (equal portable (org-glance-graph:headline-data-path graph "Article")))
+      (should (equal local (org-glance-graph:headline-data-path graph "article")))
+      (delete-directory local t)
+      (org-glance-version:write-snapshot
+       local "Article" nil "glance" (org-glance-test:org-with-id "* Duplicate" "Article"))
+      (should-error (org-glance-cache:reconcile-inventory graph t)))))
+
 (ert-deftest org-glance-test:duplicate-storage-authority-is-refused ()
   "A family present in both storage roots has no implicit winner."
   (org-glance-test:with-graph graph
@@ -549,6 +626,63 @@
                    (apply original args))))
         (org-glance-test:reopen graph)
         (should (> stamps 0))))))
+
+(ert-deftest org-glance-test:family-case-clean-git-deletion ()
+  "A deleted physical spelling invalidates the exact owner's inventory proof."
+  (org-glance-test:with-graph graph
+    (let* ((id "Article-case")
+           (dir (f-join (org-glance-graph:data-path graph) "ar" "ticle-case"))
+           (snapshot (org-glance-version:write-snapshot
+                      dir id nil "peer" (org-glance-test:org-with-id "* First" id))))
+      (org-glance-test--commit-graph graph "before" :init t)
+      (org-glance-cache:reconcile-inventory graph)
+      (should (org-glance-cache--clean-git-proof graph))
+      (should (equal "First" (org-glance-headline-metadata:title
+                              (org-glance-graph:live-meta graph id))))
+      (delete-directory dir t)
+      (org-glance-test--commit-graph graph "remove physical family")
+      (org-glance-cache:reconcile-inventory graph)
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should (equal (list (list id (org-glance-version:id snapshot) 0))
+                       (sqlite-select
+                        db "SELECT logical_id,event_id,verified=1 AND reconciled_epoch IS NOT NULL FROM headline_family LEFT JOIN headline_event USING(logical_id)")))))))
+
+(ert-deftest org-glance-test:family-case-clean-git-replacement ()
+  "Replacing a family invalidates the previous owner's proof at the same path."
+  (org-glance-test:with-graph graph
+    (let* ((dir (f-join (org-glance-graph:data-path graph) "ar" "ticle-case"))
+           (old "Article-case")
+           (new "article-case")
+           (stable-dir (org-glance-graph:headline-data-path graph "stable-family"))
+           (stable (org-glance-version:write-snapshot
+                    stable-dir "stable-family" nil "peer"
+                    (org-glance-test:org-with-id "* Stable" "stable-family")))
+           (first (org-glance-version:write-snapshot
+                   dir old nil "peer" (org-glance-test:org-with-id "* First" old))))
+      (org-glance-test--commit-graph graph "before" :init t)
+      (org-glance-cache:reconcile-inventory graph)
+      (should (org-glance-cache--clean-git-proof graph))
+      (should (org-glance-graph:live-meta graph old))
+      (delete-directory dir t)
+      (let ((second (org-glance-version:write-snapshot
+                     dir new nil "peer" (org-glance-test:org-with-id "* Second" new))))
+        (org-glance-test--commit-graph graph "replace family")
+        (let ((reads 0)
+              (read-bytes (symbol-function 'f-read-bytes)))
+          (cl-letf (((symbol-function 'f-read-bytes)
+                     (lambda (path)
+                       (when (and (string-prefix-p stable-dir path)
+                                  (string-suffix-p "/meta.json" path))
+                         (cl-incf reads))
+                       (funcall read-bytes path))))
+            (org-glance-cache:reconcile-inventory graph))
+          (should (zerop reads)))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (should (equal (list (list old (org-glance-version:id first) 0)
+                               (list new (org-glance-version:id second) 1)
+                               (list "stable-family" (org-glance-version:id stable) 1))
+                         (sqlite-select
+                          db "SELECT logical_id,event_id,verified=1 AND reconciled_epoch IS NOT NULL FROM headline_family LEFT JOIN headline_event USING(logical_id) ORDER BY logical_id"))))))))
 
 (ert-deftest org-glance-test:clean-git-transition-folds-only-changed-families ()
   "A clean commit delta bypasses the complete family census."

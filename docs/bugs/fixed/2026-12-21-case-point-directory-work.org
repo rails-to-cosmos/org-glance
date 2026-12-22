@@ -1,0 +1,21 @@
+#+TITLE: Reading one Headline materializes every sibling name
+#+DATE: 2026-12-21
+#+STATUS: fixed
+
+* Symptom
+An early case-matching reader built a complete spelling index for a single point read.
+The returned names grew with the number of unrelated Headline directories.
+
+* Reproduction
+1. Publish one Snapshot for =zzmain= and create 16 unrelated directories beneath =zz=.
+2. Count sibling names returned by directory enumeration during =org-glance-graph:get-content= for =zzmain=.
+3. The first candidate returned all 16 unrelated names.
+   The reader should request only names matching the point lookup.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L855-L864][src/data/org-glance-graph.el:855]] limited exact point lookup to the requested entry.
+The regression in =org-glance-test:family-case-point-work-contract= in [[file:../../../test/test-perf.el][test/test-perf.el]] checks the names returned to Lisp.
+
+* Resolution
+A single lookup requests matching names only.
+Batched operations reuse a stamped index.
