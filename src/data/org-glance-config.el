@@ -11,11 +11,17 @@
   "Directories already offered retired settings migration this session.")
 
 (defconst org-glance-config--default-history-depth 10)
+(defconst org-glance-config--default-retention-depth 10)
+(defconst org-glance-config--retention-depth-key "headlineRetentionDepth")
 
 (defconst org-glance-config--tree-fields
   '("inboxTag" "headlineHistoryDepth" "repositoryAutosync"
     "repositoryRemote" "googleOAuthClientId" "defaultAgent")
   "Supported tree-setting keys in policy/1 fingerprint order.")
+
+(defconst org-glance-config--known-tree-fields
+  (cons org-glance-config--retention-depth-key org-glance-config--tree-fields)
+  "Accepted tree-setting keys.")
 
 (cl-defstruct (org-glance-settings (:constructor org-glance-settings--make)
                                    (:conc-name org-glance-settings:))
@@ -290,7 +296,7 @@ NEL, line/paragraph separators and format characters are excluded.")
                 (org-glance-config--field object "tree" #'hash-table-p (make-hash-table :test 'equal))))
          (raw-tags (org-glance-config--field object "tags" #'hash-table-p (make-hash-table :test 'equal)))
          (seen (make-hash-table :test 'equal)) tags storage diagnostics)
-    (org-glance-config--known tree org-glance-config--tree-fields)
+    (org-glance-config--known tree org-glance-config--known-tree-fields)
     (let ((values (make-hash-table :test 'equal)))
       (let ((inbox (org-glance-config--tag-name
                     (org-glance-config--field tree "inboxTag" #'org-glance-config--tag "inbox"))))
@@ -301,6 +307,12 @@ NEL, line/paragraph separators and format characters are excluded.")
                 tree "headlineHistoryDepth"
                 (lambda (v) (and (integerp v) (<= 0 v org-glance-config-file:max-integer)))
                 org-glance-config--default-history-depth)
+               values)
+      (puthash org-glance-config--retention-depth-key
+               (org-glance-config--field
+                tree org-glance-config--retention-depth-key
+                (lambda (v) (and (integerp v) (<= 0 v org-glance-config-file:max-integer)))
+                org-glance-config--default-retention-depth)
                values)
       (puthash "repositoryAutosync" (org-glance-config--field tree "repositoryAutosync"
                                                               (lambda (v) (memq v '(t :false))) :false) values)
@@ -841,7 +853,7 @@ a compatible layout and a matching exact byte revision."
 (cl-defun org-glance-config:set-tree-setting (graph key value &key expected)
   "Write known tree setting KEY to VALUE in GRAPH at revision EXPECTED."
   (org-glance-config:current graph)
-  (unless (member key org-glance-config--tree-fields)
+  (unless (member key org-glance-config--known-tree-fields)
     (org-glance-config--error "Unknown tree setting"))
   (let ((saved (org-glance-config-file:write
                 (org-glance-graph:directory graph) :expected expected
@@ -904,7 +916,7 @@ Return the saved snapshot; the caller applies it and retains its retry receipt."
 (defun org-glance-config-set-tree-setting (key json-value)
   "Set KEY to JSON-VALUE in the current tree's JSON configuration."
   (interactive
-   (list (completing-read "Tree setting: " org-glance-config--tree-fields nil t)
+   (list (completing-read "Tree setting: " org-glance-config--known-tree-fields nil t)
          (read-string "JSON value (or reset): ")))
   (let* ((graph (org-glance-ensure-init))
          (snapshot (org-glance-config:snapshot graph)))

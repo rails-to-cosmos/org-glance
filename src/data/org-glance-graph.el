@@ -77,6 +77,7 @@
 ;; invariant 7: single user, no mutex / locking.
 (declare-function org-glance-config:current "org-glance-config")
 (declare-function org-glance-config:local-tags-p "org-glance-config")
+(defvar org-glance-config--retention-depth-key)
 (declare-function org-glance-settings:tree "org-glance-config")
 
 (cl-defstruct (org-glance-graph (:predicate org-glance-graph?)
@@ -937,6 +938,8 @@ Use the physical spelling for legacy data until publication proves its owner.
 CLAIMS are pending legacy migration directories under PATH."
   (let ((key (org-glance-graph--family-key spelling))
         (legacy (f-join path "data.org"))
+        (total (and org-glance-version--observation-progress (length inventory)))
+        (completed 0)
         owners)
     (when (file-regular-p legacy) (push path claims))
     (dolist (event inventory)
@@ -944,7 +947,10 @@ CLAIMS are pending legacy migration directories under PATH."
                             (org-glance-version:path path event)))
                   (id (org-glance-version:headline envelope))
                   ((equal key (org-glance-graph--family-key id))))
-        (cl-pushnew id owners :test #'equal)))
+        (cl-pushnew id owners :test #'equal))
+      (when total
+        (funcall org-glance-version--observation-progress
+                 "reading envelopes for" spelling (cl-incf completed) total)))
     (when (and claims (not (member spelling owners)))
       (unless (and (car owners) (null (cdr owners))
                    (cl-every
@@ -966,8 +972,10 @@ CLAIMS are pending legacy migration directories under PATH."
               (event (org-glance-version:legacy-id id digest))
               ((member event inventory))
               (directory (org-glance-version:path path event))
-              (data (org-glance-version:data-file path event))
-              ((not (or (file-symlink-p (f-join directory "meta.json"))
+              (data (org-glance-version--snapshot-source directory))
+              ((not (or (org-glance-version:purge-file-p data)
+                        (file-symlink-p directory)
+                        (file-symlink-p (f-join directory "meta.json"))
                         (file-symlink-p data))))
               (envelope (org-glance-version--stored-envelope directory)))
     (and (equal id (org-glance-version:headline envelope))
@@ -1079,13 +1087,31 @@ Signal a `user-error' when ID has concurrent leaves of either kind."
       (when (cdr leaves)
         (user-error org-glance-graph--current-variants-format id (length leaves)))
       (if (and leaves (eq 'snapshot (org-glance-version:kind (car leaves))))
-          (f-join (org-glance-version:directory (car leaves)) "data.org")
+          (unless (org-glance-version:source-state (car leaves))
+            (or (org-glance-version:source-path (car leaves))
+                (f-join (org-glance-version:directory (car leaves)) "data.org")))
         (f-join dir "data.org")))))
 
 (cl-defun org-glance-graph--headline-history-depth (graph)
-  "Return GRAPH's JSON-configured immutable headline history depth."
+  "Return GRAPH's configured History display depth."
   (gethash "headlineHistoryDepth"
            (org-glance-settings:tree (org-glance-config:current graph))))
+
+(defun org-glance-graph--archive-family (graph dir id &optional observation new)
+  "Apply GRAPH's retention to DIR for ID using OBSERVATION and published NEW."
+  (when-let* ((settings (org-glance-config:current graph))
+              (depth (gethash org-glance-config--retention-depth-key
+                              (org-glance-settings:tree settings)))
+              ((and (> depth 0)
+                    (or (not observation)
+                        (>= (length (org-glance-version-observation:inventory observation)) depth)))))
+    (org-glance--with-demoted-errors "org-glance: archiving Headline History: %S"
+      (unless (cl-some (lambda (root)
+                         (and (not (file-in-directory-p dir root))
+                              (org-glance-graph--authority-family root id)))
+                       (org-glance-graph:data-paths graph))
+        (org-glance-version:archive-old-snapshots
+         (org-glance-graph:directory graph) dir id depth observation new)))))
 
 (cl-defun org-glance-graph--observation-for-write (dir id)
   "Return ID's observation in DIR after migrating its legacy root."
@@ -1138,6 +1164,10 @@ REQUIRE-CANDIDATE refuses a source rejected before publication."
     (unless (and (equal (sort (mapcar #'org-glance-version:id leaves) #'string<)
                         (org-glance-version:parents (org-glance-publication:version receipt)))
                  source (org-glance-version:valid source)
+                 (or (not (org-glance-version:source-path source))
+                     (equal (org-glance-version:source-path source)
+                            (org-glance-version--snapshot-source
+                             (org-glance-version:directory source))))
                  (or (not (org-glance-publication:require-candidate receipt))
                      (memq source (org-glance-version:candidates history :leaves leaves)))
                  (equal (org-glance-publication:source-digest receipt)
@@ -1158,15 +1188,17 @@ Errors and quits leave RECEIPT retryable, including after event rename."
         (unless (equal final (org-glance-version:path dir (org-glance-version:id version)))
           (user-error "Headline %s changed storage location; save refused" id))
         (if (file-exists-p final)
-            (unless (and
+            (progn
+              (unless (and
                      (equal (f-read-text (f-join final "meta.json") 'utf-8-unix)
                             (concat (json-serialize
                                      (org-glance-version--plist version)) "\n"))
                      (equal (secure-hash
-                             'sha256 (f-read-text (f-join final "data.org") 'utf-8-unix))
+                             'sha256 (f-read-text (org-glance-version--snapshot-source final) 'utf-8-unix))
                             (org-glance-version:content-sha256 version)))
-              (error "Published event %s failed recovery verification"
-                     (org-glance-version:id version)))
+                (error "Published event %s failed recovery verification"
+                       (org-glance-version:id version)))
+              (org-glance-graph--archive-family graph dir id))
           (let ((observation (org-glance-version:observe dir id)))
             (org-glance-graph--validate-edit-source receipt observation)
             (when-let* ((legacy (org-glance-version-observation:legacy observation)))
@@ -1176,7 +1208,8 @@ Errors and quits leave RECEIPT retryable, including after event rename."
               (org-glance-graph--validate-edit-source receipt observation))
             (org-glance-version--publish
              version (org-glance-publication:contents receipt) observation
-             (apply-partially #'org-glance-graph--message-digest graph))))
+             (apply-partially #'org-glance-graph--message-digest graph))
+            (org-glance-graph--archive-family graph dir id observation version)))
         (when (and (eq 'prepared (org-glance-publication:phase receipt))
                    (org-glance-change-log:pilot-p (org-glance-graph:directory graph)))
           (org-glance--with-demoted-errors "org-glance: change-log append: %S"
@@ -1222,8 +1255,9 @@ Return the file path, or nil if HEADLINE has no id."
                (contents (org-glance-headline:contents headline))
                (version (org-glance-version:write-snapshot
                          dir id parents "org-glance" contents
-                         (org-glance-graph--headline-history-depth graph) observation
+                         nil observation
                          (apply-partially #'org-glance-graph--message-digest graph))))
+          (org-glance-graph--archive-family graph dir id observation version)
           (f-join (org-glance-version:directory version) "data.org"))))))
 
 (cl-defun org-glance-graph--get-payload (graph id)
@@ -1238,8 +1272,11 @@ Return the file path, or nil if HEADLINE has no id."
       (if (f-file? path) (org-glance-version--read-payload path)
         (when-let* ((dir (org-glance-graph:headline-data-path graph id))
                     (held (cl-loop for version in (reverse (org-glance-version:history dir id))
-                                   for source = (f-join (org-glance-version:directory version) "data.org")
-                                   when (f-file? source) return source)))
+                                   for source = (or (org-glance-version:source-path version)
+                                                    (f-join (org-glance-version:directory version) "data.org"))
+                                   when (and (not (org-glance-version:source-state version))
+                                             (f-file? source))
+                                   return source)))
           (org-glance-version--read-payload held))))))
 
 (cl-defun org-glance-graph:get-content (graph id)
@@ -1493,9 +1530,9 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
         (when (> (length candidates) 1)
           (user-error org-glance-graph--current-variants-format id
                       (length candidates)))
-        (org-glance-version:write-tombstone
-         dir id (mapcar #'org-glance-version:id leaves) "org-glance"
-         (org-glance-graph--headline-history-depth graph) observation)))
+        (let ((version (org-glance-version:write-tombstone
+                        dir id (mapcar #'org-glance-version:id leaves) "org-glance" nil observation)))
+          (org-glance-graph--archive-family graph dir id observation version))))
     (org-glance-graph:insert graph (list spec))))
 
 (cl-defun org-glance-graph--wal-headlines (graph)

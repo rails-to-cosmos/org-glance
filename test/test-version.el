@@ -320,6 +320,104 @@
                          (org-glance-version:directory resumed)))
           (should-not (f-exists? data)))))))
 
+(ert-deftest org-glance-test:family-retention-returning-legacy-root ()
+  "Resume migration when a legacy file returns after its root was archived."
+  (org-glance-test:with-graph graph
+    (org-glance-test:publish-config graph "{\"format\":1,\"tree\":{\"headlineRetentionDepth\":1}}")
+    (let* ((id "residue")
+           (family (org-glance-graph:headline-data-path graph id))
+           (legacy (f-join family "data.org"))
+           (text (org-glance-test:org-with-id "* First" id)))
+      (org-glance-test:write legacy text)
+      (let* ((first (org-glance-version:migrate-legacy family id))
+             (directory (org-glance-version:directory first))
+             (archive (f-join directory "data.archive")))
+        (org-glance-test:write legacy text)
+        (org-glance-graph:add graph (org-glance-test:headline id "* Second"))
+        (should-not (file-exists-p legacy))
+        (should (equal text (f-read-text archive 'utf-8-unix)))
+        (org-glance-test:write legacy text)
+        (org-glance-graph:add graph (org-glance-test:headline id "* Third"))
+        (should-not (file-exists-p legacy))
+        (should (equal text (f-read-text archive 'utf-8-unix)))))))
+
+(ert-deftest org-glance-test:family-retention-purged-legacy-root ()
+  "Keep a returning legacy copy when a purge receipt masks the root."
+  (org-glance-test:with-graph graph
+    (let* ((id "residue")
+           (family (org-glance-graph:headline-data-path graph id))
+           (legacy (f-join family "data.org"))
+           (text (org-glance-test:org-with-id "* First" id)))
+      (org-glance-test:write legacy text)
+      (let* ((first (org-glance-version:migrate-legacy family id))
+             (directory (org-glance-version:directory first))
+             (marker (f-join directory "payload-purged.json")))
+        (org-glance-graph:add graph (org-glance-test:headline id "* Second"))
+        (org-glance-test:write marker
+          (json-serialize (list :version 1 :id (org-glance-version:id first)
+                                :contentSha256 (org-glance-version:content-sha256 first))))
+        (org-glance-test:write legacy text)
+        (should-error (org-glance-version:migrate-legacy family id))
+        (should (equal text (f-read-text (f-join directory "data.org") 'utf-8-unix)))
+        (should (file-regular-p marker))
+        (should (equal (list text)
+                       (mapcar (lambda (path) (f-read-text path 'utf-8-unix))
+                               (append (and (file-exists-p legacy) (list legacy))
+                                       (mapcar (lambda (claim) (f-join claim "data.org"))
+                                               (org-glance-version--legacy-claims
+                                                (f-join family "versions")))))))))))
+
+(ert-deftest org-glance-test:family-retention-competing-legacy-spelling ()
+  "Hold archive work when a legacy owner claims the same portable family key."
+  (org-glance-test:with-graph graph
+    (org-glance-test:publish-config graph "{\"format\":1,\"tree\":{\"headlineRetentionDepth\":1}}")
+    (org-glance-graph:add graph (org-glance-test:headline "retained" "* First"))
+    (let* ((family (org-glance-graph:headline-data-path graph "retained"))
+           (first (car (org-glance-version:history family "retained")))
+           (active (f-join (org-glance-version:directory first) "data.org"))
+           (other (f-join (org-glance-graph:local-data-path graph) "Re" "tained" "data.org"))
+           (text (org-glance-test:org-with-id "* Local" "Retained")))
+      (org-glance-test:write other text)
+      (org-glance-graph:add graph (org-glance-test:headline "retained" "* Latest"))
+      (should (file-exists-p active))
+      (should (equal text (f-read-text other 'utf-8-unix))))))
+
+(defun org-glance-test--offline-child (graph)
+  "Return a committed exact Row and its directory after an offline child arrives."
+  (let* ((id "late-copy")
+         (family (org-glance-graph:headline-data-path graph id))
+         (text (org-glance-test:org-with-id "* First" id))
+         (first (org-glance-version:write-snapshot family id nil "peer" text))
+         (event (org-glance-version:id first))
+         (row (concat id "/" event)))
+    (org-glance-cache:rebuild graph)
+    (should (equal text (org-glance-graph:get-content graph row)))
+    (org-glance-version:write-snapshot
+     family id (list event) "peer" (org-glance-test:org-with-id "* Latest" id))
+    (list row first text)))
+
+(ert-deftest org-glance-test:family-retention-exact-row-after-archive ()
+  "Follow an offline archive move before the next projection refresh."
+  (org-glance-test:with-graph graph
+    (pcase-let* ((`(,row ,first ,text) (org-glance-test--offline-child graph))
+                 (directory (org-glance-version:directory first))
+                 (archive (f-join directory "data.archive")))
+      (rename-file (f-join directory "data.org") archive)
+      (should (equal text (org-glance-graph:get-content graph row)))
+      (org-glance-test:write archive "* Different bytes")
+      (should-not (org-glance-graph:get-content graph row)))))
+
+(ert-deftest org-glance-test:family-retention-exact-row-after-purge ()
+  "Honor an offline purge receipt even while matching bytes remain."
+  (org-glance-test:with-graph graph
+    (pcase-let* ((`(,row ,first ,text) (org-glance-test--offline-child graph))
+                 (directory (org-glance-version:directory first)))
+      (org-glance-test:write (f-join directory "payload-purged.json")
+        (json-serialize (list :version 1 :id (org-glance-version:id first)
+                              :contentSha256 (org-glance-version:content-sha256 first))))
+      (should-not (org-glance-graph:get-content graph row))
+      (should (equal text (f-read-text (f-join directory "data.org") 'utf-8-unix))))))
+
 (defun org-glance-test--migrate-replaced-legacy (interrupt)
   "Replace the legacy name during publication and retry after INTERRUPT."
   (org-glance-test:with-graph graph

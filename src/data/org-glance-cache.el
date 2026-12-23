@@ -103,7 +103,7 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
   "SQL source admitting an ordinary shadow of a valid current projection.")
 
 (defcustom org-glance-cache-progress-step 25
-  "Family interval between cache reconciliation and rebuild messages."
+  "Family or event interval between cache reconciliation and rebuild messages."
   :type 'natnum
   :group 'org-glance)
 
@@ -115,6 +115,9 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
 
 (defvar org-glance-cache--cancel-checked-at nil
   "Time of the worker's most recent cancellation poll.")
+
+(defvar org-glance-cache--family-progress-started nil
+  "Start time for reporting event counts within a worker's staged rebuild.")
 
 (defconst org-glance-cache--cancelled-exit 130
   "Exit status after cooperative cancellation of a cache worker.")
@@ -410,7 +413,8 @@ Resolve an old moved put during BOOTSTRAP."
                            (cl-find-if (lambda (version)
                                          (and (equal event (org-glance-version:id version))
                                               (eq kind (org-glance-version:kind version))
-                                              (org-glance-version:valid version)))
+                                              (or (org-glance-version:valid version)
+                                                  (equal "purged" (org-glance-version:source-state version)))))
                                        (org-glance-version-observation:history observation)))))
           (let* ((tombstone (and (equal effect "delete") (ready-p in-source 'tombstone)))
                  (observation
@@ -424,14 +428,24 @@ Resolve an old moved put during BOOTSTRAP."
                     in-destination))))
             (when observation
               (let* ((history (org-glance-version-observation:history observation))
-                     (candidates (org-glance-version:candidates
-                                  history :leaves (org-glance-version-observation:leaves observation)))
+                     (leaves (org-glance-version-observation:leaves observation))
+                     (candidates (org-glance-version:candidates history :leaves leaves))
+                     (named (unless tombstone
+                              (cl-find event history :key #'org-glance-version:id :test #'equal)))
                      (snapshots (mapcar #'org-glance-version:id
                                         (cl-remove-if-not (lambda (entry)
                                                             (eq 'snapshot (org-glance-version:kind entry)))
                                                           candidates))))
                 (unless tombstone (cl-pushnew event snapshots :test #'equal))
-                (when (cl-every #'org-glance-version:valid candidates)
+                (when (and (cl-every #'org-glance-version:valid candidates)
+                           (or tombstone
+                               (and named
+                                    (or (memq named leaves)
+                                        (equal "purged" (org-glance-version:source-state named))
+                                        (org-glance-cache--version-metadata
+                                         graph id named
+                                         (cdr (gethash event
+                                                       (org-glance-version-observation:payloads observation))))))))
                   (funcall apply observation snapshots
                            (lambda ()
                              (and (equal source (org-glance-cache--log-family-location root source-root id))
@@ -465,8 +479,7 @@ Resolve an old moved put during BOOTSTRAP."
               (org-glance-cache--apply-family db plan)
               (unless (and (equal '((1)) (sqlite-select db "SELECT verified FROM headline_family WHERE logical_id=?" (vector id)))
                            (cl-every (lambda (snapshot)
-                                       (equal '(("available"))
-                                              (sqlite-select db "SELECT payload_state FROM headline_payload_observation WHERE logical_id=? AND event_id=?" (vector id snapshot))))
+                                       (sqlite-select db "SELECT 1 FROM headline_payload_observation WHERE logical_id=? AND event_id=? AND payload_state IN ('available','purged')" (vector id snapshot)))
                                      snapshots))
                 (throw 'held nil))))
            t))))))
@@ -500,9 +513,11 @@ Resolve an old moved put during BOOTSTRAP."
                      (sqlite-select db "SELECT family_fingerprint,reconciled_epoch FROM headline_family WHERE logical_id=? AND verified=1" (vector id)))
               (cl-every
                (lambda (snapshot)
-                 (equal (list (list (org-glance-version:data-file dir snapshot)))
-                        (sqlite-select db "SELECT path FROM headline_payload_observation WHERE logical_id=? AND event_id=? AND payload_state='available'"
-                                       (vector id snapshot))))
+                 (let ((version (cl-find snapshot history :key #'org-glance-version:id :test #'equal)))
+                   (equal (list (list (or (org-glance-version:source-path version)
+                                          (org-glance-version:data-file dir snapshot))))
+                          (sqlite-select db "SELECT path FROM headline_payload_observation WHERE logical_id=? AND event_id=? AND payload_state IN ('available','purged')"
+                                         (vector id snapshot)))))
                snapshots))
          current-p)))
    t))
@@ -1097,43 +1112,17 @@ When classification is enabled, return (METADATA . HEADLINE)."
               metadata)))
       (error nil))))
 
-(defvar org-glance-cache--known-payloads nil
-  "Digest-guarded available payload states from a compatible cache snapshot.")
-
-(defun org-glance-cache--read-known-payloads (graph ids)
-  "Return available payload digests for IDS in GRAPH's current parser context."
-  (let ((known (make-hash-table :test #'equal))
-        (org-glance-cache--retain-new-readers nil))
-    (condition-case nil
-        (org-glance-cache--read-db
-         graph
-         (lambda (db)
-           (when (org-glance-cache--configuration-current-on-db graph db)
-             (dolist (row (sqlite-select
-                           db
-                           "SELECT p.logical_id,p.event_id,p.observed_digest FROM headline_payload_observation p JOIN headline_family f USING(logical_id) WHERE f.verified=1 AND p.payload_state='available' AND p.observed_digest IS NOT NULL AND p.logical_id IN (SELECT value FROM json_each(?))"
-                           (vector (json-serialize (vconcat ids)))))
-               (puthash (cons (car row) (cadr row)) (nth 2 row) known))))
-         t)
-      (error nil))
-    known))
-
 (cl-defun org-glance-cache--payload-observation
     (graph id version payload &optional (metadata-needed t))
   "Return VERSION's PAYLOAD state and optional metadata for ID in GRAPH.
-METADATA-NEEDED permits digest-guarded reuse for unchanged historical nodes."
+With METADATA-NEEDED nil, verified ancestors carry only byte evidence."
   (let ((present (car payload))
         (contents (cdr payload)))
-    (if (not present)
-        (cons "missing" nil)
-      (if (and (not metadata-needed) (org-glance-version:valid version)
-               org-glance-cache--known-payloads
-               (equal (org-glance-version:content-sha256 version)
-                      (gethash (cons id (org-glance-version:id version))
-                               org-glance-cache--known-payloads)))
-          (cons "available" nil)
-        (let ((metadata (org-glance-cache--version-metadata
-                         graph id version contents)))
+    (cond
+     ((org-glance-version:source-state version) (cons (org-glance-version:source-state version) nil))
+     ((not present) (cons "missing" nil))
+     ((and (not metadata-needed) (org-glance-version:valid version)) (cons "available" nil))
+     (t (let ((metadata (org-glance-cache--version-metadata graph id version contents)))
           (cond
            ((not metadata) (cons "unparseable" nil))
            ((org-glance-version:valid version) (cons "available" metadata))
@@ -1233,10 +1222,7 @@ A nil LEAF in the result denotes metadata-only recovery."
     (graph id &optional (inventory nil inventory-supplied-p) &key observation event-index)
   "Prepare ID's folded projection in GRAPH from INVENTORY or OBSERVATION.
 When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
-  (let* ((org-glance-cache--known-payloads
-          (or org-glance-cache--known-payloads
-              (org-glance-cache--read-known-payloads graph (list id))))
-         (observation (or observation
+  (let* ((observation (or observation
                           (org-glance-cache--observe-family graph id inventory
                                                            inventory-supplied-p)))
          (dir (org-glance-version-observation:directory observation))
@@ -1261,6 +1247,7 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
          (revived (and (member state '("live" "damaged"))
                        (org-glance-cache--revived-p history current)))
          (events (org-glance-cache--event-pairs history))
+         (progress-total (and org-glance-cache--family-progress-started (length events)))
          (fingerprint (org-glance-cache--event-fingerprint (copy-sequence events)))
          (inventory-proof (org-glance-cache--inventory-proof inventory))
          (admitted (mapcar #'org-glance-version:id history))
@@ -1277,7 +1264,9 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
         (emit
          "INSERT INTO headline_family(logical_id,state,current_version_id,family_fingerprint,reconciled_epoch,verified,revived) VALUES(?,?,?,?,?,?,?)"
          (vector id state current fingerprint inventory-proof 1 (if revived 1 0)))
-        (dolist (entry events)
+        (cl-loop for entry in events
+                 for completed from 1
+                 do
           (let* ((version (car entry))
                  (event (org-glance-version:id version))
                  (version-kind (org-glance-version:kind version))
@@ -1296,18 +1285,23 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
                      (org-glance-version:producer version)
                      (org-glance-version:created version) (cdr entry)))
             (when (eq 'snapshot (org-glance-version:kind version))
-              (let ((observation
+              (let ((path (or (org-glance-version:source-path version)
+                              (org-glance-version:data-file dir event)))
+                    (observation
                      (org-glance-cache--payload-observation
                       graph id version (gethash event payloads) (member event leaf-ids))))
                 (when (member event leaf-ids)
                   (puthash event observation payload-observations))
                 (emit
                  "INSERT INTO headline_payload_observation(logical_id,event_id,path,observed_digest,payload_state) VALUES(?,?,?,?,?)"
-                 (vector id event
-                         (org-glance-version:data-file dir event)
-                         (and (equal "available" (car observation))
-                              (org-glance-version:content-sha256 version))
-                         (car observation)))))))
+                 (vector id event path
+                         (pcase (car observation)
+                           ("available" (org-glance-version:content-sha256 version))
+                           ("purged" (org-glance-version--payload-digest
+                                      (org-glance-version--read-payload path))))
+                         (car observation))))))
+                 when progress-total
+                 do (org-glance-cache--family-progress "projecting" id completed progress-total))
         (let ((roles
                (org-glance-cache--family-projection-roles
                 state
@@ -1888,7 +1882,12 @@ With FRESH, retain only admitted family recovery evidence from the old cache.
 LOG-CENSUS checks the requested live cache state and copies staged cursors."
   (if org-glance-cache--staging-path
       (funcall thunk)
-    (let* ((live (org-glance-cache:path graph))
+    (let* ((org-glance-cache--family-progress-started
+            (and org-glance-cache--worker-ticket (float-time)))
+           (org-glance-version--observation-progress
+            (and org-glance-cache--family-progress-started
+                 #'org-glance-cache--family-progress))
+           (live (org-glance-cache:path graph))
            (parent (file-name-directory live))
            (_ (make-directory parent t))
            (stage-dir (make-temp-file
@@ -2066,7 +2065,6 @@ Retain admitted evidence and leave the prior generation intact on failure."
             (org-glance-version--exhaustive-revalidation t)
             (org-glance-version--payloads (make-hash-table :test #'equal))
             (org-glance-graph--parsed-blobs (make-hash-table :test #'equal))
-            (org-glance-cache--known-payloads (make-hash-table :test #'equal))
             (wal (org-glance-graph--store-snapshot graph))
             (pilot (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
         (prog1
@@ -2245,6 +2243,15 @@ COMPLETED and TOTAL count UNIT values."
       (and (> org-glance-cache-progress-step 0)
            (= 0 (% completed org-glance-cache-progress-step)))))
 
+(defun org-glance-cache--family-progress (phase id completed total)
+  "Report PHASE for ID after COMPLETED of TOTAL events during a staged rebuild."
+  (when (and (org-glance-cache--progress-point-p completed total)
+             (> org-glance-cache-progress-step 0)
+             (> total org-glance-cache-progress-step))
+    (org-glance-cache--report-progress org-glance-cache--family-progress-started
+                                       (format "%s %s" phase id) completed total "events")
+    (org-glance-cache--check-cancel)))
+
 (cl-defun org-glance-cache--after-append (graph specs)
   "Apply GRAPH's appended SPECS to the private cache."
   (org-glance-graph--with-source-context
@@ -2254,8 +2261,6 @@ COMPLETED and TOTAL count UNIT values."
                                   (org-glance-headline-metadata:id spec)
                                 (plist-get spec :id)))
                             specs))
-           (org-glance-cache--known-payloads
-            (org-glance-cache--read-known-payloads graph touched))
            (families (mapcar (apply-partially #'org-glance-cache--prepare-family graph)
                              (delete-dups (copy-sequence touched))))
            (prepared (make-hash-table :test #'equal))
@@ -4074,10 +4079,21 @@ COMPATIBILITY allows that Row's exact ordinary shadow and appends its flag."
                   address)))))
       id))
 
+(defun org-glance-cache--historical-payload-readable-p (graph id event path digest)
+  "Verify and parse GRAPH's historical EVENT for ID at PATH with DIGEST."
+  (condition-case nil
+      (let ((payload (org-glance-version--read-payload path)))
+        (and (equal (org-glance-version--payload-digest payload) digest)
+             (org-glance-cache--version-metadata
+              graph id (make-org-glance-version :id event :kind 'snapshot)
+              (org-glance-version--payload-contents payload))))
+    (error nil)))
+
 (cl-defun org-glance-cache:material-state (graph id &optional version)
   "Return committed material state for logical ID in GRAPH.
 VERSION selects an exact source.  Return its path, digest, creation time,
-producer, candidate eligibility and structural frontier in one pinned read."
+producer, candidate eligibility and structural frontier in one pinned read.
+Verify and parse an exact historical source that has no projected record."
   (org-glance-cache--read-db
    graph
    (lambda (db)
@@ -4088,8 +4104,10 @@ producer, candidate eligibility and structural frontier in one pinned read."
             (selected (or version (and (nth 3 family) (cadr family))))
             (source (car (sqlite-select
                           db
-                          "SELECT observation.path,event.payload_digest,event.created,event.producer,observation.payload_state,EXISTS(SELECT 1 FROM headline_projection AS projection WHERE projection.logical_id=event.logical_id AND projection.event_id=event.event_id AND projection.role IN ('current','conflict')) FROM headline_event AS event LEFT JOIN headline_payload_observation AS observation USING(logical_id,event_id) WHERE event.logical_id=? AND event.event_id=?"
+                          "SELECT observation.path,event.payload_digest,event.created,event.producer,observation.payload_state,(SELECT role FROM headline_projection AS projection WHERE projection.logical_id=event.logical_id AND projection.event_id=event.event_id) FROM headline_event AS event LEFT JOIN headline_payload_observation AS observation USING(logical_id,event_id) WHERE event.logical_id=? AND event.event_id=?"
                           (vector id selected))))
+            (exact-path (when (car source)
+                          (org-glance-version:resolve-source-path (car source))))
             (legacy (and (or (not family) (equal "empty" (car family)))
                          (car (sqlite-select
                                db
@@ -4112,10 +4130,16 @@ producer, candidate eligibility and structural frontier in one pinned read."
                      :frontier (list root))))
          (when family
            (list :state (car family) :verified (eq 1 (nth 2 family))
-                 :version selected :path (car source) :digest (nth 1 source)
+                 :version selected :path (or exact-path (car source)) :digest (nth 1 source)
                  :created (nth 2 source) :producer (nth 3 source)
-                 :available (equal "available" (nth 4 source))
-                 :candidate (eq 1 (nth 5 source))
+                 :available (and (equal "available" (nth 4 source))
+                                 (not (and exact-path (org-glance-version:purge-file-p exact-path)))
+                                 (or (nth 5 source)
+                                     (not version)
+                                     (org-glance-cache--historical-payload-readable-p
+                                      graph id selected (or exact-path (car source)) (cadr source)))
+                                 t)
+                 :candidate (and (member (nth 5 source) '("current" "conflict")) t)
                  :frontier (cl-loop for event in events
                                     unless (gethash (car event) parents)
                                     collect (car event)))))))))
@@ -4143,25 +4167,31 @@ producer, candidate eligibility and structural frontier in one pinned read."
         "SELECT org_headline.path,headline.digest FROM org_headline JOIN headline USING(id) WHERE headline.org_id=? AND NOT EXISTS (SELECT 1 FROM headline_family WHERE logical_id=?) ORDER BY headline.rowid LIMIT 1"
         (vector id id)))))))
 
+(defun org-glance-cache--material-location (graph id)
+  "Return the current source path and committed digest for ID in GRAPH."
+  (when-let* ((row (org-glance-cache--material-source graph id))
+              (path (org-glance-version:resolve-source-path (car row)))
+              ((not (org-glance-version:purge-file-p path)))
+              ((file-exists-p path)))
+    (cons path (cadr row))))
+
 (cl-defun org-glance-cache:material-path (graph id)
   "Return ID's digest-verified Snapshot path from GRAPH's committed cache.
 Logical IDs require a live current source; exact Row IDs select a readable
 projected version.  Return nil for absent, ambiguous or damaged sources."
-  (when-let* ((row (org-glance-cache--material-source graph id))
-              (path (car row))
-              (expected (cadr row))
-              ((and (stringp expected) (file-exists-p path)))
+  (when-let* ((location (org-glance-cache--material-location graph id))
+              (path (car location))
+              (expected (cdr location))
+              ((stringp expected))
               ((equal expected (org-glance-cache--file-digest path))))
     path))
 
 (cl-defun org-glance-cache:material-content (graph id)
   "Return ID's digest-verified Snapshot contents from GRAPH, or nil.
 Logical IDs select the current source; exact Row IDs select their version."
-  (when-let* ((row (org-glance-cache--material-source graph id))
-              (path (car row))
-              ((file-exists-p path))
-              (payload (org-glance-version--read-payload path))
-              ((equal (cadr row) (org-glance-version--payload-digest payload))))
+  (when-let* ((location (org-glance-cache--material-location graph id))
+              (payload (org-glance-version--read-payload (car location)))
+              ((equal (cdr location) (org-glance-version--payload-digest payload))))
     (copy-sequence (org-glance-version--payload-text payload))))
 
 (defun org-glance-cache--incoming-relations (db id)

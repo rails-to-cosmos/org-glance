@@ -1,0 +1,20 @@
+#+TITLE: Automatic archiving overlooks a competing legacy spelling
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+An automatic archive moved an old payload despite a competing local owner
+whose ID differed only by ASCII case.
+
+* Reproduction
+1. Seed a ten-event portable family and a second local legacy copy with alternate casing.
+2. Publish the eleventh event in the portable family.
+3. Check both source paths with =org-glance-test:family-retention-competing-legacy-spelling=.
+
+The draft =org-glance-version:archive-old-snapshots= at =src/data/org-glance-version.el:867=
+checked the current directory without resolving competing storage names.
+
+* Resolution
+
+The writer checks for a competing owner before moving older content.
+The edit succeeds and the active files stay in place.

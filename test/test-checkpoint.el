@@ -22,6 +22,27 @@
       (org-glance-test:with-sqlite (reader (org-glance-cache:path graph))
         (should-not (org-glance-cache:log-cursor reader segment))))))
 
+(ert-deftest org-glance-test:family-retention-checkpoint ()
+  "Seal and hydrate both archived Snapshots and deliberate purge receipts."
+  (org-glance-test:with-graph graph
+    (let* ((family (org-glance-test--seed-history graph 3))
+           (history (org-glance-version:history family "a"))
+           (first (cl-find-if (lambda (item) (null (org-glance-version:parents item))) history))
+           (event (org-glance-version:id first))
+           (directory (org-glance-version:path family event)))
+      (rename-file (f-join directory "data.org") (f-join directory "data.archive"))
+      (dolist (state '(archived purged))
+        (when (eq state 'purged)
+          (org-glance-test:write (f-join directory "payload-purged.json")
+            (json-serialize (list :version 1 :id event
+                                  :contentSha256 (org-glance-version:content-sha256 first))))
+          (delete-file (f-join directory "data.archive")))
+        (org-glance-cache:rebuild graph)
+        (org-glance-checkpoint:seal graph "test-writer")
+        (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+        (should (eq (eq state 'archived)
+                    (plist-get (org-glance-cache:material-state graph "a" event) :available)))))))
+
 (ert-deftest org-glance-test:checkpoint-gzip-fallback-without-emacs-zlib ()
   "Decode exact checkpoint bytes through gzip when Emacs has no zlib."
   (let* ((bytes (encode-coding-string "Checkpoint 文\n" 'utf-8 t))

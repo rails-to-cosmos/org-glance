@@ -1,0 +1,18 @@
+#+TITLE: Archive maintenance repeats the leaf scan on short histories
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+An eight-Headline write scanned the structural leaves 24 times over 16 family observations.
+
+* Reproduction
+1. Add eight distinct Headlines to an empty graph in one call.
+2. Count observations and scans with the [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-graph.el#L575][graph write contract at test-graph.el:575]].
+3. Compare the counts before and after enabling automatic archiving.
+
+The first version of =org-glance-version:archive-old-snapshots= computed leaves
+for a newly created family at =src/data/org-glance-version.el:871= before checking depth.
+
+* Resolution
+The writer reuses the admitted frontier and the parents of the newly published event.
+The eight writes again require one leaf scan per observation.

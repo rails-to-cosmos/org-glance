@@ -68,7 +68,8 @@ can override saved Customize values. See [[file:guide.org::*Customize][Customize
 | [[file:../src/view/org-glance-table.el][Table]] badge color | =org-glance-table-state-colors= → foreground from =org-todo-keyword-faces= → =org-glance-table-default-state-color=. Glance JSON colors apply only in Glance. |
 | [[file:guide.org::*Shared JSON table layouts][Table layouts]] | Under =clients.orgGlance=, =tableColumns= by tag, =tableViews= by filter and =tableRefs= by reference scope. Title stays visible. |
 | Glance UI | =clients.glance= for preferences, =application= for launch choices and =views= for saved queries. |
-| Immutable Headline history | =tree.headlineHistoryDepth= → 10. |
+| Visible Headline history | =tree.headlineHistoryDepth= defaults to ten generations. Zero shows all. |
+| Active generations after an edit | =tree.headlineRetentionDepth= defaults to ten. Zero disables archiving and purge. Upgrade both readers before editing a shared graph. |
 | [[file:../src/view/org-glance-material.el][Completed repeats]] | Drawer property =ORG_GLANCE_REPEAT_HISTORY_DEPTH= → =org-glance-repeat-history-depth= → 0. |
 | [[file:../src/data/org-glance-graph.el][Storage on creation]] | The exact =notification= tag or any matching tag with =storage= set to =local= requires local storage. Policy changes leave existing families in place. |
 

@@ -1,0 +1,27 @@
+#+TITLE: Deferred parsing can admit an unreadable historical notice
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+
+During development of deferred History parsing, a correct byte digest on a
+Snapshot without an Org heading let a delayed notice advance the cursor.
+Exact Material lookup also reported that Snapshot as available.
+
+* Reproduction
+
+1. Publish a valid root, a child containing only =no heading=, and a valid leaf.
+2. Submit notices for the root and malformed child to both bootstrap and incremental readers.
+3. Inspect the two byte offsets and the exact middle Snapshot's availability.
+
+In draft =7de2976d= the fast path in =org-glance-cache.el:1108= returned
+available before parsing. Both cursors advanced to 130 bytes. On the released
+[[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-cache.el#L469][org-glance-cache.el:469 at fc5473c]] both stop at 65 bytes and exact Material
+refuses the unreadable Snapshot. See =cache-cold-history-holds-malformed-notices=
+in [[file:../../../test/test-cache.el][test-cache.el]].
+
+* Resolution
+
+Cold projection checks each digest and parses the structural leaves. The worker
+reports progress within a family. Exact reads and notice admission validate
+the selected Snapshot separately. All three =cache-cold-history-= tests pass.

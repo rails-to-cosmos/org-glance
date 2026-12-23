@@ -5,6 +5,21 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.0.0.20261223.0
+
+Upgrade Glance to 0.10.2.0 or later before editing a shared graph.
+
+** Added
+
+- Saving a Headline archives older Snapshot payloads beyond =tree.headlineRetentionDepth= in shared settings, with ten generations by default.
+- History preview and restore can open archived Snapshot bytes, and respect receipts from =glance history-retention DIR --purge --apply=.
+
+** Changed
+
+- Saving a Headline announces when Snapshot archiving starts.
+- =M-x org-glance-cache-status= shows event counts as reconciliation reads and projects a large Headline family.
+- Cache rebuild verifies historical Snapshot bytes and defers parsing healthy ancestors until exact materialization or a change-log notice needs them.
+
 * 1.72.0.0.20261223.0
 
 ** Added
