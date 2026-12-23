@@ -131,6 +131,11 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
     A synchronized =.org-glance/cache-epoch.json= requests one full reconstruction per private cache.
     A successful rebuild records the requested UUID with its projection and retains admitted recovery evidence.
     A failed rebuild leaves the previous receipt in place for retry.
+    Cancellation before publication rolls back the stage and defers hinted and periodic retries for one refresh interval.
+    The worker tests exercise a real interrupted epoch request, preserved receipt, stage cleanup, retry and foreground quit.
+    With cancellation polling enabled, six alternating batch Emacs 31.2 pairs on macOS arm64 against =e6135e0= gave median warm refresh 0.917 → 0.896 ms and requested refresh 173.945 → 172.137 ms on 100 single-Snapshot families.
+    Payload reads stayed at zero warm and 100 on request, with zero median collections in both phases.
+    These in-process samples exclude worker launch and echo-area display.
     With 100 single-Snapshot families on macOS arm64 and Emacs 31.2, 12 alternating pairs against =611ebb65= gave median rebuild 375.99 → 379.04 ms and warm refresh 0.69 → 0.99 ms.
     Writing a fresh request before refresh took the next refresh to 247.46 ms with 100 payload reads, then 1.23 ms with zero payload reads on reuse.
     Each rebuild and requested refresh collected once, with median aggregate GC time 18.73 and 21.14 ms respectively, and neither warm path collected.

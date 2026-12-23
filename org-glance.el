@@ -6,7 +6,7 @@
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.71.0.0.20261222.0
+;; Version: 1.72.0.0.20261223.0
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance
@@ -433,7 +433,9 @@ Return `current', `inventory', `projection', `running' or `failed'."
                  ('inventory "is stale: inventory checkpoint no longer matches")
                  ('projection "is stale: projection is incomplete or unverified")
                  ('failed "reconciliation failed; see its diagnostics buffer")
-                 ('running "reconciliation is running")
+                 ('running (or (when-let* ((progress (process-get active 'progress)))
+                                 (string-remove-prefix "org-glance: cache " progress))
+                               "reconciliation is running"))
                  (_ "is current"))))
     state))
 

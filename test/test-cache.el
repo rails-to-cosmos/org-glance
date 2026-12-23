@@ -1780,6 +1780,82 @@
                    (org-glance-headline-metadata:title
                     (org-glance-cache:headline graph "concurrent"))))))
 
+(ert-deftest org-glance-test:cache-reconcile-progress-and-cancel ()
+  "Cancel a real worker after discovery and retry the pending request."
+  (org-glance-test:with-graph graph
+    (let ((file (f-join dir ".org-glance" "cache-epoch.json"))
+          (a "12345678-2222-4333-8444-555566667777")
+          (b "12345678-2222-4333-8444-555566667778")
+          (org-glance-cache-progress-step 1)
+          (org-glance-cache--refresh-processes (make-hash-table :test #'eq))
+          (org-glance-cache--refresh-failed-at (make-hash-table :test #'eq)))
+      (org-glance-graph:add graph (org-glance-test:headline "cached" "* First"))
+      (org-glance-test:epoch-request file a)
+      (org-glance-cache:refresh graph)
+      (org-glance-test:epoch-request file b)
+      (let ((command (symbol-function 'org-glance-cache--worker-command)))
+        (cl-letf (((symbol-function 'org-glance-cache--worker-command)
+                   (lambda (target)
+                     (let ((args (funcall command target)))
+                       (append (butlast args 2)
+                               '("--eval" "(advice-add 'org-glance-cache--project-census-family :before (lambda (&rest _) (sleep-for 1)))")
+                               (last args 2))))))
+          (org-glance-cache:refresh-async graph t)))
+      (let* ((process (gethash graph org-glance-cache--refresh-processes))
+             (buffer (process-buffer process)))
+        (unwind-protect
+            (with-timeout (30 (ert-fail "Reconciliation did not finish"))
+              (while (and (process-live-p process)
+                          (not (with-current-buffer buffer
+                                 (string-search "1/1 families" (buffer-string)))))
+                (accept-process-output process 0.05))
+              (should (process-live-p process))
+              (should (string-match-p "cache reconcile: .* families"
+                                      (process-get process 'progress)))
+              (with-current-buffer buffer
+                (should (eq (key-binding (kbd "C-c C-k"))
+                            'org-glance-cancel-cache-reconciliation))
+                (call-interactively #'org-glance-cancel-cache-reconciliation))
+              (while (process-live-p process) (accept-process-output process 0.1))
+              (should-not (gethash graph org-glance-cache--refresh-processes))
+              (should-not (gethash graph org-glance-cache--refresh-failed-at))
+              (should (equal (list (list a)) (org-glance-test:epoch-receipt graph)))
+              (should-not (directory-files (file-name-directory (org-glance-cache:path graph))
+                                           nil "\\`\\.generation-stage-"))
+              (org-glance-cache:refresh-async graph t)
+              (should-not (gethash graph org-glance-cache--refresh-processes))
+              (let ((org-glance-cache-refresh-interval 0))
+                (org-glance-cache:refresh-async graph t))
+              (org-glance-cache--wait-for-refresh graph)
+              (should (equal (list (list b)) (org-glance-test:epoch-receipt graph))))
+          (when (process-live-p process) (delete-process process))
+          (when (buffer-live-p buffer) (kill-buffer buffer)))))))
+
+(ert-deftest org-glance-test:cache-reconcile-quit-while-waiting ()
+  "Quitting a foreground wait also interrupts its worker."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
+          (command (symbol-function 'org-glance-cache--worker-command)))
+      (cl-letf (((symbol-function 'org-glance-cache--worker-command)
+                 (lambda (target)
+                   (append '("sh" "-c" "read -r gate && exec \"$@\"" "sh")
+                           (funcall command target)))))
+        (org-glance-cache:refresh-async graph t))
+      (let* ((worker (gethash graph org-glance-cache--refresh-processes))
+             (buffer (process-buffer worker)))
+        (unwind-protect
+            (progn
+              (cl-letf (((symbol-function 'accept-process-output)
+                         (lambda (&rest _) (signal 'quit nil))))
+                (should (condition-case nil
+                            (progn (org-glance-cache--wait-for-refresh graph) nil)
+                          (quit t))))
+              (process-send-string worker "release\n")
+              (org-glance-cache--wait-for-refresh graph)
+              (should (= (process-exit-status worker) org-glance-cache--cancelled-exit)))
+          (when (process-live-p worker) (delete-process worker))
+          (when (buffer-live-p buffer) (kill-buffer buffer)))))))
+
 (ert-deftest org-glance-test:cache-refresh-worker-rebuilds-in-separate-emacs ()
   "The real batch worker rebuilds a deleted cache and exits successfully."
   (with-temp-directory dir

@@ -5,6 +5,13 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.72.0.0.20261223.0
+
+** Added
+
+- =M-x org-glance-cache-status= shows the latest phase and family counts during background reconciliation.
+- Stop reconciliation with =M-x org-glance-cancel-cache-reconciliation=, =C-c C-k= in its progress buffer or =C-g= while waiting for the worker.
+
 * 1.71.0.0.20261222.0
 
 ** Added

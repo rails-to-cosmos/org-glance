@@ -53,6 +53,23 @@ present. [Interactive startup test](../../test/test-cache.el#L2428)
 [Pilot reopen test](../../test/test-cache.el#L2444)
 [Live pilot worker test](../../test/test-change-log.el#L280)
 
+## Stop a pending reconciliation
+
+Suppose the cache has accepted request A and the background worker is
+projecting families for B. The worker reports counts to its process buffer.
+The parent echoes the latest complete progress line and keeps it available
+to `M-x org-glance-cache-status`. Press `C-c C-k` in the progress buffer
+or `C-g` while a foreground command waits for this worker.
+
+The parent removes a temporary file unique to the worker. The worker checks
+for cancellation between batches and before committing the replacement.
+A quit unwinds the SQLite transaction and removes the stage. If B was still
+pending, A remains visible and B stays available for retry. A commit that
+already passed its last check can finish. The parent reports cancellation
+separately from failure and defers automatic retries for one refresh interval.
+The [worker tests](../../test/test-cache.el) exercise cancellation, cleanup
+and retry against a private graph.
+
 ## Refresh cost
 
 For 100 families in batch Emacs, median ordinary warm refresh increased
