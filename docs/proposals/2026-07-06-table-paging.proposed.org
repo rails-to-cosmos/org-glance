@@ -4,6 +4,21 @@
 Status: *proposed* · performance audit 2026-07-06 · part of
 [[file:2026-07-06-performance-audit.org][Performance audit]]
 
+* Overview pagination · 2026-12-22
+
+Status remains *proposed*. Revisit after the current fixes. The
+[[file:../reports/2026-12-15-proposal-prioritization-01.org][prioritization review]] calls for 1,000- and 10,000-row benchmarks. Run
+them before choosing a default page size.
+
+Scope is the default table Overview opened by =o=. Keep the Org-text
+Overview and completion candidates unchanged.
+
+With 125 matching headlines and a test page size of 50, open Overview.
+Expect rows 1–50 of 125. Press =>= twice to reach 101–125. Press =<=
+to return to 51–100. Mark a headline there and one on the first page.
+Narrow with =/= and act on both IDs once. Without marks, filter for a
+headline previously on page three. The first page must show it.
+
 * Problem
 
 ~org-glance-table:visit~ calls ~table-view-display~ with ~fill-fn~ and no
@@ -20,30 +35,37 @@ row-set changes still materialize the full set.
 
 * Proposed change
 
-Replace ~fill-fn~ with ~page-fn~. Apply the requested sort and filter to
-the entire in-memory list before slicing by offset and limit. Deliver the
-slice through ~table-view-set-page~. Scan widths and insert lines only for
-that screen-sized page.
+In [[file:../../src/view/org-glance-table.el][org-glance-table:visit]], give =table-view-display= a =pagination= spec,
+=nil= for =fill-fn= and an offset =page-fn=. Follow the upstream
+[[https://github.com/rails-to-cosmos/table-view/blob/2d0afcc2827ffd4d72907b4091ede02eea416868/examples/paginate.el][table-view example]].
 
-* Interactions to design
+1. Keep one in-memory result per current graph snapshot and view.
+2. Apply filters and sort to all matches before slicing. Preserve the
+   existing ordering of ties. Reuse that ordering on page turns.
+3. Return only the requested slice and exact filtered total through
+   =table-view-set-page=. Report failures with =table-view-page-error=.
+4. After graph changes, invalidate stale results. Restore point by ID
+   and column, locating the new page. If the ID disappeared, clamp to a
+   surviving row or show the empty result.
 
-- *Sort / filter* must operate over the whole set (not just the loaded page), so
-  they re-slice from offset 0 — org-glance already holds the full list in memory,
-  so this is a re-sort + re-page, not a re-scan of the store.
-- *Custom property columns* — paging bounds the rendered rows; combined with
-  [[file:2026-07-06-lazy-property-columns.proposed.org][Lazy value-fn]] it also
-  bounds the *parsed* rows to the page.
-- *Point preservation, marks (bulk), the "fill the frame" default* must keep
-  working across pages (marks already span pages via ~table-view~'s mark-cache).
-- *Per-view config* (column order/sort persisted per filter) is orthogonal.
+Paging bounds rendering. Metadata selection and any sort that needs
+every property value can still scale with the full set.
 
-* Test plan
+* Acceptance checks
 
-- A tag with M ≫ page-size: only page-size rows are inserted per render (assert
-  buffer row count), navigation loads adjacent pages, totals correct.
-- Sort/filter re-slice from the top and stay correct across pages.
-- Bulk marking across pages still operates on the whole selection.
-- Point / fill-frame / persistence behave as today.
+Extend [[file:../../test/test-table.el][table tests]] against the existing unpaged order.
+
+- Concatenate pages for 0, 1, 49, 50, 51 and 125 matches. Compare IDs,
+  totals and sort order. Check first, last and numbered page jumps.
+- Sort and filter from page three. Restart at page one. Verify =C-u /=
+  clears the filter and =g= refreshes without losing marks.
+- Exercise cross-page bulk actions, partial failures and removal of the
+  last page. Verify selection, row and column restoration after refill.
+- Preserve Title, per-tag layouts and frame sizing. Keep page position
+  and transient filters out of saved layouts.
+- Compare 1,000 and 10,000 matching headlines before and after paging.
+  Record first display, page turn, filter, sort and refill times, rendered
+  rows and property reads. Check that page turns avoid graph rescans.
 
 * Risk
 
