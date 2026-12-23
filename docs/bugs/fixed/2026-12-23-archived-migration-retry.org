@@ -1,0 +1,21 @@
+#+TITLE: A returning legacy copy blocks the next edit after archiving
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+When an offline replica returns the original legacy file after migration
+and archiving, the next edit reports a missing file.
+
+* Reproduction
+1. Migrate a legacy Headline, retaining its original bytes outside the graph.
+2. Publish enough edits to archive the migration Snapshot.
+3. Put the original bytes back in the family-level =data.org= and add an edit.
+
+The original [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-version.el][migration verifier]] in the retention draft at
+=src/data/org-glance-version.el:695= opens the active name unconditionally.
+
+* Resolution
+
+Migration verifies the selected Snapshot bytes at their current location.
+A matching archive permits a retry.
+A purge receipt blocks retirement of a returning legacy copy.

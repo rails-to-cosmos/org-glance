@@ -1,0 +1,18 @@
+#+TITLE: A versioned write recounts a short family for archiving
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+An ordinary write listed the same event inventory twice even when the
+whole family fit inside the active window.
+
+* Reproduction
+1. Add a Headline and publish an edit to the same family.
+2. Count directory censuses with [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-graph.el#L251][the versioned write test at test-graph.el:251]].
+
+The draft at =src/data/org-glance-version.el:866= took a fresh inventory
+before consulting the number of admitted events in the available observation.
+
+* Resolution
+The writer checks the admitted event count before requesting another inventory.
+The versioned write requires only one census.

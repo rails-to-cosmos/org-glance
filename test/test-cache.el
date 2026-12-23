@@ -1780,6 +1780,89 @@
                    (org-glance-headline-metadata:title
                     (org-glance-cache:headline graph "concurrent"))))))
 
+(defun org-glance-test--deep-history (family id)
+  "Write 31 Snapshots for ID in FAMILY and return newest-first event rows."
+  (let (rows)
+    (dotimes (index 31)
+      (let* ((parents (and rows (list (caar rows))))
+             (event (org-glance-version:write-snapshot
+                     family id parents "glance"
+                     (org-glance-test:org-with-id (format "* Draft %d" index) id))))
+        (push (list (org-glance-version:id event) (json-serialize (vconcat parents))) rows)))
+    rows))
+
+(ert-deftest org-glance-test:cache-cold-history-parses-only-leaves ()
+  "Verify every Snapshot but parse only the current projection on rebuild."
+  (org-glance-test:with-graph graph
+    (let* ((id "deep-history")
+           (family (org-glance-graph:headline-data-path graph id))
+           (rows (org-glance-test--deep-history family id))
+           (first (caar (last rows)))
+           (parse (symbol-function 'org-glance-cache--version-metadata))
+           parsed)
+      (cl-letf (((symbol-function 'org-glance-cache--version-metadata)
+                 (lambda (target owner version text)
+                   (push (org-glance-version:id version) parsed)
+                   (funcall parse target owner version text))))
+        (org-glance-cache:rebuild graph))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should (equal (cl-sort (copy-sequence rows) #'string< :key #'car)
+                       (sqlite-select db "SELECT event_id,parents_json FROM headline_event ORDER BY event_id"))))
+      (dolist (row rows)
+        (should (plist-get (org-glance-cache:material-state graph id (car row)) :available)))
+      (write-region "* Changed bytes" nil (org-glance-version:data-file family first) nil 'silent)
+      (org-glance-cache:rebuild graph)
+      (should-not (plist-get (org-glance-cache:material-state graph id first) :available))
+      (should (equal (caar rows) (plist-get (org-glance-cache:material-state graph id) :version)))
+      (should (equal (list (caar rows)) parsed)))))
+
+(ert-deftest org-glance-test:cache-cold-history-progress-and-cancel ()
+  "Withdraw the worker ticket on progress inside a single family."
+  (org-glance-test:with-graph graph
+    (let* ((id "deep-history")
+           (family (org-glance-graph:headline-data-path graph id))
+           (total (length (org-glance-test--deep-history family id)))
+           (read-payload (symbol-function 'org-glance-version--read-payload))
+           (report (symbol-function 'org-glance-cache--report-progress))
+           (org-glance-cache-progress-step 5)
+           (org-glance-cache--worker-ticket (make-temp-file (f-join dir "ticket")))
+           (reads 0))
+      (cl-letf (((symbol-function 'org-glance-version--read-payload)
+                 (lambda (path)
+                   (cl-incf reads)
+                   (funcall read-payload path)))
+                ((symbol-function 'org-glance-cache--report-progress)
+                 (lambda (start phase done count &rest unit)
+                   (apply report start phase done count unit)
+                   (when (and (equal count total) (< 0 done count) (< 0 reads total))
+                     (delete-file org-glance-cache--worker-ticket)))))
+        (should (condition-case nil (progn (org-glance-cache:rebuild graph) nil)
+                  (quit t)))
+        (should (< 0 reads total))))))
+
+(ert-deftest org-glance-test:cache-cold-history-holds-malformed-notices ()
+  "Stop census and incremental cursors before unreadable ancestor content."
+  (org-glance-test:with-graph graph
+    (let* ((id "late-notice")
+           (family (org-glance-graph:headline-data-path graph id))
+           (good (org-glance-version:id
+                  (org-glance-version:write-snapshot
+                   family id nil "peer" (org-glance-test:org-with-id "* First" id))))
+           (bad (org-glance-version:id
+                 (org-glance-version:write-snapshot family id (list good) "peer" "no heading")))
+           (prefix (org-glance-change-log:encode "put" id good))
+           (bytes (concat prefix (org-glance-change-log:encode "put" id bad)))
+           (segment "portable/32ea43e7-cf4f-4f4a-9baa-961be327a529/00000000.jsonl"))
+      (org-glance-version:write-snapshot
+       family id (list bad) "peer" (org-glance-test:org-with-id "* Latest" id))
+      (org-glance-cache:reconcile-log-cache graph (lambda () (list (cons segment bytes))))
+      (should (equal (list (length prefix) (length prefix) nil)
+                     (list (org-glance-cache--with-db graph
+                             (lambda (db) (org-glance-cache:log-cursor db segment)))
+                           (org-glance-cache:consume-log-segment
+                            graph (concat (file-name-directory segment) "00000001.jsonl") bytes)
+                           (plist-get (org-glance-cache:material-state graph id bad) :available)))))))
+
 (ert-deftest org-glance-test:cache-reconcile-progress-and-cancel ()
   "Cancel a real worker after discovery and retry the pending request."
   (org-glance-test:with-graph graph

@@ -1,0 +1,24 @@
+#+TITLE: Archive older Snapshots after family edits
+#+DATE: 2026-12-23
+
+* Decision
+
+A History view can show ten generations while a family has hundreds of events.
+Keep =tree.headlineHistoryDepth= as the display setting.
+Use =tree.headlineRetentionDepth= to retain ten active generations by default.
+Zero disables archiving and permanent removal.
+Measure from the nearest structural leaf and preserve every branch tip.
+Apply the policy after a successful edit of the affected family.
+Reconciliation only reads the result.
+
+* Interoperability
+
+Keep each event envelope, its ID and all parent links in place.
+Move verified Snapshot bytes to =data.archive= beside =meta.json=.
+Support exact historical reads without Git.
+Upgrade both clients before migration.
+Preview existing families with =glance history-retention DIR= and add =--apply= to archive.
+Use =--restore --apply= for reversal and set depth to zero to prevent the next edit from archiving again.
+Only an explicit =--purge --apply= removes historical content from the graph.
+The event-bound =payload-purged.json= distinguishes that absence from damage.
+Earlier commits, offline copies and backups may retain bytes.

@@ -171,8 +171,8 @@ OMIT-HELD excludes retained families without a current inventory proof."
              (error "Unsafe checkpoint event root: %s" directory))
            (dolist (event events)
              (let ((path (org-glance-version:path directory event)))
-               (record (f-join path "meta.json"))
-               (record (f-join path "data.org"))))))
+               (dolist (name org-glance-version--event-file-names)
+                 (record (f-join path name)))))))
        data))
     (sort
      (delete-dups
@@ -402,10 +402,27 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
                     "path" "observed_digest" "payload_state"))
         (pcase-let* ((`(,id ,event ,path ,digest ,state) row)
                      (observed (witness path))
-                     (key (cons id event)))
+                     (key (cons id event))
+                     (expected (gethash key events)))
+          (when (member state '("available" "purged"))
+            (let* ((directory (org-glance-version:path
+                               (org-glance-graph:headline-data-path graph id) event))
+                   (relative (file-relative-name directory root)))
+              (dolist (name org-glance-version--snapshot-copy-names)
+                (let* ((copy (f-join relative name))
+                       (copy-digest (witness copy)))
+                  (when (and copy-digest (not (equal expected copy-digest)))
+                    (error "Org-glance: checkpoint Snapshot copy changed: %s" copy))))))
           (unless (pcase state
                     ("missing" (not observed))
                     ("available" (and digest (equal digest observed)))
+                    ("purged"
+                     (and digest (equal digest observed)
+                          (equal "purged"
+                                 (org-glance-version--purge-state
+                                  (make-org-glance-version :kind 'snapshot :id event
+                                                           :content-sha256 expected)
+                                  (expand-file-name path root)))))
                     (_ (org-glance-checkpoint--recovery-payload-current-p
                         graph (expand-file-name path root) observed id event state
                         (gethash key events) (gethash key projections))))

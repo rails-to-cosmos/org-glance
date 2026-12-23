@@ -1308,3 +1308,28 @@ three saves per fixture. Baseline:
 - Across 30 title edits per direction on 100 families, p95 from Snapshot metadata timestamp to Material buffer refresh fell from 898.42 to 108.26 ms and to Main HTTP from 182.33 to 95.65 ms.
 - The Emacs parent used 1,490 → 2,490 ms of sampled CPU and 112.92 → 118.14 MiB peak sampled RSS, with 33 → 0 observed Emacs workers accounting for at least 17,930 → 0 ms of additional sampled CPU.
 - The display loop checked the Material buffer every 20 ms, while Main used a 12 ms HTTP probe and process statistics were sampled every 200 ms.
+
+* Cold family projection on 2026-12-23
+
+Against fc5473c, six alternating pairs of fresh Emacs 31.2 processes on
+macOS rebuilt a synthetic linear family of 514 distinct Snapshots. Median
+time fell from 916.281 to 308.144 ms. Both read 514 payloads. Metadata parses
+fell from 514 to one and median aggregate GC time from 95.087 to 19.646 ms.
+A single Snapshot took 170.873 and 167.879 ms. Warm checks read no payloads
+and took 0.447 and 0.458 ms for the deep family, 0.462 and 0.506 ms for one.
+Emacs reports cumulative collection time here, with no individual pause data.
+
+* Family retention on 2026-12-23
+
+Against fc5473c, six alternating pairs on macOS arm64 with Emacs 31.2 rebuilt a synthetic 514-Snapshot chain in a median 871.112 → 303.734 ms.
+Both arms read 514 files and metadata parses fell from 514 to one.
+Warm checks took 0.421 → 0.430 ms with zero payload reads.
+A first edit on that family took 142.463 → 323.376 ms and read 514 → 1,019 payloads, including verification before moving 505 eligible files.
+The next edit took 140.538 → 164.659 ms and read 515 → 516 payloads.
+A save with ten previous generations took 9.510 → 10.713 ms.
+The additional work checks the archive location, removal receipt and selected bytes.
+At one generation the first save took 7.131 → 7.172 ms.
+Emacs benchmark-run provides aggregate collection time without individual pauses or generations.
+The standard quick comparison before extracting filename constants used three process pairs, five requested samples and 1,000 Headlines.
+Batched insert took 4,478.91 → 4,519.48 ms and reindex took 2,013.90 → 2,062.40 ms.
+The Material fixture used ten entries and took 4.522 → 4.611 ms for a plain save and 4.813 → 4.924 ms for an encrypted save.

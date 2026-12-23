@@ -1,0 +1,20 @@
+#+TITLE: Archive maintenance repeats the family observation during a save
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+An editor save in the first retention candidate performed three full family observations.
+Deep histories paid for a second pass over already verified content.
+
+* Reproduction
+1. Seed a family with 32 linked Snapshots and open its Material.
+2. Append text and save, counting calls to =org-glance-version:observe=.
+3. Run =org-glance-test:virtual-save-family-work-contract= to check all four depths.
+
+The initial =org-glance-version:archive-old-snapshots= in =src/data/org-glance-version.el:860=
+opened its own observation from the publication path at =src/data/org-glance-graph.el:1188=.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-material-virtual.el#L568][existing save contract]] requires one observation before publication and one after it.
+
+* Resolution
+After publication, retention reuses the admitted observation with the new event.
+The save contract passes at depths 1, 8, 32 and 512.

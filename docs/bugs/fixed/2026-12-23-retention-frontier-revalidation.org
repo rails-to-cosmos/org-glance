@@ -1,0 +1,18 @@
+#+TITLE: Archive paths add redundant checks to active Leaf revalidation
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+An add checked six file stamps instead of four on a single active Leaf.
+
+* Reproduction
+1. Seed a family at depths 1, 8, 32 and 512.
+2. Run the [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-graph.el#L268][add revalidation contract]] and count =file-attributes= calls.
+3. Repeat with =org-glance-test:family-revalidation-work-contract=.
+
+The initial archive reader retained both possible payload locations and
+the removal marker in =src/data/org-glance-version.el:138= for each active Leaf.
+
+* Resolution
+The frontier checks the observed source path and the envelope for each Leaf.
+The four-stat contract passes at all four depths.

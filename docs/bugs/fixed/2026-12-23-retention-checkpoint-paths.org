@@ -1,0 +1,19 @@
+#+TITLE: Checkpoint sealing loses archived Snapshot authority
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+A checkpoint could not seal a graph containing an archived Snapshot.
+The error reported that the checkpoint payload lacked a current digest.
+
+* Reproduction
+1. Save eleven generations of one Headline with default retention.
+2. Run =org-glance-test:family-retention-checkpoint= to seal and hydrate the checkpoint.
+3. Repeat with a purge receipt in place of the archived bytes.
+
+The initial retention candidate inherited [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-checkpoint.el#L175][the active-only manifest at org-glance-checkpoint.el:175]].
+It omitted both =data.archive= and =payload-purged.json= from the authority inventory.
+
+* Resolution
+The authority manifest covers the archive and the removal receipt.
+Sealing and hydration check the actual stored source.

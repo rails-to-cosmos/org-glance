@@ -491,6 +491,99 @@
         (should (buffer-modified-p))
         (should (eq base org-glance-material--base))))))
 
+(ert-deftest org-glance-test:family-retention-on-virtual-save ()
+  "Archive the eleventh generation and open it through its exact History ID."
+  (org-glance-test:with-graph graph
+    (let* ((family (org-glance-test--seed-history graph 10))
+           (first (cl-find-if (lambda (entry) (null (org-glance-version:parents entry)))
+                              (org-glance-version:history family "a")))
+           (id (org-glance-version:id first))
+           (path (org-glance-version:path family id))
+           (bytes (f-read-bytes (f-join path "data.org"))))
+      (org-glance-test:with-material (buffer graph "a")
+        (goto-char (point-max))
+        (insert "\nLatest")
+        (org-glance-material:save))
+      (should (file-exists-p (f-join path "data.archive")))
+      (should-not (file-exists-p (f-join path "data.org")))
+      (should (equal bytes (f-read-bytes (f-join path "data.archive"))))
+      (org-glance-cache:rebuild graph)
+      (should (= 11 (length (org-glance-version:history family "a"))))
+      (let ((preview (org-glance-material:preview graph "a" id)))
+        (unwind-protect
+            (with-current-buffer preview
+              (should (string-match-p "History 0" (buffer-string))))
+          (kill-buffer preview))))))
+
+(ert-deftest org-glance-test:family-retention-archiving-stage ()
+  "Announce archiving once while all old Snapshots still have active files."
+  (org-glance-test:with-graph graph
+    (let* ((family (org-glance-test--seed-history graph 12))
+           (active (f-join family "versions" "*" "data.org"))
+           (report (symbol-function 'message))
+           counts)
+      (org-glance-test:with-material (buffer graph "a")
+        (goto-char (point-max))
+        (insert "\nLatest")
+        (cl-letf (((symbol-function 'message)
+                   (lambda (fmt &rest args)
+                     (when (and fmt (string-match-p "archiving.*Snapshots" (apply #'format fmt args)))
+                       (push (length (file-expand-wildcards active)) counts))
+                     (apply report fmt args))))
+          (org-glance-material:save)))
+      (should (= 10 (length (file-expand-wildcards active))))
+      (should (equal counts '(13))))))
+
+(ert-deftest org-glance-test:family-retention-configurable-depth ()
+  "Keep storage depth independent of the visible History window."
+  (org-glance-test:with-graph graph
+    (org-glance-test:publish-config graph
+      "{\"format\":1,\"tree\":{\"headlineRetentionDepth\":0,\"headlineHistoryDepth\":1}}")
+    (let ((family (org-glance-test--seed-history graph 10)))
+      (org-glance-graph:add graph (org-glance-test:headline "a" "* Unbounded"))
+      (should (= 11 (length (file-expand-wildcards (f-join family "versions" "*" "data.org")))))
+      (org-glance-test:publish-config graph
+        "{\"format\":1,\"tree\":{\"headlineRetentionDepth\":2,\"headlineHistoryDepth\":0}}")
+      (org-glance-graph:add graph (org-glance-test:headline "a" "* Two"))
+      (should (= 2 (length (file-expand-wildcards (f-join family "versions" "*" "data.org")))))
+      (should (= 10 (length (file-expand-wildcards (f-join family "versions" "*" "data.archive"))))))))
+
+(ert-deftest org-glance-test:family-retention-delayed-notices ()
+  "Replay an archived ancestor and require a matching receipt for purged bytes."
+  (org-glance-test:with-graph graph
+    (let* ((id "late-history")
+           (family (org-glance-graph:headline-data-path graph id))
+           (first (org-glance-version:write-snapshot
+                   family id nil "peer" (org-glance-test:org-with-id "* First" id)))
+           (event (org-glance-version:id first))
+           (directory (org-glance-version:path family event))
+           (active (f-join directory "data.org"))
+           (archive (f-join directory "data.archive"))
+           (marker (f-join directory "payload-purged.json"))
+           (bytes (f-read-bytes active))
+           (notice (org-glance-change-log:encode "put" id event))
+           (segment "portable/32ea43e7-cf4f-4f4a-9baa-961be327a529/00000000.jsonl")
+           (twice (concat notice notice)))
+      (org-glance-version:write-snapshot
+       family id (list event) "peer" (org-glance-test:org-with-id "* Latest" id))
+      (rename-file active archive)
+      (org-glance-cache:reconcile-log-cache graph (lambda () (list (cons segment notice))))
+      (should (equal archive (plist-get (org-glance-cache:material-state graph id event) :path)))
+      (delete-file archive)
+      (cl-flet ((receipt (digest)
+                  (org-glance-test:write marker
+                    (json-serialize (list :version 1 :id event :contentSha256 digest)))))
+        (receipt (secure-hash 'sha256 "different"))
+        (should (equal (length notice) (org-glance-cache:consume-log-segment graph segment twice)))
+        (receipt (org-glance-version:content-sha256 first)))
+      (should (equal (length twice) (org-glance-cache:consume-log-segment graph segment twice)))
+      (f-write-bytes bytes active)
+      (org-glance-cache:rebuild graph)
+      (should-not (plist-get (org-glance-cache:material-state graph id event) :available))
+      (should-error (org-glance-material:preview graph id event) :type 'user-error)
+      (should (equal "Latest" (org-glance-headline-metadata:title
+                               (org-glance-cache:metadata graph id)))))))
+
 (ert-deftest org-glance-test:virtual-save-family-work-contract ()
   "A save observes its family once before writing and once after mutation."
   (dolist (depth '(1 8 32 512))

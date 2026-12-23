@@ -42,16 +42,36 @@ In the publication test, Headline `cached` already has receipt
 at the publication hook, where a new Snapshot titled “Second” arrives with
 another epoch. The first attempt rolls back. The next commits “Second” with
 receipt `12345678-2222-4333-8444-555566667779`.
-[Publication test](../../test/test-cache.el#L2393)
+[Publication test](../../test/test-cache.el#L2552)
 
 Interactive startup queues the batch worker. The worker applies the request
 before reconciling external notices. The pilot also checks for changed
 requests in its poll and waits for the worker before advancing cursors.
 A later startup can still discover an unannounced Snapshot after applying the
 epoch. The worker keeps verified cursor progress when the expected source is
-present. [Interactive startup test](../../test/test-cache.el#L2428)
-[Pilot reopen test](../../test/test-cache.el#L2444)
+present. [Interactive startup test](../../test/test-cache.el#L2587)
+[Pilot reopen test](../../test/test-cache.el#L2603)
 [Live pilot worker test](../../test/test-change-log.el#L280)
+
+## Rebuild a family with 31 Snapshots
+
+A full rebuild reads all 31 envelopes and verifies their parent links and
+payload bytes. For a healthy linear family the current view needs Org metadata
+from the newest Snapshot. Earlier Snapshots retain their IDs, parents, paths
+and verified digests in the staged generation. The same projection step
+parses each readable structural leaf when a family branches, including a
+rejected leaf that remains visible for recovery.
+
+Open the oldest Snapshot by ID to verify its current bytes against the stored
+digest and parse the requested Org content. A digest match still leaves the
+Snapshot unavailable if its bytes cannot produce a Headline. A delayed
+change-log notice for that Snapshot also needs readable content before
+either cursor path can advance past the notice.
+
+At the default interval of 25, the worker shows event counts for a 31-event
+family while it reads envelopes, observes Snapshots and prepares projection
+rows. The outer counts track completed families. See the [cold rebuild
+tests](../../test/test-cache.el#L1794).
 
 ## Stop a pending reconciliation
 
@@ -62,7 +82,8 @@ to `M-x org-glance-cache-status`. Press `C-c C-k` in the progress buffer
 or `C-g` while a foreground command waits for this worker.
 
 The parent removes a temporary file unique to the worker. The worker checks
-for cancellation between batches and before committing the replacement.
+for cancellation while it works through a family's events, between families
+and before committing the replacement.
 A quit unwinds the SQLite transaction and removes the stage. If B was still
 pending, A remains visible and B stays available for retry. A commit that
 already passed its last check can finish. The parent reports cancellation

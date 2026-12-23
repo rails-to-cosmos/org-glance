@@ -1,0 +1,25 @@
+#+TITLE: A large family delays reconciliation progress and cancellation
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+
+The worker can spend an entire family observation reading version files
+before it reports progress or notices a withdrawn cancellation ticket.
+
+* Reproduction
+
+1. Create a family with 31 Snapshots. Set the progress interval to five.
+2. Withdraw the worker ticket at the first intermediate version update.
+3. Observe whether reconciliation stops before reading the whole family.
+
+On [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-version.el#L538][org-glance-version.el:538 at fc5473c]], the directory loop reads every
+candidate before returning to the family counter. The
+=cache-cold-history-progress-and-cancel= regression in
+[[file:../../../test/test-cache.el][test-cache.el]] finished without a cancellation opportunity.
+
+* Resolution
+
+Cold projection checks each digest and parses the structural leaves. The worker
+reports progress within a family. Exact reads and notice admission validate
+the selected Snapshot separately. All three =cache-cold-history-= tests pass.

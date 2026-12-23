@@ -126,7 +126,7 @@ Org link types org-glance registers; all follow with the ordinary =C-c C-o=.
   Active-only legacy sequences use the shared default inactive keywords in
   generated Org presentation; configuration and Snapshot source stay exact.
 - =#+GLANCE_HEADLINE_HISTORY_DEPTH:= — the number of immutable generations
-  projected after a successful graph write; migration reads it from
+  visible in History. Migration reads it from
   =config/system.org= into =tree.headlineHistoryDepth=, read by
   =org-glance-graph--headline-history-depth=; default =10=, =0= exposes all history.
 

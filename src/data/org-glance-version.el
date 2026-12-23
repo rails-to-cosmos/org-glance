@@ -12,7 +12,7 @@
 (cl-defstruct (org-glance-version (:predicate org-glance-version?)
                                   (:conc-name org-glance-version:))
   schema headline id kind parents targets observed-leaves content-sha256
-  created producer directory valid message-seal-sha256)
+  created producer directory valid message-seal-sha256 source-path source-state)
 
 (cl-defstruct (org-glance-version-observation
                (:conc-name org-glance-version-observation:))
@@ -35,6 +35,17 @@
 
 (defvar org-glance-version--observed-symlink nil
   "Whether the current family observation read a symlink source.")
+
+(defvar org-glance-version--observation-progress nil
+  "Function called with phase, headline ID and completed and total event counts.")
+
+(defconst org-glance-version--archive-name "data.archive")
+(defconst org-glance-version--purge-name "payload-purged.json")
+(defconst org-glance-version--snapshot-copy-names
+  (list "data.org" org-glance-version--archive-name))
+(defconst org-glance-version--event-file-names
+  (cons "meta.json" (append org-glance-version--snapshot-copy-names
+                            (list org-glance-version--purge-name))))
 
 (define-error 'org-glance-version-migration-pending "Legacy migration needs recovery")
 
@@ -139,8 +150,10 @@ With EXHAUSTIVE, compare every recorded source stamp."
                          (f-join directory "data.org")))
         (puthash path (gethash path proof) frontier))
       (dolist (version (org-glance-version-observation:leaves observation))
-        (dolist (name '("data.org" "meta.json"))
-          (let ((path (f-join (org-glance-version:directory version) name)))
+        (let ((dir (org-glance-version:directory version)))
+          (dolist (path (list (or (org-glance-version:source-path version)
+                                 (f-join dir "data.org"))
+                              (f-join dir "meta.json")))
             (puthash path (gethash path proof) frontier))))
       frontier)))
 
@@ -151,6 +164,48 @@ With EXHAUSTIVE, compare every recorded source stamp."
 (cl-defun org-glance-version:data-file (headline-dir version-id)
   "Return VERSION-ID's snapshot file below HEADLINE-DIR."
   (f-join (org-glance-version:path headline-dir version-id) "data.org"))
+
+(defun org-glance-version--snapshot-source (directory)
+  "Return DIRECTORY's authoritative Snapshot path, including an intentional purge."
+  (let ((active (f-join directory "data.org"))
+        (archive (f-join directory org-glance-version--archive-name))
+        (purge (f-join directory org-glance-version--purge-name)))
+    (dolist (path (list active archive purge))
+      (org-glance-version--record-current-path path))
+    (cond
+     ((or (file-exists-p purge) (file-symlink-p purge)) purge)
+     ((or (file-exists-p active) (file-symlink-p active)) active)
+     ((or (file-exists-p archive) (file-symlink-p archive)) archive)
+     (t active))))
+
+(defun org-glance-version:resolve-source-path (path)
+  "Resolve recorded event PATH to its current Snapshot source or purge receipt.
+Return a legacy source path as given."
+  (if (org-glance-version:file-p path)
+      (org-glance-version--snapshot-source (file-name-directory path))
+    path))
+
+(defun org-glance-version:purge-file-p (path)
+  "Return non-nil if PATH names a Snapshot purge receipt."
+  (equal (file-name-nondirectory path) org-glance-version--purge-name))
+
+(defun org-glance-version--purge-state (version path)
+  "Return the purge observation for VERSION at PATH."
+  (if (and (eq (org-glance-version:kind version) 'snapshot)
+           (not (file-symlink-p path))
+           (condition-case nil
+               (let ((marker (json-parse-string
+                              (org-glance-version--payload-contents
+                               (org-glance-version--read-payload path))
+                              :object-type 'plist)))
+                 (and (= (length marker) 6)
+                      (equal (plist-get marker :version) 1)
+                      (equal (plist-get marker :id) (org-glance-version:id version))
+                      (equal (plist-get marker :contentSha256)
+                             (org-glance-version:content-sha256 version))))
+             (error nil)))
+      "purged"
+    "unparseable"))
 
 (cl-defun org-glance-version:legacy-id (headline digest)
   "Return HEADLINE and DIGEST's deterministic UUIDv5 migration id."
@@ -539,23 +594,35 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
     (headline-dir headline inventory directories)
   (let* ((root (f-join headline-dir "versions"))
          (payloads (make-hash-table :test #'equal))
+         (total (and org-glance-version--observation-progress (length directories)))
          (candidates
           (when (f-directory? root)
             (cl-loop for dir in (sort directories #'string<)
+                     for completed from 1
                      for meta = (f-join dir "meta.json")
-                     for data = (f-join dir "data.org")
-               do (org-glance-version--record-current-path data)
-                  (org-glance-version--record-current-path meta)
+                     for data = (org-glance-version--snapshot-source dir)
+                     for purge = (org-glance-version:purge-file-p data)
+                     do (org-glance-version--record-current-path meta)
                      for payload = (condition-case nil
-                                       (if (f-file? data)
+                                       (if (and (not purge) (f-file? data))
                                            (cons t (org-glance-version--payload-contents
                                                     (org-glance-version--read-payload data)))
                                          (cons nil nil))
                                      (error (cons t nil)))
                      do (puthash (file-name-nondirectory dir) payload payloads)
+                     when total
+                     do (funcall org-glance-version--observation-progress
+                                 "reading Snapshots for" headline completed total)
                      when (f-exists? meta)
                      for candidate = (org-glance-version--read-candidate dir headline payload)
-                     when candidate collect candidate)))
+                     when candidate
+                     collect (progn
+                               (setf (org-glance-version:source-path candidate) data)
+                               (when purge
+                                 (setf (org-glance-version:valid candidate) nil
+                                       (org-glance-version:source-state candidate)
+                                       (org-glance-version--purge-state candidate data)))
+                               candidate))))
          (versions (cl-remove-if-not #'org-glance-version--version-event-p
                                      candidates))
          (known (mapcar #'org-glance-version:id versions))
@@ -640,8 +707,10 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
 (defun org-glance-version--check-migration (version)
   "Verify an existing migration VERSION before retiring its claim."
   (let* ((directory (org-glance-version:directory version))
-         (data (f-join directory "data.org"))
+         (data (org-glance-version--snapshot-source directory))
          (meta (f-join directory "meta.json")))
+    (when (org-glance-version:purge-file-p data)
+      (user-error "Migration root has a purge receipt: %s" directory))
     (unless (and (not (file-symlink-p directory))
                  (not (file-symlink-p data))
                  (not (file-symlink-p meta))
@@ -704,7 +773,11 @@ Refuse publication if CLAIM differs from EXPECTED-DIGEST when supplied."
           (user-error
            (org-glance-version--restore-legacy-claim directory claim)
            (signal (car err) (cdr err)))))
-      (org-glance-version--check-migration version)
+      (condition-case err
+          (org-glance-version--check-migration version)
+        (user-error
+         (org-glance-version--restore-legacy-claim directory claim)
+         (signal (car err) (cdr err))))
       (unless (equal (org-glance-version--payload-attributes payload)
                      (org-glance-version--payload-attributes-at path))
         (error "Legacy migration claim changed: %s" path))
@@ -807,6 +880,78 @@ Derive LEAVES from HISTORY when omitted."
                     (member (org-glance-version:id version) rejected))
                   leaves)))
 
+(defun org-glance-version:archive-old-snapshots (root dir headline depth observation new)
+  "Archive HEADLINE payloads in DIR outside DEPTH generations below ROOT.
+Add newly published NEW to the earlier OBSERVATION when supplied.
+Verify direct paths and an admitted family before moving exact Snapshot bytes."
+  (when (and (> depth 0)
+             (or (not observation)
+                 (>= (length (org-glance-version-observation:inventory observation)) depth)))
+    (let* ((org-glance-version--exhaustive-revalidation t)
+           (inventory (org-glance-version:inventory dir))
+           (legacy (f-join dir "data.org"))
+           (observation (when (> (length inventory) depth)
+                          (or observation (org-glance-version:observe dir headline inventory t))))
+           (history (and observation (org-glance-version-observation:history observation)))
+           (history (if new (cons new history) history))
+           (before (and observation (org-glance-version-observation:leaves observation)))
+           (leaves (if new
+                       (cons new (cl-remove-if
+                                  (lambda (leaf)
+                                    (member (org-glance-version:id leaf)
+                                            (org-glance-version:parents new)))
+                                  before))
+                     before))
+           (by-id (make-hash-table :test #'equal))
+           (kept (make-hash-table :test #'equal))
+           (frontier (mapcar #'org-glance-version:id leaves))
+           announced)
+      (when (and observation (> (length history) depth) frontier
+                 (file-in-directory-p dir root)
+                 (equal (directory-file-name (expand-file-name dir))
+                        (directory-file-name (file-truename dir)))
+                 (not (or (file-exists-p legacy) (file-symlink-p legacy)))
+                 (equal (sort (mapcar #'org-glance-version:id history) #'string<)
+                        inventory)
+                 (cl-every #'org-glance-version:valid leaves)
+                 (org-glance-version-observation:reusable observation))
+        (dolist (version history)
+          (puthash (org-glance-version:id version) version by-id))
+        (dotimes (_ depth)
+          (when frontier
+            (setq frontier
+                  (cl-loop for id in frontier
+                           unless (gethash id kept)
+                           append (progn
+                                    (puthash id t kept)
+                                    (org-glance-version:parents (gethash id by-id)))))))
+        (dolist (version history)
+          (let* ((event (org-glance-version:id version))
+                 (directory (org-glance-version:path dir event))
+                 (active (f-join directory "data.org"))
+                 (archive (f-join directory org-glance-version--archive-name)))
+            (when (and (eq (org-glance-version:kind version) 'snapshot)
+                       (not (gethash event kept)) (org-glance-version:valid version)
+                       (equal active (org-glance-version:source-path version))
+                       (not (or (file-symlink-p active) (file-symlink-p archive)
+                                (file-exists-p archive)))
+                       (equal directory (directory-file-name (file-truename directory)))
+                       (not (file-symlink-p (f-join directory "meta.json")))
+                       (equal (org-glance-version--plist version)
+                              (org-glance-version--plist
+                               (org-glance-version--stored-envelope directory)))
+                       (equal active (org-glance-version--snapshot-source directory))
+                       (not (or (file-exists-p legacy) (file-symlink-p legacy)))
+                       (equal (org-glance-version:content-sha256 version)
+                              (org-glance-version--payload-digest
+                               (org-glance-version--read-payload active))))
+              (unless announced
+                (let ((print-escape-newlines t))
+                  (message "org-glance: archiving Snapshots for %S" headline))
+                (setq announced t))
+              (rename-file active archive)
+              (org-glance-version--invalidate-observation dir headline))))))))
+
 (cl-defun org-glance-version:prune (headline-dir headline depth)
   "Retain DEPTH generations of HEADLINE history and return removed ids.
 Zero keeps all history.  A family with several structural leaves is unchanged."
@@ -850,7 +995,7 @@ Zero keeps all history.  A family with several structural leaves is unchanged."
    (org-glance-version:current headline-dir headline)))
 
 (defconst org-glance-version--file-suffix
-  "/versions/[^/]+/\\(?:data\\.org\\|meta\\.json\\)\\'")
+  (concat "/versions/[^/]+/" (regexp-opt org-glance-version--event-file-names) "\\'"))
 
 (cl-defun org-glance-version:file-p (path)
   "Return non-nil when PATH is an immutable version data or metadata file."

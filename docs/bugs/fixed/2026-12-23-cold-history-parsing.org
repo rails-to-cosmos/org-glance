@@ -1,0 +1,27 @@
+#+TITLE: A cold projection parses every historical Snapshot
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+
+A single family with hundreds of distinct Snapshots can occupy the worker
+for minutes before the first projected batch appears. The current Row
+needs only its structural leaf in a linear History.
+
+* Reproduction
+
+1. Publish 31 linked Snapshots with distinct titles and no competing leaf.
+2. Start a full rebuild and count calls to the version metadata parser.
+3. Check all 31 stored event IDs and parent links, then replace the oldest
+   payload with different bytes. Rebuild and check its availability again.
+
+On [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-cache.el#L1129][org-glance-cache.el:1129 at fc5473c]], the historical fast path requires a
+previous digest from a compatible database. The fresh stage starts without
+that proof. The =cache-cold-history-parses-only-leaves= regression in
+[[file:../../../test/test-cache.el][test-cache.el]] counted 31 metadata parses for one visible Snapshot.
+
+* Resolution
+
+Cold projection checks each digest and parses the structural leaves. The worker
+reports progress within a family. Exact reads and notice admission validate
+the selected Snapshot separately. All three =cache-cold-history-= tests pass.

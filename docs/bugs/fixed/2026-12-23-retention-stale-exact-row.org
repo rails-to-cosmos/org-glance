@@ -1,0 +1,20 @@
+#+TITLE: A warm exact Row reads the old payload location
+#+DATE: 2026-12-23
+#+STATUS: fixed
+
+* Symptom
+An exact Row lost readable archive content before reconciliation.
+The same reader returned old bytes after a valid purge receipt arrived.
+
+* Reproduction
+1. Open a projected exact Row with a warm cache.
+2. Move the payload to =data.archive= or publish a bound receipt beside the active copy.
+3. Read the same address through =org-glance-graph:get-content= before triggering reconciliation.
+
+The draft at =src/data/org-glance-cache.el:4188= read the recorded path directly.
+The path reader already consulted the current location.
+See =family-retention-exact-row-after-archive= and =family-retention-exact-row-after-purge=.
+
+* Resolution
+Both readers resolve the stored location and reject purge receipts before verifying the digest.
+The exact Row tests pass without reconciliation.
