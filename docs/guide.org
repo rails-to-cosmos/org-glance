@@ -343,6 +343,7 @@ A save appends the next Snapshot in the existing directory.
 Case matching applies only to ASCII letters in the directory name within one storage root.
 
 If reconciliation reports conflicting owners or multiple occupied locations, keep both histories intact and inspect the event metadata before changing any files.
+For multiple occupied locations, the error shows both paths and any readable titles.
 A cache rebuild cannot decide which history to keep.
 See [[file:system-design/2026-12-21-family-path-spelling.md][recovering a Headline from a case-variant directory]].
 

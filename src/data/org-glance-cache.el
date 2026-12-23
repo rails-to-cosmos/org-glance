@@ -1414,13 +1414,15 @@ Include legacy-only roots when INCLUDE-LEGACY is non-nil."
            (let* ((inventory (org-glance-cache--inventory-event-ids directory))
                   (owner (org-glance-graph--family-owner directory spelling inventory)))
              (when (or inventory owner)
-               (let ((key (org-glance-graph--family-key spelling)))
-                 (when (gethash key locations)
-                   (user-error "Ambiguous locations for headline %s below %s" spelling root))
-                 (puthash key t locations))
+               (let* ((key (org-glance-graph--family-key spelling))
+                      (previous (gethash key locations)))
+                 (when previous
+                   (org-glance-graph--ambiguous-family-locations
+                    (or owner spelling) root (list previous directory)))
+                 (puthash key directory locations))
                (when owner
-                 (when (gethash owner seen)
-                   (user-error "Headline %s exists in portable and local storage" owner))
+                 (when-let* ((previous (gethash owner seen)))
+                   (org-glance-graph--duplicate-family-error owner (list previous directory)))
                  (puthash owner directory seen)
                  (when (or inventory include-legacy)
                    (push owner ids))))))

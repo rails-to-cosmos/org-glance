@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.0.0.20261223.1
+
+** Fixed
+
+- =org-glance-cache:rebuild= and Headline storage lookups report conflicting paths and readable titles in location conflicts.
+
 * 1.73.0.0.20261223.0
 
 Upgrade Glance to 0.10.2.0 or later before editing a shared graph.

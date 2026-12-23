@@ -58,6 +58,13 @@ Different exact owners in separate storage roots remain distinct. The same
 checks apply to both warm and cold censuses, including legacy-only physical
 locations. A failed staged census leaves the previous committed Row readable.
 
+For example, if `ar/ticle-case` and `Ar/ticle-case` both contain Snapshots
+for `Article-case`, the refusal identifies the Headline and both paths.
+It reads a title from a digest-verified Snapshot at each path when available,
+even during a cold rebuild. An unreadable or linked source leaves the path
+in the error without a title. This diagnostic uses the stored families
+directly so it can report the conflict before cache publication.
+
 Ordinary reads of legacy-only roots use their exact path spelling before
 conversion. Refresh runs a new census for older cache proofs. If a family
 directory changes spelling, refresh updates the projected Snapshot paths

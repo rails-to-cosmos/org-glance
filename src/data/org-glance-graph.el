@@ -872,7 +872,7 @@ WRITE refuses conflicting ownership.  LOCAL directs new writes to local storage.
       (`((,_ . ,path))
        (when reindex (puthash id path reindex))
        path)
-      (_ (user-error "Headline %s exists in portable and local storage" id)))))
+      (_ (org-glance-graph--duplicate-family-error id (mapcar #'cdr owned))))))
 
 (defun org-glance-graph--record-reindex-location (path)
   "Retain PATH's first observed directory stamp during a reindex batch."
@@ -931,6 +931,88 @@ WRITE refuses conflicting ownership.  LOCAL directs new writes to local storage.
       (when (and before current (not (equal before current)))
         (user-error "Headline spelling changed during publication below %s" directory))
       (mapcar (apply-partially #'f-join directory) current))))
+
+(defun org-glance-graph--family-source-title (payload &optional key)
+  "Return the first heading title in PAYLOAD.
+With KEY, require any declared legacy ID to match its comparison name."
+  (org-glance-headline:with-contents (org-glance-version--payload-text payload)
+    (when (or (org-at-heading-p) (re-search-forward org-heading-regexp nil t))
+      (let ((id (and key (org-entry-get nil "ORG_GLANCE_ID")))
+            (title (org-trim (org-get-heading t t t t))))
+        (when (and (not (string-empty-p title))
+                   (or (not id) (equal key (org-glance-graph--family-key id))))
+          (org-glance--title-clean title))))))
+
+(defun org-glance-graph--family-diagnostic-envelope (directory key)
+  "Return DIRECTORY's matching event envelope for KEY, if readable."
+  (ignore-errors
+    (let ((meta (f-join directory "meta.json")))
+      (when-let* (((not (file-symlink-p directory)))
+                  ((not (file-symlink-p meta)))
+                  ((file-regular-p meta))
+                  (version (org-glance-version--stored-envelope directory))
+                  ((equal key (org-glance-graph--family-key
+                               (org-glance-version:headline version)))))
+        version))))
+
+(defun org-glance-graph--family-diagnostic-snapshot-title (version)
+  "Return VERSION's heading title from its verified local Snapshot bytes."
+  (ignore-errors
+    (when-let* (((eq 'snapshot (org-glance-version:kind version)))
+                (path (org-glance-version--snapshot-source
+                       (org-glance-version:directory version)))
+                ((not (org-glance-version:purge-file-p path)))
+                ((not (file-symlink-p path)))
+                ((file-regular-p path))
+                (payload (org-glance-version--read-payload path))
+                ((equal (org-glance-version:content-sha256 version)
+                        (org-glance-version--payload-digest payload))))
+      (org-glance-graph--family-source-title payload))))
+
+(defun org-glance-graph--family-diagnostic-title (directory id)
+  "Find a readable title for ID directly in DIRECTORY after a conflict.
+Use a verified candidate Snapshot or matching legacy data."
+  (ignore-errors
+    (when (equal directory (file-truename directory))
+      (let ((key (org-glance-graph--family-key id))
+            (versions (f-join directory "versions"))
+            (legacy (f-join directory "data.org")))
+        (or (when (and (not (file-symlink-p versions)) (file-directory-p versions))
+              (let* ((org-glance-version--recovering-legacy directory)
+                     (history
+                      (cl-loop for event in (org-glance-version:inventory directory)
+                               for path = (expand-file-name (concat "./" event) versions)
+                               for envelope = (org-glance-graph--family-diagnostic-envelope path key)
+                               when envelope collect envelope)))
+                (cl-some #'org-glance-graph--family-diagnostic-snapshot-title
+                         (org-glance-version:candidates history))))
+            (when (and (not (file-symlink-p legacy)) (file-regular-p legacy))
+              (org-glance-graph--family-source-title
+               (org-glance-version--read-payload legacy) key)))))))
+
+(defun org-glance-graph--family-diagnostic-label (id paths)
+  "Return ID followed by distinct readable titles from PATHS."
+  (let ((print-escape-control-characters t))
+    (if-let* ((titles (delete-dups
+                       (delq nil
+                             (mapcar (lambda (path)
+                                       (org-glance-graph--family-diagnostic-title path id))
+                                     paths)))))
+        (format "%s (%s)" id (mapconcat #'prin1-to-string titles ", "))
+      id)))
+
+(defun org-glance-graph--ambiguous-family-locations (id root paths)
+  "Report competing PATHS for ID below ROOT."
+  (let ((paths (sort (copy-sequence paths) #'string<)))
+    (user-error "Ambiguous locations for headline %s below %s: %s"
+                (org-glance-graph--family-diagnostic-label id paths) root
+                (mapconcat (lambda (path) (file-relative-name path root)) paths ", "))))
+
+(defun org-glance-graph--duplicate-family-error (id paths)
+  "Report ID's duplicate portable and local storage PATHS."
+  (user-error "Headline %s exists in portable and local storage: %s"
+              (org-glance-graph--family-diagnostic-label id paths)
+              (string-join paths ", ")))
 
 (defun org-glance-graph--family-owner (path spelling inventory &optional claims)
   "Return PATH's exact owner among INVENTORY entries matching SPELLING.
@@ -1021,7 +1103,7 @@ An occupied path without a usable owner returns a nil OWNER."
           (when (or owner inventory claims)
             (push (cons owner path) occupied))))))
     (when (cdr occupied)
-      (user-error "Ambiguous locations for headline %s below %s" id root))
+      (org-glance-graph--ambiguous-family-locations id root (mapcar #'cdr occupied)))
     (car occupied)))
 
 (defun org-glance-graph--ensure-family-component (path)
@@ -1335,8 +1417,9 @@ SPELLING is DIRECTORY's path-derived family name."
                           (and (org-glance-version:inventory directory) (car entry))))
              (identity (org-glance-graph--migration-identity spelling published sources))
              (id (car identity)))
-        (when (equal id (car (org-glance-graph--authority-family other id)))
-          (user-error "Headline %s exists in portable and local storage" id))
+        (when-let* ((duplicate (org-glance-graph--authority-family other id))
+                    ((equal id (car duplicate))))
+          (org-glance-graph--duplicate-family-error id (list directory (cdr duplicate))))
         (org-glance-version:migrate-legacy directory id
                                           :expected-sources (cdr identity))))))
 
