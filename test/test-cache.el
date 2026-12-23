@@ -491,6 +491,111 @@
       (should (equal (list (org-glance-version:id root))
                      (org-glance-version:inventory dir))))))
 
+(cl-defun org-glance-test--family-diagnostic (&key census local)
+  "Check a family conflict during CENSUS or lookup, across roots if LOCAL."
+  (org-glance-test:with-graph graph
+    (let* ((id "abMixed")
+           (root (org-glance-graph:data-path graph))
+           (dir (org-glance-graph:headline-data-path graph id))
+           (other (if local
+                      (f-join (org-glance-graph:local-data-path graph) "ab" "Mixed")
+                    (f-join root "ab" "mixed"))))
+      (when (and (not local) (file-name-case-insensitive-p root))
+        (ert-skip "Requires distinct case variants"))
+      (org-glance-version:write-snapshot
+       dir id nil "glance" (org-glance-test:org-with-id "* Café plans" id))
+      (org-glance-cache:reconcile-inventory graph t)
+      (make-directory (file-name-directory other) t)
+      (copy-directory dir other)
+      (let* ((failure (should-error
+                       (if census
+                           (org-glance-cache:reconcile-inventory graph t)
+                         (org-glance-graph:headline-data-path graph id))
+                       :type 'user-error))
+             (message (error-message-string failure))
+             (case-fold-search nil))
+        (should (string-match-p (if local "portable and local storage"
+                                  "Ambiguous locations") message))
+        (unless local (should (string-search root message)))
+        (should (string-search id message))
+        (should (string-search "Café plans" message))))))
+
+(ert-deftest org-glance-test:family-diagnostic-lookup ()
+  (org-glance-test--family-diagnostic))
+
+(ert-deftest org-glance-test:family-diagnostic-census ()
+  (org-glance-test--family-diagnostic :census t))
+
+(ert-deftest org-glance-test:family-diagnostic-lookup-across-roots ()
+  (org-glance-test--family-diagnostic :local t))
+
+(ert-deftest org-glance-test:family-diagnostic-census-across-roots ()
+  (org-glance-test--family-diagnostic :census t :local t))
+
+(ert-deftest org-glance-test:family-diagnostic-current-titles ()
+  "Report each current title even when a parent's clock was ahead."
+  (org-glance-test:with-graph graph
+    (let* ((id "abMixed")
+           (dir (org-glance-graph:headline-data-path graph id))
+           (other (f-join (org-glance-graph:local-data-path graph) "ab" "Mixed"))
+           (text (org-glance-test:org-with-id "* Superseded" id))
+           (parent (org-glance-version:prepare
+                    dir id :producer "glance" :kind 'snapshot :contents text)))
+      (setf (org-glance-version:created parent) "2099-01-01T00:00:00Z")
+      (org-glance-version--publish parent text)
+      (org-glance-version:write-snapshot
+       dir id (list (org-glance-version:id parent)) "glance"
+       (org-glance-test:org-with-id "* Revised" id))
+      (org-glance-version:write-snapshot
+       other id nil "glance" (org-glance-test:org-with-id "* Independent" id))
+      (let ((message (error-message-string
+                      (should-error (org-glance-cache:reconcile-inventory graph t)
+                                    :type 'user-error))))
+        (should (string-search "Independent" message))
+        (should (string-search "Revised" message))
+        (should-not (string-search "Superseded" message))))))
+
+(ert-deftest org-glance-test:family-diagnostic-linked-payload ()
+  "Refuse a duplicate without reading a linked Snapshot for its title."
+  (org-glance-test:with-graph graph
+    (let* ((id "abMixed")
+           (dir (org-glance-graph:headline-data-path graph id))
+           (other (f-join (org-glance-graph:local-data-path graph) "ab" "Mixed"))
+           (event (org-glance-version:write-snapshot
+                   dir id nil "glance" (org-glance-test:org-with-id "* Linked" id)))
+           (path (org-glance-version:data-file dir (org-glance-version:id event)))
+           (target (f-join (org-glance-graph:directory graph) "outside.org"))
+           (read-bytes (symbol-function 'f-read-bytes))
+           accessed)
+      (rename-file path target)
+      (make-symbolic-link target path)
+      (org-glance-version:write-tombstone other id nil "glance")
+      (cl-letf (((symbol-function 'f-read-bytes)
+                 (lambda (file &rest args)
+                   (when (equal (file-truename file) target) (setq accessed t))
+                   (apply read-bytes file args))))
+        (let ((message (error-message-string
+                        (should-error (org-glance-graph:headline-data-path graph id)
+                                      :type 'user-error))))
+          (should (string-search id message))
+          (should (string-search "portable and local storage" message))
+          (should-not (string-search "Linked" message))
+          (should-not accessed))))))
+
+(ert-deftest org-glance-test:family-diagnostic-without-title ()
+  "Keep the original refusal for a duplicate without a readable title."
+  (org-glance-test:with-graph graph
+    (let ((id "untitled"))
+      (dolist (root (org-glance-graph:data-paths graph))
+        (org-glance-version:write-tombstone
+         (f-join root "un" "titled") id nil "glance"))
+      (let ((message (error-message-string
+                      (should-error (org-glance-cache:reconcile-inventory graph t)
+                                    :type 'user-error))))
+        (should (string-search id message))
+        (should (string-search "portable and local storage" message))
+        (should-not (string-search "nil" message))))))
+
 (ert-deftest org-glance-test:family-case-ambiguous-owners ()
   "A census must refuse conflicting exact owners even in one directory."
   (org-glance-test:with-graph graph
