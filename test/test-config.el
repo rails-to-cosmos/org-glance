@@ -294,6 +294,19 @@
                         (vector fingerprint))
       (sqlite-execute db "DELETE FROM configuration_dependency"))))
 
+(ert-deftest org-glance-config-test-reconciliation-preserves-file-bytes ()
+  "Leave the selected configuration untouched on cold and warm pilot refresh."
+  (with-temp-directory root
+    (let* ((org-glance-change-log-pilot-directory root)
+           (path (org-glance-config-file:path root))
+           (bytes "{\"format\":1,\"clients\":{\"glance\":{\"zoomPercent\":80}}}\n"))
+      (org-glance-test:write path bytes)
+      (unwind-protect
+          (dotimes (_ 2)
+            (org-glance-cache:refresh-batch root)
+            (should (equal bytes (org-glance-config-file--bytes path))))
+        (remhash (f-full (file-truename root)) org-glance-graph:list)))))
+
 (ert-deftest org-glance-config-test-peer-generation-reconciles-on-read ()
   "Read committed rows while a worker repairs an incompatible dependency."
   (dolist (fingerprint '("" "peer" nil))

@@ -414,6 +414,11 @@ checks and projects families. The =*org-glance cache reconciliation:…*=
 buffer keeps the log. Customize =org-glance-cache-progress-step= to set the
 family interval. Zero keeps phase boundaries and final totals.
 
+If another process commits during reconciliation, the worker discards the
+stale result and starts from the new generation, up to three attempts.
+Repeated conflicts can mean that another Emacs daemon is refreshing the
+same graph. Check that all sessions use the same release and delivery mode.
+
 Use =C-c C-k= in that buffer to stop its graph's worker. Elsewhere,
 =M-x org-glance-cancel-cache-reconciliation= targets the default graph.
 If a command is waiting for reconciliation, =C-g= quits the wait and asks

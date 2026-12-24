@@ -1212,7 +1212,12 @@ NOCONFIRM permits discarding a dirty draft."
       (org-glance-view:mark-fresh))))
 
 (defun org-glance-material--change-log-committed (graph ids)
-  "Reload clean Material editors for GRAPH's committed IDS."
+  "Reload clean Material editors for GRAPH's committed IDS.
+For :structural recovery, check every open editor belonging to GRAPH."
+  (when (eq ids :structural)
+    (setq ids (cl-loop for key being the hash-keys of org-glance-material--buffers
+                       when (equal (car key) (org-glance-graph:directory graph))
+                       collect (cdr key))))
   (dolist (id ids)
     (when-let* ((buffer (org-glance-material:buffer graph id)))
       (with-current-buffer buffer

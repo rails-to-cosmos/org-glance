@@ -251,9 +251,25 @@ defaults, set `org-glance-change-log-pilot-directory` to `nil` and restart Emacs
 Start or restart through source verification. Glance builds Main from
 the verified census rows. If the startup drain advanced a position,
 Glance reloads the committed projection before publishing Main.
-A failed required Emacs startup leaves the graph available to reopen
-and retry the full verification. A fresh source census can recover a
-missed best-effort append. If SQLite committed before a reader
+
+Emacs opens the pilot graph and queues a batch worker for both cold and
+warm caches. The editor can read committed rows while the worker verifies
+History and segment positions. The timer holds new notices until the
+worker succeeds. A failed or cancelled worker can retry after the refresh
+interval. A synchronous startup error releases the graph registration.
+
+Recovery can advance the cursor past a title update while its editor is
+already open. On publication, Emacs checks the selected graph’s open
+Material editors and reloads clean ones. Drafts and pending saves stay
+intact. Subsequent polls refresh only the IDs they consume.
+
+If another connection commits during staging, the worker discards the
+stage, checks the live schema again and captures fresh segment bytes.
+It makes up to three attempts. The [pilot tests](../../test/test-change-log.el)
+exercise a concurrent cursor commit and a new notice during staging.
+
+A fresh source census can recover a missed best-effort append.
+If SQLite committed before a reader
 exited, the next reader starts at the saved byte position. When SQLite
 had not committed, retry starts at the previous position.
 

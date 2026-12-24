@@ -174,6 +174,42 @@
       (should (equal (org-glance-config-file:revision second)
                      (org-glance-config-file:revision (org-glance-config-file:read root)))))))
 
+(ert-deftest org-glance-config-file-test-formatted-publication ()
+  "Write sorted, two-space JSON regardless of the editor's JSON settings."
+  (org-glance-config-test--with-root
+    (let* ((json-encoding-default-indentation "\t")
+           (json-encoding-lisp-style-closings t)
+           (json-encoding-object-sort-predicate #'string>)
+           (path (org-glance-config-file:path root))
+           (snapshot (org-glance-config-file:write root :change #'identity)))
+      (should (equal (org-glance-config-file--bytes path) "{\n  \"format\": 1\n}\n"))
+      (let* ((clients (json-parse-string "{\"z\":{},\"glance\":{\"zoomPercent\":80}}"))
+             (saved (org-glance-config-file:write
+                     root :expected (org-glance-config-file:revision snapshot)
+                     :change (lambda (object)
+                               (puthash "clients" clients object)
+                               (puthash "actions" [1 :false :null []] object)
+                               object)))
+             (bytes (org-glance-config-file--bytes path)))
+        (should (equal bytes "{
+  \"actions\": [
+    1,
+    false,
+    null,
+    []
+  ],
+  \"clients\": {
+    \"glance\": {
+      \"zoomPercent\": 80
+    },
+    \"z\": {}
+  },
+  \"format\": 1
+}
+"))
+        (should (equal (secure-hash 'sha256 bytes)
+                       (org-glance-config-file:revision saved)))))))
+
 (ert-deftest org-glance-config-file-test-noop-preserves-original-bytes ()
   (org-glance-config-test--with-root
     (org-glance-config-file:write root :change #'identity)

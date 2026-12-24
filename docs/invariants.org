@@ -68,6 +68,8 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
 
    JSON configuration transactions serialize with Glance through
    the selected user file’s adjacent =config.json.lock= and compare exact-byte SHA-256 revisions.
+   New and changed =config.json= files use sorted object keys, two-space indentation and a final newline (=org-glance-config-file-test-formatted-publication=).
+   Reconciliation preserves existing configuration bytes (=org-glance-config-test-reconciliation-preserves-file-bytes=).
    Configuration accepts exact integers and shortest round-trip finite decimals; both native and large-integer write paths preserve their mathematical values. Pinned by the shared config vectors and =org-glance-config-file-test-fractional-write=.
    Tree validation, writes, completion and the =policy/1= fingerprint share one ordered list of keys.
    JSON edits prepare once before acquisition; locked path/revision admission
@@ -1306,7 +1308,11 @@ three saves per fixture. Baseline:
 
 * Two-way title experiment — 2026-12-18
 - Select one disposable graph with =org-glance-change-log-pilot-directory= before opening it in Emacs as described in the [[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]].
-- A failed first open must release the registration so a retry can verify the graph and start its reader, as exercised by =org-glance-change-log-wire-pilot-reopen=.
+- A synchronous startup failure releases the graph registration for another open (=org-glance-change-log-wire-pilot-reopen=).
+- Cold and warm pilot opens run the census in batch Emacs and hold notice consumption through failure or cancellation until a successful retry (=org-glance-change-log-wire-pilot-async-open= and =org-glance-change-log-wire-pilot-retry-after-failure=).
+- Pilot recovery reloads clean open Material editors when the worker consumes notices before the timer can deliver them (=org-glance-change-log-wire-pilot-worker-refreshes-editors=).
+- A competing SQLite commit invalidates the stage and forces a fresh capture while preserving the other writer’s cursor (=org-glance-change-log-wire-pilot-generation-race=).
+- Each batch refresh allows three attempts for generation conflicts and propagates unrelated errors immediately (=cache-refresh-generation-retry-limit=).
 - At both one and 100 families, ten idle polls across two settled segments listed 30 directories and read 20 file attribute sets with no segment reads or SQL.
 - An ordinary Material save still observes the family twice, while the pilot adds one write and one file attribute lookup in the measured fixture.
 - The default-path comparison used the verified bootstrap and title builds on macOS arm64 with Emacs 31.2, three paired processes and five requested samples using =tools/bench.py= with =OG_BENCH_QUICK=1= and =OG_BENCH_SIZES=100=.
@@ -1317,6 +1323,17 @@ three saves per fixture. Baseline:
 - Across 30 title edits per direction on 100 families, p95 from Snapshot metadata timestamp to Material buffer refresh fell from 898.42 to 108.26 ms and to Main HTTP from 182.33 to 95.65 ms.
 - The Emacs parent used 1,490 → 2,490 ms of sampled CPU and 112.92 → 118.14 MiB peak sampled RSS, with 33 → 0 observed Emacs workers accounting for at least 17,930 → 0 ms of additional sampled CPU.
 - The display loop checked the Material buffer every 20 ms, while Main used a 12 ms HTTP probe and process statistics were sampled every 200 ms.
+
+* Pilot startup verification on 2026-12-24
+
+- On macOS arm64 with Emacs 31.2, reopen a disposable graph with a compatible empty cache and 300 unannounced single-Snapshot families.
+- At the first family progress report, commit a local segment cursor through a second SQLite connection and check its value after the worker finishes.
+- In one run, opening returned in 11.5 ms and the worker finished after 3.840 s including one generation retry.
+- A repeating 20 ms timer fired 191 times in the parent during the run.
+- All 45 selected ERT cases passed in a disposable Debian 13 Podman container with Emacs 30.1, including the pilot, split histories, case diagnostics, generation retry limit and native Linux clipboard lifecycle.
+- The Linux run covered all 19 macOS skips and the separate native clipboard suite passed all 19 cases.
+- Against =277ca2d8=, three paired runs of five samples over 100 Headlines matched every candidate fingerprint and work count with zero deserializations.
+- Median times to the Overview, Materialize and Open prompts were 0.220, 0.251 and 0.230 ms respectively, compared with 0.237, 0.247 and 0.239 ms.
 
 * Cold family projection on 2026-12-23
 

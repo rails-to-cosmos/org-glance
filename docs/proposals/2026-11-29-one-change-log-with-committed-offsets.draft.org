@@ -70,7 +70,10 @@ and remaining adoption gates.
 On December 19, 2026 we accepted the extra memory, Emacs parent CPU
 and variable restart costs for the opt-in disposable-graph pilot only.
 The [[file:../invariants.org::*Two-way title experiment — 2026-12-18][paired measurements]] separate the editor from its workers. The pilot
-moved work into the editor and eliminated the observed worker launches.
+at that revision moved work into the editor and eliminated the observed worker launches.
+As of December 24, the startup census runs in a batch worker because
+the foreground scan blocked editing and could lose its publication race
+to another Emacs session. Steady polling still runs in the editor.
 
 Before enabling more graphs, repeat the [[file:../system-design/2026-12-16-one-change-log-system-design.md][paired exercise]] on larger
 histories. Measure peak memory and idle CPU across the editor and its
