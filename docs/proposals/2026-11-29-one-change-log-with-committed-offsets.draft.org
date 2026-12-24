@@ -44,18 +44,20 @@ On December 18 the user kept ordinary puts strictly scoped. After a
 move, only a fresh source census can cover a historical put by verifying
 the named Snapshot under the new authority.
 
-Glance now publishes title hints alongside legacy notices by default.
+Glance publishes title hints by default. Launch it with
+=GLANCE_LEGACY_DELIVERY=1= to also publish legacy notices.
 org-glance still requires explicit selection to read and publish hints.
 The experiment is limited to disposable graphs. Before opening
 the graph, set =org-glance-change-log-pilot-directory= to its absolute path in Emacs.
 Edit an existing managed title with Glance’s =set-title= command or save it from Material. A post-commit put names
 the family and Snapshot. The receiving client verifies History, commits
-the private projection and offset, then updates Main or marks Material
-stale. A modified Material buffer retains its draft.
+the private projection and offset, then updates Main or refreshes clean
+Material buffers. A modified Material buffer becomes stale and retains its draft.
 
 Emacs replaces its usual background refresh paths for that
 graph. A missed append can leave a peer stale until reconciliation.
-Restart Emacs with the option set to =nil= for legacy delivery.
+Restart Emacs with the option set to =nil= for ordinary delivery. Use
+=GLANCE_LEGACY_DELIVERY=1= in Glance for that session's EXTERNAL notices.
 
 The full rollout still requires missed-notice and segment replacement
 recovery, migration, mixed-version client tests and broader writer coverage. See the [[file:../system-design/2026-12-16-one-change-log-system-design.md][wire and publication walkthrough]].

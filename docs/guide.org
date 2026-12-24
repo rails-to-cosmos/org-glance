@@ -279,14 +279,15 @@ Press =l= or =C-c h= in Material to open a past occurrence read-only.
 | =org-glance-filter-spec=                | active, -archived, -commented | ambient filter every view starts from (=nil= = everything)                                   |
 | =org-glance-view-fill-frame=            | =t=                             | views take the whole frame; =nil= keeps your windows                                         |
 | =org-glance-repeat-history-depth=       | =0=                             | occurrence snapshots kept: N / =t= = all / =0= = off                                           |
-| =org-glance-material-password-ttl=      | =300=                           | seconds a crypt password stays cached; =0= = forever                                         |
+| =org-glance-material-password-ttl=      | =300=                           | seconds a crypt password stays cached. With =0= it stays cached until you lock or close the buffer. |
 | =org-glance-clipboard-ttl=              | =15=                            | seconds an extracted property remains on the clipboard                                      |
-| =org-glance-material-hidden-properties= | id + hash                     | drawer keys kept out of material buffers, written back on save                            |
+| =org-glance-material-hidden-properties= | =ORG_GLANCE_ID=, =ORG_GLANCE_HASH=, =ORG_GLANCE_CREATION_TIME= | drawer keys kept out of Material buffers and written back on save |
 | =org-glance-table-state-colors=         | tokyo-night-ish               | per-state badge colours (falls back to =org-todo-keyword-faces=, then =…-default-state-color=) |
 | =org-glance-plugins=                    | =nil=                           | plugins to load at init (e.g. =(llm)=); =I= enables one, =U= disables                            |
 | =org-glance-conflict-resolution=        | =ask=                           | git-conflict healing: =ask= / =union= / =nil= (error)                                            |
 | =org-glance-cache-refresh-interval=      | =60=                            | minimum seconds between automatic background family-cache refreshes                           |
 | =org-glance-cache-notification-interval= | =1=                             | seconds between bounded external-relay wake-up checks                                         |
+| =org-glance-change-log-pilot-directory= | =nil=                           | opt one graph into [[file:settings.org::*Experimental title delivery][experimental title delivery]] |
 
 Example — org-text views, everything visible, daily history for a year:
 
@@ -481,9 +482,11 @@ Source and State. Reopening a scope restores its draft after checking the
 scope and canonical tree. System settings and the tag named =system= have
 separate buffers. Opening Settings never imports legacy files.
 
-- Edit Title and Storage in the minibuffer. Storage requires a listed value.
-- Open TODO cycles or Capture template to edit its child table. Use =+= or
-  the final row to add an item, =d= to remove it and Order to move it.
+- System and tag Settings both offer TODO cycles and Capture template.
+  Open either child table and use =+= or the final row to add an item,
+  =d= to remove it and Order to move it.
+- Tag Settings also offers Title and Storage. Edit them in the minibuffer.
+  Storage requires a listed value.
 - Cycle edits preserve keyword metadata. Text and Ending preserve LF,
   CRLF, CR and a missing final ending. Only the last line can omit its
   ending. Appending a line supplies the separator in the existing style.
@@ -497,8 +500,9 @@ and preserves other scopes and clients.
 
 A stale save keeps the draft. Press =g= to reread while keeping nonoverlapping
 edits. Choose =current= or =draft= for each overlap. Cancelling preserves
-the entire original draft. Save again after reconciliation. If live application
-fails, retry with the saved revision.
+the entire original draft. Save again after reconciliation. If Settings reports
+that it saved to disk but live application failed, press =C-c C-c= again to
+retry with the saved revision.
 
 Writers reject missing observations, even for an absent file. Workflow
 callers pass =:expected nil= for observed absence. Layout callers keep the
