@@ -1449,10 +1449,22 @@ Exact version Row IDs read their digest-verified projected source."
       (copy-sequence (org-glance-version--payload-text payload)))))
 
 (cl-defun org-glance-graph:make-id (graph)
-  "Return a fresh unallocated ID for GRAPH; writes select its storage root."
+  "Return a fresh lowercase UUIDv4 for GRAPH.
+Reject invalid generator output.  Writes select the storage root."
   (cl-check-type graph org-glance-graph)
   (cl-loop while t
-           for id = (org-id-uuid)
+           for generated = (org-id-uuid)
+           for id = (let ((case-fold-search nil))
+                      (unless (and (stringp generated)
+                                   (string-match-p
+                                    (rx string-start (= 8 (any "0-9A-Fa-f")) "-"
+                                        (= 4 (any "0-9A-Fa-f")) "-"
+                                        "4" (= 3 (any "0-9A-Fa-f")) "-"
+                                        (any "89ABab") (= 3 (any "0-9A-Fa-f")) "-"
+                                        (= 12 (any "0-9A-Fa-f")) string-end)
+                                    generated))
+                        (user-error "Headline ID generator returned an invalid UUIDv4"))
+                      (org-glance-graph--family-key generated))
            for data-path = (org-glance-graph:headline-data-path graph id)
            when (and data-path (not (f-exists? data-path)))
            return id))

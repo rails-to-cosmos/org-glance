@@ -197,11 +197,29 @@
       (should (-none? #'null ids))
       (should (= 2 (length (-uniq ids)))))))
 
+(ert-deftest org-glance-test:graph-capture-lowercase-fresh-id ()
+  "Publish a lowercase ASCII ID when the UUID provider returns capitals."
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-id-uuid)
+               (lambda () "ABCDEF01-ABCD-4ABC-8ABC-ABCDEF012345")))
+      (org-glance-test:capture graph "* Fresh\n"))
+    (should (equal (org-glance-test:ids graph)
+                   '("abcdef01-abcd-4abc-8abc-abcdef012345")))))
+
+(ert-deftest org-glance-test:graph-capture-refuses-non-ascii-fresh-id ()
+  "Refuse a non-ASCII generated ID before publishing a Headline."
+  (org-glance-test:with-graph graph
+    (cl-letf (((symbol-function 'org-id-uuid)
+               (lambda () "ÅBCDEF01-ABCD-4ABC-8ABC-ABCDEF012345")))
+      (should-error (progn (org-glance-test:capture graph "* Invalid\n") t)
+                    :type 'user-error))
+    (should-not (org-glance-test:ids graph))))
+
 (ert-deftest org-glance-test:graph-capture-preserves-existing-id ()
   "Capturing keeps an already-present ORG_GLANCE_ID."
   (org-glance-test:with-graph graph
-    (org-glance-test:capture graph "* TODO foo\n:PROPERTIES:\n:ORG_GLANCE_ID: keep-me\n:END:\n")
-    (should (org-glance-headline-metadata? (org-glance-graph:get-headline graph "keep-me")))))
+    (org-glance-test:capture graph "* TODO foo\n:PROPERTIES:\n:ORG_GLANCE_ID: Keep-Ä\n:END:\n")
+    (should (org-glance-headline-metadata? (org-glance-graph:get-headline graph "Keep-Ä")))))
 
 (ert-deftest org-glance-test:graph-capture-stamps-creation-time ()
   "Capture stamps an inactive ORG_GLANCE_CREATION_TIME only when it is absent."

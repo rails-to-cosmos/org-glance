@@ -5,6 +5,10 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+** Fixed
+
+- Capture and Material duplication now generate lowercase ASCII UUIDs for =ORG_GLANCE_ID= even when the UUID provider returns capitals.
+
 * 1.73.1.0.20261224.0
 
 ** Fixed

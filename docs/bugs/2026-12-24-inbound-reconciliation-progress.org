@@ -1,0 +1,21 @@
+#+TITLE: A complete family projection leaves a long, silent inbound relation scan
+#+DATE: 2026-12-24
+#+STATUS: open
+
+* Symptom
+A cache rebuild prints the final family projection count and appears to stop.
+A busy Emacs process can still be resolving inbound links.
+Both a disposable cold rebuild and a private cache rebuild completed after the silent interval.
+
+* Reproduction
+1. Open a disposable graph with several thousand immutable families.
+2. Run =org-glance-cache:rebuild= and record the time at the last projection count and at publication.
+3. Sample Emacs after the count reaches its total. Check for =sqlite3_step= and =jsonEachFilter=.
+4. Run =EXPLAIN QUERY PLAN= on the inbound query with a target ID. Count how often the query runs for a complete census.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/d01409dff94cbf463b71b45cc7247f563b5c02e8/src/data/org-glance-cache.el#L3055-L3076][src/data/org-glance-cache.el:3055–3076]] ends the counted projection before compatibility rows and edges.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d01409dff94cbf463b71b45cc7247f563b5c02e8/src/data/org-glance-cache.el#L2620-L2663][src/data/org-glance-cache.el:2620–2663]] queries inbound relations once per changed ID.
+The observed plan scans =headline_projection= and uses a correlated =json_each= scan.
+Both macOS process samples showed SQLite parsing JSON after the projection count reached its total.
+Check progress, interruption, inbound edge correctness and the number of projection scans before changing the query.
