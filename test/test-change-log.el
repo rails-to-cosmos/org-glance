@@ -240,6 +240,89 @@
       (should-not (org-glance-cache:consume-log-segment graph key put))
       (should-not (org-glance-change-log-test--offset graph)))))
 
+(ert-deftest org-glance-change-log-wire-pilot-async-open ()
+  "Run cold and warm startup verification outside the calling Emacs."
+  (with-temp-directory root
+    (let* ((dir (file-truename root))
+           (org-glance-change-log-pilot-directory dir)
+           (org-glance-cache--refresh-synchronously nil)
+           (org-glance-cache--change-log-timer nil)
+           (org-glance-cache--recovery-publication-hook
+            (lambda () (ert-fail "Foreground publication")))
+           (graph (make-org-glance-graph :directory dir)))
+      (unwind-protect
+          (dolist (id '("cold" "warm"))
+            (let* ((event (org-glance-version:write-snapshot
+                           (org-glance-graph:headline-data-path graph id) id nil "peer"
+                           (org-glance-test:org-with-id "* Arrived" id)))
+                   (put (org-glance-change-log:encode "put" id (org-glance-version:id event)))
+                   (file (org-glance-change-log-test--peer-file graph)))
+              (make-directory (file-name-directory file) t)
+              (f-append-bytes put file)
+              (setq graph (org-glance-test:reopen graph))
+              (cl-letf (((symbol-function 'org-glance-cache--poll-change-log)
+                         (lambda (_) (ert-fail "Polled before verification"))))
+                (org-glance-cache--change-log-tick (org-glance-graph:directory graph)))
+              (org-glance-test:await-cache-worker graph)
+              (should (timerp org-glance-cache--change-log-timer))
+              (should (org-glance-cache:headline graph id))
+              (should (equal (file-attribute-size (file-attributes file))
+                             (org-glance-change-log-test--offset graph)))
+              (org-glance-cache:close-readers graph)))
+        (when (timerp org-glance-cache--change-log-timer)
+          (cancel-timer org-glance-cache--change-log-timer))
+        (remhash (org-glance-graph:directory graph) org-glance-graph:list)))))
+
+(ert-deftest org-glance-change-log-wire-pilot-generation-race ()
+  "Recapture notices and preserve another connection's committed progress."
+  (org-glance-test:with-graph graph
+    (let* ((org-glance-change-log-pilot-directory dir)
+           (attempts 0)
+           (org-glance-cache--recovery-publication-hook
+            (lambda ()
+              (when (= 1 (cl-incf attempts))
+                (let* ((id "concurrent")
+                       (event (org-glance-version:write-snapshot
+                               (org-glance-graph:headline-data-path graph id) id nil "peer"
+                               (org-glance-test:org-with-id "* Concurrent" id)))
+                       (put (org-glance-change-log:encode "put" id (org-glance-version:id event)))
+                       (file (org-glance-change-log-test--peer-file graph)))
+                  (make-directory (file-name-directory file) t)
+                  (f-write-bytes put file)
+                  (let ((db (sqlite-open (org-glance-cache:path graph))))
+                    (unwind-protect
+                        (org-glance-cache:with-log-cursor
+                         db (concat "local/" org-glance-change-log-test--peer)
+                         :expected nil :next 42 :publish #'ignore)
+                      (sqlite-close db))))))))
+      (org-glance-cache:refresh-batch dir)
+      (should (= 2 attempts))
+      (should (org-glance-change-log-test--offset graph))
+      (should (= 42 (org-glance-change-log-test--offset graph t)))
+      (should (org-glance-cache:headline graph "concurrent")))))
+
+(ert-deftest org-glance-change-log-wire-pilot-retry-after-failure ()
+  "Hold notices through worker failure and cancellation until a successful retry."
+  (org-glance-test:with-graph graph
+    (let ((org-glance-change-log-pilot-directory dir)
+          (root (org-glance-graph:directory graph))
+          (org-glance-cache-refresh-interval 60)
+          (polls 0))
+      (cl-letf (((symbol-function 'org-glance-cache--poll-change-log)
+                 (lambda (_) (cl-incf polls))))
+        (dolist (table (list org-glance-cache--refresh-failed-at
+                             org-glance-cache--refresh-cancelled-at))
+          (puthash graph (float-time) table)
+          (org-glance-cache--change-log-tick root)
+          (should-not (gethash graph org-glance-cache--refresh-processes))
+          (should (zerop polls))
+          (let ((org-glance-cache-refresh-interval 0))
+            (org-glance-cache--change-log-tick root))
+          (org-glance-test:await-cache-worker graph)
+          (should-not (gethash graph table)))
+        (org-glance-cache--change-log-tick root)
+        (should (= 1 polls))))))
+
 (ert-deftest org-glance-change-log-wire-pilot-reopen ()
   "A failed first census must not leave a graph with no consumer."
   (with-temp-directory root
@@ -400,6 +483,29 @@
             (should (zerop reads))
             (should (equal generation (sqlite-select db "PRAGMA data_version")))
             (should (= tick (buffer-chars-modified-tick)))))))))
+
+(ert-deftest org-glance-change-log-wire-pilot-worker-refreshes-editors ()
+  "Reload clean editors after worker recovery and preserve local drafts."
+  (org-glance-change-log-test--pilot (graph t)
+    (dolist (id '("clean" "draft"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* Before")))
+    (org-glance-test:with-material (clean graph "clean")
+      (org-glance-test:with-material (draft graph "draft")
+        (goto-char (point-max))
+        (insert " local edit")
+        (let ((text (buffer-string)))
+          (dolist (id '("clean" "draft"))
+            (let* ((dir (org-glance-graph:headline-data-path graph id))
+                   (leaf (car (org-glance-version:current dir id))))
+              (org-glance-version:write-snapshot
+               dir id (list (org-glance-version:id leaf)) "peer"
+               (org-glance-test:org-with-id "* After" id))))
+          (org-glance-cache:refresh-async graph t)
+          (org-glance-test:await-cache-worker graph)
+          (should (buffer-modified-p))
+          (should (equal text (buffer-string)))))
+      (should (string-match-p "After" (buffer-string)))
+      (should-not (buffer-modified-p)))))
 
 (ert-deftest org-glance-change-log-wire-pilot-replacement ()
   "Replay an unchanged segment when a generic cache replacement lost its cursor."

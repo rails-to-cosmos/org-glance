@@ -1875,7 +1875,7 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
           (sqlite-select db "PRAGMA wal_checkpoint(TRUNCATE)"))
       (sqlite-close db))))
 
-(defconst org-glance-cache--generation-changed-message
+(define-error 'org-glance-cache-generation-changed
   "org-glance: live generation changed before publication")
 
 (cl-defun org-glance-cache--publish-on-connection (db stage version hook &optional keep-log-progress log-census)
@@ -1884,7 +1884,7 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
   (org-glance-cache--validate-stage stage)
   (when hook (funcall hook))
   (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
-    (error "%s" org-glance-cache--generation-changed-message))
+    (signal 'org-glance-cache-generation-changed nil))
   (when (and (not log-census) org-glance-cache--publication-check)
     (funcall org-glance-cache--publication-check))
   (sqlite-execute db "ATTACH DATABASE ? AS cache_stage" (vector stage))
@@ -1895,7 +1895,7 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
          db
          (lambda ()
            (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
-             (error "%s" org-glance-cache--generation-changed-message))
+             (signal 'org-glance-cache-generation-changed nil))
            (when (and log-census (not (eq log-census 'rebuild))
                       org-glance-cache--publication-check)
              (funcall org-glance-cache--publication-check))
@@ -2119,8 +2119,11 @@ Preserve admitted evidence; reconstruct pre-configuration projections."
 (define-error 'org-glance-cache-rebuild-raced
   "Source state or requested cache epoch changed during rebuild")
 
-(defconst org-glance-cache--rebuild-attempts 3
-  "Maximum attempts to publish a cache rebuild from a stable observation.")
+(defvar org-glance-cache--batch-refresh nil
+  "Graph whose batch coordinator owns generation retries and refreshes.")
+
+(defconst org-glance-cache--publication-attempts 3
+  "Maximum attempts to publish a stable cache generation.")
 
 (defun org-glance-cache--applied-rebuild-epoch (graph)
   "Return GRAPH's last applied request from its private database."
@@ -2155,23 +2158,23 @@ Retain admitted evidence and leave the prior generation intact on failure."
 
 (defun org-glance-cache--process-rebuild (graph force)
   "Apply GRAPH's pending epoch, including a local rebuild when FORCE is set."
-  (cl-loop for attempt from 1 to org-glance-cache--rebuild-attempts
+  (cl-loop for attempt from 1 to org-glance-cache--publication-attempts
            for (requested . applied) = (org-glance-cache--rebuild-state graph)
            do
            (unless (or force (not (equal requested applied)))
              (cl-return nil))
            (message "org-glance: cache rebuild attempt %d/%d (requested %s, applied %s)"
-                    attempt org-glance-cache--rebuild-attempts requested applied)
+                    attempt org-glance-cache--publication-attempts requested applied)
            (condition-case err
                (cl-return (org-glance-cache--rebuild-to-epoch graph requested applied))
              (error
               (message "org-glance: cache rebuild attempt %d/%d (requested %s, applied %s): %s"
-                       attempt org-glance-cache--rebuild-attempts requested applied
+                       attempt org-glance-cache--publication-attempts requested applied
                        (error-message-string err))
-              (unless (and (< attempt org-glance-cache--rebuild-attempts)
+              (unless (and (< attempt org-glance-cache--publication-attempts)
                            (or (eq (car err) 'org-glance-cache-rebuild-raced)
-                               (equal (error-message-string err)
-                                      org-glance-cache--generation-changed-message)))
+                               (and (eq (car err) 'org-glance-cache-generation-changed)
+                                    (not (eq graph org-glance-cache--batch-refresh)))))
                 (signal (car err) (cdr err)))))))
 
 (defun org-glance-cache--rebuild-to-epoch (graph requested applied)
@@ -2194,7 +2197,7 @@ Retain admitted evidence and leave the prior generation intact on failure."
                (org-glance-cache--with-db
                 graph (lambda (db)
                         (unless (equal applied (org-glance-cache--read-rebuild-receipt db))
-                          (error "%s" org-glance-cache--generation-changed-message))))
+                          (signal 'org-glance-cache-generation-changed nil))))
                (org-glance-cache--reconcile-in-stage graph t :include-legacy t)
                (when pilot
                  (org-glance-cache--seed-log-segments
@@ -3280,19 +3283,52 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
      ((not (org-glance-cache--projection-coherent-p graph)) 'projection)
      ((not current) 'inventory))))
 
+(defun org-glance-cache--verify-change-log (graph)
+  "Verify GRAPH's sources and publish matching change-log positions."
+  (org-glance-cache--migrate graph)
+  (unless (org-glance-cache:apply-rebuild-request graph)
+    (let* ((path (org-glance-cache:path graph))
+           (capture (lambda () (org-glance-change-log:capture
+                                (org-glance-graph:directory graph))))
+           (cold (or (not (file-exists-p path))
+                     (let ((db (sqlite-open path)))
+                       (unwind-protect
+                           (= 0 (org-glance-cache--require-supported-version db))
+                         (sqlite-close db))))))
+      (if cold
+          (org-glance-cache:bootstrap-log-cache graph capture)
+        (org-glance-cache:reconcile-log-cache graph capture)))))
+
+(defun org-glance-cache--refresh-once (graph)
+  "Recheck GRAPH's delivery mode and reconcile from a fresh observation."
+  (cond
+   ((org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+    (org-glance-cache--verify-change-log graph))
+   ((file-exists-p (org-glance-cache:path graph))
+    (unless (org-glance-cache--configuration-current-p graph)
+      (org-glance-cache--reconcile-now graph))
+    (org-glance-graph:refresh-external graph)
+    (org-glance-cache--reconcile-now graph))
+   (t
+    (prog1 (org-glance-cache--reconcile-now graph)
+      (org-glance-graph:refresh-external graph)))))
+
 (cl-defun org-glance-cache:refresh-batch (directory)
-  "Reconcile DIRECTORY once in the current noninteractive Emacs."
+  "Reconcile DIRECTORY in batch, restaging after a concurrent commit."
   (let* ((org-glance-graph-after-open-functions nil)
          (org-glance-graph-required-open-functions nil)
-         (graph (org-glance-graph directory)))
-    (if (file-exists-p (org-glance-cache:path graph))
-        (progn
-          (unless (org-glance-cache--configuration-current-p graph)
-            (org-glance-cache--reconcile-now graph))
-          (org-glance-graph:refresh-external graph)
-          (org-glance-cache--reconcile-now graph))
-      (prog1 (org-glance-cache--reconcile-now graph)
-        (org-glance-graph:refresh-external graph)))))
+         (graph (org-glance-graph directory))
+         (org-glance-cache--batch-refresh graph))
+    (cl-loop for attempt from 1 to org-glance-cache--publication-attempts
+             do (org-glance-cache--check-cancel)
+             (when (> attempt 1) (org-glance-config:refresh graph))
+             (condition-case err
+                 (cl-return (org-glance-cache--refresh-once graph))
+               (org-glance-cache-generation-changed
+                (when (= attempt org-glance-cache--publication-attempts)
+                  (signal (car err) (cdr err)))
+                (message "org-glance: cache reconcile: concurrent commit, retrying (%d/%d)"
+                         (1+ attempt) org-glance-cache--publication-attempts))))))
 
 (defconst org-glance-cache--worker-failure-format
   "org-glance: cache reconciliation failed: %s\n")
@@ -3331,6 +3367,15 @@ Check TICKET for cancellation and report progress every STEP families."
               (org-glance-cache--path-stamp (file-truename file)))
             (list path (concat path "-wal")))))
 
+(defvar org-glance-cache-change-log-commit-functions nil
+  "Functions receiving a graph and changed IDs or :structural after recovery.")
+
+(defun org-glance-cache--notify-change-log (graph changes)
+  "Notify GRAPH readers of committed CHANGES after polling or recovery."
+  (org-glance-graph--invalidate-cache graph)
+  (org-glance-graph--notify-commit graph changes)
+  (run-hook-with-args 'org-glance-cache-change-log-commit-functions graph changes))
+
 (cl-defun org-glance-cache--refresh-finished (graph process event)
   "Retire GRAPH's PROCESS and report its terminal EVENT."
   (when (memq (process-status process) '(exit signal failed))
@@ -3345,13 +3390,16 @@ Check TICKET for cancellation and report progress every STEP families."
      ((and (eq (process-status process) 'exit)
            (= 0 (process-exit-status process)))
       (remhash graph org-glance-cache--refresh-failed-at)
+      (remhash graph org-glance-cache--refresh-cancelled-at)
       (org-glance-config:refresh graph)
       (let ((stamp (org-glance-cache--refresh-stamp graph)))
         (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
           (puthash graph stamp org-glance-cache--refresh-observations)
           (remhash graph org-glance-cache--inventory-directory-proofs)
           (remhash graph org-glance-cache--change-log-settled)
-          (org-glance-graph--notify-commit graph :structural)))
+          (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+              (org-glance-cache--notify-change-log graph :structural)
+            (org-glance-graph--notify-commit graph :structural))))
       (message "org-glance: cache reconciliation process complete"))
      (t
       (let ((buffer (process-buffer process)))
@@ -3411,7 +3459,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
               (gethash (org-glance-graph:directory graph)
                        org-glance--reindex-processes)))
         (now (float-time)))
-    (unless (or (memq graph org-glance-cache--rebuilds)
+    (unless (or (eq graph org-glance-cache--batch-refresh)
+                (memq graph org-glance-cache--rebuilds)
                 (memq graph org-glance-cache--schema-repairs)
                 (and (processp active) (process-live-p active))
                 ;; The index sentinel retires the worker before queuing its refresh.
@@ -3475,9 +3524,6 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
            (message "org-glance: cache reconciliation could not start; see %s"
                     (buffer-name buffer))))))))
 
-(defvar org-glance-cache-change-log-commit-functions nil
-  "Functions called with graph and changed IDs after pilot catch-up.")
-
 (defconst org-glance-cache--change-log-poll-seconds 0.065
   "Initial delay and interval in seconds for change-log polling.")
 
@@ -3522,34 +3568,26 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                 (when (= (or end 0) (length bytes))
                   (puthash key stamp held)))))))
       (when changed
-        (org-glance-graph--invalidate-cache graph)
-        (org-glance-graph--notify-commit graph changed)
-        (run-hook-with-args 'org-glance-cache-change-log-commit-functions graph changed)))))
+        (org-glance-cache--notify-change-log graph changed)))))
 
 (defun org-glance-cache--change-log-tick (directory)
-  "Poll the verified graph registered under DIRECTORY."
+  "Poll DIRECTORY after verification or retry a failed worker when due."
   (when-let* ((graph (gethash directory org-glance-graph:list))
-              ((org-glance-change-log:pilot-p directory)))
+              ((org-glance-change-log:pilot-p directory))
+              ((not (gethash graph org-glance-cache--refresh-processes))))
     (org-glance--with-demoted-errors "org-glance: change-log poll: %S"
-      (org-glance-cache--poll-change-log graph))))
+      (if (or (gethash graph org-glance-cache--refresh-failed-at)
+              (gethash graph org-glance-cache--refresh-cancelled-at))
+          (org-glance-cache:refresh-async graph t)
+        (org-glance-cache--poll-change-log graph)))))
 
 (defun org-glance-cache--start-change-log (graph)
-  "Verify GRAPH and start its pilot consumer when selected."
-  (when (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
-    (org-glance-cache--migrate graph)
-    (let* ((rebuilt (org-glance-cache:apply-rebuild-request graph))
-           (path (org-glance-cache:path graph))
-           (root (org-glance-graph:directory graph))
-           (capture (lambda () (org-glance-change-log:capture root)))
-           (cold (or (not (file-exists-p path))
-                     (let ((db (sqlite-open path)))
-                       (unwind-protect
-                           (= 0 (org-glance-cache--require-supported-version db))
-			 (sqlite-close db))))))
-      (unless rebuilt
-        (if cold
-            (org-glance-cache:bootstrap-log-cache graph capture)
-          (org-glance-cache:reconcile-log-cache graph capture)))
+  "Schedule GRAPH's pilot verification before polling notices."
+  (let ((root (org-glance-graph:directory graph)))
+    (when (org-glance-change-log:pilot-p root)
+      (if org-glance-cache--refresh-synchronously
+          (org-glance-cache--verify-change-log graph)
+        (org-glance-cache:refresh-async graph t))
       (when (timerp org-glance-cache--change-log-timer)
         (cancel-timer org-glance-cache--change-log-timer))
       (setq org-glance-cache--change-log-timer
@@ -3559,8 +3597,7 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
 
 (defun org-glance-cache--check-rebuild-on-open (graph)
   "Validate GRAPH's request before asynchronous startup refresh."
-  (unless (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
-    (org-glance-cache--rebuild-state graph)))
+  (org-glance-cache--rebuild-state graph))
 
 (cl-defun org-glance-cache--refresh-on-open (graph)
   "Refresh GRAPH according to the current startup execution policy."

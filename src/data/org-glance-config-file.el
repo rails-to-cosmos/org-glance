@@ -260,7 +260,7 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
       (delete-directory lock))))
 
 (defun org-glance-config-file--serialize (object)
-  "Encode OBJECT as UTF-8 JSON with a trailing newline."
+  "Encode OBJECT as compact UTF-8 JSON for comparisons and fingerprints."
   (let* ((float-output-format nil)
          (json (condition-case original
                    (json-serialize object :null-object :null :false-object :false)
@@ -311,6 +311,18 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
                   (t (error "Unsupported JSON value")))))
       (visit object 0))
     large))
+
+(defun org-glance-config-file--format (object)
+  "Encode validated OBJECT as sorted, two-space UTF-8 JSON for config.json."
+  (let ((json-encoding-pretty-print t)
+        (json-encoding-default-indentation "  ")
+        (json-encoding-lisp-style-closings nil)
+        (json-encoding-object-sort-predicate #'string<)
+        (json-encoding-separator ",")
+        (json-null :null)
+        (json-false :false)
+        (float-output-format nil))
+    (encode-coding-string (concat (json-encode object) "\n") 'utf-8-unix)))
 
 (defun org-glance-config-file--publish (path bytes)
   "Replace PATH atomically with BYTES, cleaning up a failed temporary write."
@@ -364,7 +376,10 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
                            original (org-glance-config-file:object candidate)))
             (progn (setf (org-glance-config-file:object current) original)
                    (cons current nil))
-          (cons candidate bytes))))))
+          (let ((formatted (org-glance-config-file--format
+                            (org-glance-config-file:object candidate))))
+            (setf (org-glance-config-file:revision candidate) (secure-hash 'sha256 formatted))
+            (cons candidate formatted)))))))
 
 (cl-defun org-glance-config-file:write (root &key expected change)
   "Prepare CHANGE, then publish under ROOT's lock when EXPECTED still matches.

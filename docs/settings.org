@@ -36,6 +36,10 @@ An absolute =XDG_CONFIG_HOME= selects =$XDG_CONFIG_HOME/glance/config.json=.
 Otherwise the user file is =~/.config/glance/config.json=. Syncing the graph
 alone leaves the default user file on its host.
 
+Both clients write =config.json= with two-space indentation, sorted object
+keys and a final newline. Array order stays intact. Reads, cache
+reconciliation and saves with unchanged values preserve the existing bytes.
+
 Set both paths before [[file:../org-glance.el][org-glance-init]]. For example, to use a private file,
 start Glance with =--dir ~/sync/views --config ~/.config/glance/personal.json=
 and put these forms in your Emacs initialization sequence.
@@ -84,8 +88,12 @@ delivery. Restart Emacs after changing the option.
 By default, Glance's managed =set-title= publishes a change-log =put=.
 On the selected pilot graph, org-glance follows the change log and bypasses
 legacy external notification polling and periodic inventory reconciliation.
-A verified title update refreshes clean Material buffers. Dirty buffers
-keep their drafts and become stale. Start Glance with
+On open, a batch Emacs verifies the graph and its saved segment positions.
+You can use committed rows while it runs. The timer begins consuming new
+notices after verification succeeds. Check =M-x org-glance-cache-status=
+for progress and see [[file:guide.org][the guide]] for cancellation and retries.
+Verification and later title updates refresh clean Material buffers.
+Editors with drafts or pending saves keep their contents and become stale. Start Glance with
 =GLANCE_LEGACY_DELIVERY=1= to emit =EXTERNAL= notices for ordinary
 org-glance sessions. See the
 [[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]] for delivery limits.

@@ -5,6 +5,15 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.1.0.20261224.2
+
+** Fixed
+
+- =config.json= creation and settings saves now match Glance’s two-space indentation and sorted keys.
+- =org-glance-init= now verifies =org-glance-change-log-pilot-directory= in a background Emacs and resumes polling after successful publication.
+- =org-glance-materialize= editors opened during pilot recovery now show recovered titles while preserving drafts and pending saves.
+- Cache reconciliation retries concurrent SQLite commits from a fresh observation and reports progress through =M-x org-glance-cache-status=.
+
 * 1.73.1.0.20261224.1
 
 ** Fixed

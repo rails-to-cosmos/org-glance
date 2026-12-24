@@ -1874,6 +1874,23 @@
         (org-glance-cache:refresh-async graph t))
       (should-not (gethash graph org-glance-cache--refresh-processes)))))
 
+(ert-deftest org-glance-test:cache-refresh-generation-retry-limit ()
+  "Bound restaging under contention and propagate unrelated errors immediately."
+  (org-glance-test:with-graph graph
+    (let ((attempts 0)
+          (condition 'org-glance-cache-generation-changed))
+      (cl-letf (((symbol-function 'org-glance-cache--reconcile-now)
+                 (lambda (_graph)
+                   (cl-incf attempts)
+                   (signal condition nil))))
+        (should-error (org-glance-cache:refresh-batch (org-glance-graph:directory graph))
+                      :type 'org-glance-cache-generation-changed)
+        (should (= attempts org-glance-cache--publication-attempts))
+        (setq attempts 0 condition 'file-error)
+        (should-error (org-glance-cache:refresh-batch (org-glance-graph:directory graph))
+                      :type 'file-error)
+        (should (= attempts 1))))))
+
 (ert-deftest org-glance-test:cache-refresh-worker-reports-concise-errors ()
   "The batch entry point reports one concise error and exits unsuccessfully."
   (let (exit-status)

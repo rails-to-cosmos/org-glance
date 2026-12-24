@@ -111,6 +111,11 @@ For example, consider three open trees.
 
 Refreshing settings through `views` also updates `work`. The private tree remains unaffected. Each tree independently determines whether its parsing dependencies have changed and whether it needs reconciliation.
 
+A settings change writes sorted, two-space JSON with a final newline.
+The file revision hashes these exact bytes. Dependency fingerprints use
+compact JSON, so indentation alone leaves the parsing dependencies intact.
+Reconciliation reads the file and preserves its formatting.
+
 If a reload fails, org-glance retains the previous usable settings and reports the failure. If scheduling reconciliation for a peer fails, a later validated refresh retries that peer. A nested callback that publishes newer settings takes precedence over the earlier refresh.
 
 See `org-glance-config:refresh` and `org-glance-config--publish-peers` in [org-glance-config.el](../../src/data/org-glance-config.el).
