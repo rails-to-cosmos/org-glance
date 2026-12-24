@@ -1,0 +1,26 @@
+#+TITLE: Capture publishes a generated ID without checking its spelling
+#+DATE: 2026-12-24
+#+STATUS: fixed
+
+* Symptom
+An uppercase UUID from the provider became an uppercase Headline ID.
+A non-ASCII value could become a family name.
+Both installed Org versions normally generated lowercase UUIDs.
+
+* Reproduction
+1. Open a disposable graph and supply =ABCDEF01-ABCD-4ABC-8ABC-ABCDEF012345= from =org-id-uuid=.
+2. Capture a Headline without an =ORG_GLANCE_ID=.
+3. Read back the ID and check that all hex letters are lowercase.
+4. Repeat on a fresh graph with the initial =A= replaced by =Å=.
+5. Expect a refusal before publication and no new Headline.
+
+* Evidence
+[[https://github.com/rails-to-cosmos/org-glance/blob/d01409dff94cbf463b71b45cc7247f563b5c02e8/src/data/org-glance-graph.el#L1374-L1381][src/data/org-glance-graph.el:1374–1381]] passed provider output directly to path lookup.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d01409dff94cbf463b71b45cc7247f563b5c02e8/src/data/org-glance-graph.el#L2633-L2636][Capture]] invokes that allocator for missing IDs.
+The [[file:../../../test/test-graph.el][capture tests]] failed both controlled cases before the repair on Emacs 29.2 and 31.2.
+The supplied-ID test checks that an imported =Keep-Ä= survives unchanged.
+
+* Resolution
+=org-glance-graph:make-id= checks UUIDv4 syntax and folds ASCII letters before looking up the proposed path.
+An invalid provider value raises a user error before storage access.
+Both controlled regressions now pass on macOS and Linux.

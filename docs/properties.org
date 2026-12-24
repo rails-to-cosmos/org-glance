@@ -9,9 +9,13 @@ each addition or change under [[file:../AGENTS.md][AGENTS.md]].
 Set in a headline's =:PROPERTIES:= drawer.
 
 - =ORG_GLANCE_ID= identifies a headline in its data directory and WAL.
-  Capture creates the ID. Tracking requires it. Validate path safety before
-  filesystem access. =org-glance-headline:id= reads it. Material hides it
-  via =org-glance-material-hidden-properties=. On every publication,
+  Capture assigns a lowercase ASCII UUIDv4 when the property is absent.
+  Duplicating a Headline in Material uses the same generator.
+  A malformed generated UUID stops allocation before path lookup.
+  Import and replay preserve the spelling of an existing ID.
+  Tracking requires an ID. Validate path safety before filesystem access.
+  =org-glance-headline:id= reads it. Material hides it via
+  =org-glance-material-hidden-properties=. On every publication,
   =org-glance-material--serialize= restores the stored ID and warns when
   discarding any hand-typed copy.
 
