@@ -179,12 +179,12 @@ notice's scope. The APIs take explicit segment snapshots. The title pilot
 captures those snapshots on startup. Ordinary startup uses existing source
 and cache checks. See the [change-log proposal](../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org).
 
-## Change a title with both clients using their defaults
+## Change a title with compatibility delivery
 
-In Glance set the managed Headline “Book train” to “Book night train”
-with `set-title`. The new Snapshot commits before Glance appends its
-`put` and EXTERNAL notices. An ordinary org-glance session follows
-EXTERNAL. Glance's ordinary filesystem and WAL watchers still follow
+Start Glance with `GLANCE_LEGACY_DELIVERY=1` and set the managed Headline
+“Book train” to “Book night train” with `set-title`. The new Snapshot commits
+before Glance appends its `put` and EXTERNAL notices. An ordinary org-glance
+session follows EXTERNAL. Glance's filesystem and WAL watchers follow
 changes from that session, and its log consumer can also verify peer
 notices when an opted-in writer supplies them. The autosync,
 configuration and inventory watchers continue to run.
@@ -195,9 +195,10 @@ Leave Glance on its defaults. Select the disposable graph only in org-glance.
 Save “Material to ordinary Glance” in Material. Main must show that title
 and Glance must commit the peer byte offset with the verified version.
 Now send “Glance on defaults” from Glance. Material refreshes automatically
-from the hint. Glance also emits one EXTERNAL notice for legacy peers.
+from the change-log hint and the EXTERNAL ledger stays unchanged.
 
-Reopen org-glance without selecting the graph. The next Glance edit
+Restart Glance with `GLANCE_LEGACY_DELIVERY=1` and reopen org-glance without
+selecting the graph. The next Glance edit
 marks Material stale. The display hook shows the committed title without
 advancing the editor’s log cursor. Saving from that buffer updates Main
 through ordinary delivery and leaves the segments unchanged.

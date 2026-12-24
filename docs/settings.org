@@ -81,7 +81,14 @@ graph, use =(setq org-glance-change-log-pilot-directory org-glance-directory)=
 after setting =org-glance-directory=. The default =nil= keeps ordinary
 delivery. Restart Emacs after changing the option.
 
-Glance publishes both kinds of notice automatically. See the [[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]] for delivery limits.
+By default, Glance's managed =set-title= publishes a change-log =put=.
+On the selected pilot graph, org-glance follows the change log and bypasses
+legacy external notification polling and periodic inventory reconciliation.
+A verified title update refreshes clean Material buffers. Dirty buffers
+keep their drafts and become stale. Start Glance with
+=GLANCE_LEGACY_DELIVERY=1= to emit =EXTERNAL= notices for ordinary
+org-glance sessions. See the
+[[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]] for delivery limits.
 
 * Workflow and Org context
 
@@ -120,18 +127,21 @@ fails to render, reset the override to restore fallback. See the
 * Save, refresh and recover
 
 Use =M-x org-glance-settings= for system settings or
-=M-x org-glance-tag-config-edit= for one tag. =R= removes an override.
-An explicit empty collection can have a different meaning. Save with
-=C-c C-c= or =C-x C-s=.
+=M-x org-glance-tag-config-edit= for one tag. Both offer TODO cycles
+and Capture template. Tag Settings also offers Title and Storage.
+=R= removes an override. An explicit empty collection can have a different
+meaning. Save with =C-c C-c= or =C-x C-s=.
 
 Both clients check the observed revision under a lock directory beside the
 file (the filename plus =.lock=) and publish atomically.
 
 - For stale [[file:guide.org::*Shared JSON Settings tables][Settings]], press =g=, resolve overlapping fields and save again.
 - For a stale [[file:guide.org::*Shared JSON table layouts][layout]], reopen the table before reapplying the edit.
+- If Settings reports that it saved to disk but live application failed,
+  press =C-c C-c= again to retry with the saved revision.
 - If graph refresh cannot reload changed settings, it warns and keeps the
   previous usable settings or signals an error if none exist. Check
-  =*Messages*= and the selected path. Retry live application if needed.
+  =*Messages*= and the selected path.
 
 * Older trees and migration
 

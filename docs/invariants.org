@@ -340,8 +340,9 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
 
 32. *WAL recovery preserves a complete final JSON record.* Opening the graph or appending to the open segment adds its missing newline or atomically removes a torn tail. JSON errors elsewhere re-signal. Pinned by =segments-legacy-migration= and =segments-torn-line-recovery=.
 
-33. *An external writer announces moved and deleted blobs; maintenance folds them in.*  The
-    =glance= daemon appends =\{"id":…,"at":…\}= lines to =meta/EXTERNAL.jsonl=
+33. *An external writer announces moved and deleted blobs; maintenance folds them in.*
+    With =GLANCE_LEGACY_DELIVERY=1=, the =glance= daemon appends
+    =\{"id":…,"at":…\}= lines to =meta/EXTERNAL.jsonl=
     (=O_APPEND=, whole lines) and touches nothing else under =meta=; a DELETE is those
     two fields plus ="tombstone":true=, the only third field and the only value it
     takes, so a line's absence of it IS the write.  =org-glance-graph--read-external=
