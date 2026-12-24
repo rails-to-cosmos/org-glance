@@ -47,6 +47,8 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
 
 6. *Path safety before filesystem.* ID validation rejects empty IDs, NUL, =/=, =..=,
    dot components and components starting with =~= before resolving either root.
+   Capture and Material duplication validate generated UUIDv4 values and lowercase ASCII letters before path lookup. Import and replay retain existing ID spelling.
+   =graph-capture-lowercase-fresh-id=, =graph-capture-refuses-non-ascii-fresh-id= and =graph-capture-preserves-existing-id= cover allocation and preservation.
    Family mutations, legacy reads and occurrence cleanup use exact component
    spelling on case-insensitive volumes. Publication rechecks storage location.
    Batches index each parent once per
