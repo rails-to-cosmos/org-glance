@@ -2,6 +2,13 @@
 #+DATE: 2026-10-08
 #+STATUS: proposed
 
+* Reader prerequisite selected on 2026-12-23
+
+The [[file:../reports/2026-12-23-proposal-prioritization-02.org::*First increment for selection][confirmed increment]] extends the preflight to case-split storage.
+Determine whether the full history has a single tip or concurrent tips before offering Material.
+Keep a split history read-only and preserve the original event paths.
+The merge interface and publication policy remain separate work.
+
 * Finding
 
 Different client capabilities caused the =Messaging House= failure.  The live

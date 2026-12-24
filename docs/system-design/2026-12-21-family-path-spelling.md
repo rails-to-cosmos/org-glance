@@ -49,17 +49,50 @@ the bytes it actually claimed against the previously observed source.
 A different file that appears during recovery stays in place. A mismatch
 between residue and the published root also preserves the residue.
 
+## One History across two paths
+
+A peer saves “Book train” under `Ar/ticle-case`. The next edit, “Book night
+train”, arrives under `ar/ticle-case`. Both envelopes name `Article-case`
+and the second event names the first as its parent. After sync, run
+`M-x org-glance-rebuild-cache`. The picker shows “Book night train” once.
+
+The [census](../../src/data/org-glance-cache.el) groups the directories by
+ASCII spelling inside one root and checks the exact owner. The
+[version reader](../../src/data/org-glance-version.el) reads the events
+at their original paths. It verifies unique event IDs, payload digests,
+complete parent and rejection references and an acyclic parent graph.
+It records the directories and source stamps so a concurrent change
+invalidates the observation. The private cache publishes the verified
+projection together with the event locations. A warm refresh checks
+both directories and skips an unchanged projection. A clean Git commit
+adding a child to either directory refreshes the same logical Headline.
+Moving both directories between portable and local storage changes the
+location proof even if every relative filename stays the same.
+
+A [checkpoint](../../src/data/org-glance-checkpoint.el) records each
+event at its actual path. During export and validation each pass shares
+an event lookup for the split family. If an accepted event disappears
+during sync, the previous generation retains its original tips. The reader retries when the missing event returns.
+
+Open the result with `M-x org-glance-materialize`. The
+[preview](../../src/view/org-glance-material.el) shows the child read-only.
+History can also open the parent. If another child of the first event
+arrives, both tips remain visible. Neither directory order nor modification
+time picks a winner. Restore, publication and deletion stay disabled while
+the family spans multiple locations. Rebuilding leaves the source files in place.
+
 ## Ambiguous storage
 
-The census stops if one authority contains multiple occupied locations
-with the same comparison name, a directory claims multiple matching
-owners, or the same exact owner is present in portable and local storage.
+The census stops if a split contains a duplicate event, a missing parent,
+a linked or damaged source, or a legacy claim. It also stops if a directory
+claims multiple matching owners, the paths disagree on exact ownership,
+or the same exact owner is present in portable and local storage.
 Different exact owners in separate storage roots remain distinct. The same
 checks apply to both warm and cold censuses, including legacy-only physical
 locations. A failed staged census leaves the previous committed Row readable.
 
-For example, if `ar/ticle-case` and `Ar/ticle-case` both contain Snapshots
-for `Article-case`, the refusal identifies the Headline and both paths.
+For example, if `ar/ticle-case` and `Ar/ticle-case` both contain the same
+event for `Article-case`, the refusal identifies the Headline and both paths.
 It reads a title from a digest-verified Snapshot at each path when available,
 even during a cold rebuild. An unreadable or linked source leaves the path
 in the error without a title. This diagnostic uses the stored families

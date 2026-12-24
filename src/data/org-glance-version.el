@@ -16,7 +16,8 @@
 
 (cl-defstruct (org-glance-version-observation
                (:conc-name org-glance-version-observation:))
-  inventory history leaves payloads proof frontier directory legacy (reusable t))
+  inventory history leaves payloads proof frontier directory legacy (reusable t)
+  locations authority directories)
 
 (defvar org-glance-version--exhaustive-revalidation nil
   "Whether maintenance revalidates every recorded family path.")
@@ -127,7 +128,7 @@
 With EXHAUSTIVE, compare every recorded source stamp."
   (and (org-glance-version-observation:reusable observation)
        (let ((proof
-              (if exhaustive
+              (if (or exhaustive (org-glance-version-observation:locations observation))
                   (org-glance-version-observation:proof observation)
                 (or (org-glance-version-observation:frontier observation)
                     (setf (org-glance-version-observation:frontier observation)
@@ -535,6 +536,135 @@ With EXHAUSTIVE, revalidate every source, including historical versions."
             (user-error "Headline inventory changed while reading %s" headline-dir))
           (puthash root (cons stamp inventory) cache))
         inventory))))
+
+(defun org-glance-version--split-closed-p (history)
+  "Check every event reference and parent edge in split HISTORY."
+  (let ((versions (make-hash-table :test #'equal))
+        (children (make-hash-table :test #'equal))
+        roots)
+    (dolist (version history)
+      (when (org-glance-version--version-event-p version)
+        (let ((id (org-glance-version:id version))
+              (parents (org-glance-version:parents version)))
+          (puthash id (length parents) versions)
+          (if parents
+              (dolist (parent parents) (push id (gethash parent children)))
+            (push id roots)))))
+    (and (cl-every (lambda (version)
+                     (cl-every (lambda (id) (gethash id versions))
+                               (append (org-glance-version:parents version)
+                                       (org-glance-version:targets version)
+                                       (org-glance-version:observed-leaves version))))
+                   history)
+         (progn
+           (while roots
+             (let ((id (pop roots)))
+               (dolist (child (gethash id children))
+                 (when (zerop (cl-decf (gethash child versions)))
+                   (push child roots)))
+               (remhash id versions)))
+           (zerop (hash-table-count versions))))))
+
+(defun org-glance-version--split-event-safe-p (directory)
+  "Record DIRECTORY and check that its event files are direct and regular."
+  (org-glance-version--record-current-path directory)
+  (and (not (file-symlink-p directory)) (file-directory-p directory)
+       (cl-every
+        (lambda (name)
+          (let ((path (f-join directory name)))
+            (org-glance-version--record-current-path path)
+            (and (not (file-symlink-p path))
+                 (or (file-regular-p path)
+                     (and (not (equal name "meta.json")) (not (file-exists-p path)))))))
+        org-glance-version--event-file-names)))
+
+(defun org-glance-version--split-copies-match-p (version)
+  "Check every present Snapshot copy of VERSION against its envelope."
+  (or (not (eq 'snapshot (org-glance-version:kind version)))
+      (cl-every (lambda (name)
+                  (let ((path (f-join (org-glance-version:directory version) name)))
+                    (or (equal path (org-glance-version:source-path version))
+                        (not (file-exists-p path))
+                        (and (not (file-symlink-p path))
+                             (file-regular-p path)
+                             (equal (org-glance-version:content-sha256 version)
+                                    (org-glance-version--payload-digest
+                                     (org-glance-version--read-payload path)))))))
+                org-glance-version--snapshot-copy-names)))
+
+(defun org-glance-version--split-payload-readable-p (version payloads)
+  "Check that VERSION's bytes in PAYLOADS parse as a stored Headline."
+  (or (not (eq 'snapshot (org-glance-version:kind version)))
+      (ignore-errors
+        (org-glance-headline--from-string
+         (cdr (gethash (org-glance-version:id version) payloads))))))
+
+(defun org-glance-version:observe-split (root directories headline)
+  "Verify HEADLINE's immutable history across DIRECTORIES below ROOT.
+Return its exact event locations and exhaustive proof.  Refuse any uncertainty."
+  (let* ((key (list root directories headline))
+         (held (and org-glance-version--observations
+                    (gethash key org-glance-version--observations))))
+    (if (and held (org-glance-version--observation-current-p held t))
+        held
+      (let ((org-glance-version--observed-paths (make-hash-table :test #'equal))
+            (org-glance-version--observed-symlink nil)
+            (org-glance-version--inventories nil)
+            (seen (make-hash-table :test #'equal))
+            locations)
+        (org-glance-version--record-current-path root)
+        (dolist (directory directories)
+          (let ((versions (f-join directory "versions"))
+                (legacy (f-join directory "data.org"))
+                (parent (directory-file-name (file-name-directory directory))))
+            (dolist (path (list parent directory versions legacy))
+              (org-glance-version--record-current-path path))
+            (unless (and (string-prefix-p (file-name-as-directory root) directory)
+                         (equal versions (file-truename versions))
+                         (file-accessible-directory-p versions)
+                         (not (or (file-exists-p legacy) (file-symlink-p legacy)))
+                         (cl-notany #'file-symlink-p
+                                    (directory-files versions t directory-files-no-dot-files-regexp t)))
+              (user-error "Unsafe split family location for headline %s: %s" headline directory))
+            (let ((events (org-glance-version:inventory directory)))
+              (unless events
+                (user-error "No events at split family location for headline %s: %s" headline directory))
+              (dolist (event events)
+                (let ((path (expand-file-name (concat "./" event) versions)))
+                  (unless (and (not (gethash event seen))
+                               (org-glance-version--split-event-safe-p path))
+                    (user-error "Invalid split family event for headline %s: %s" headline path))
+                  (puthash event t seen)
+                  (push (cons event path) locations))))))
+        (setq locations (sort locations (lambda (a b) (string< (car a) (car b)))))
+        (let* ((preflight (copy-hash-table org-glance-version--observed-paths))
+               (first (car directories))
+               (org-glance-version--recovering-legacy first)
+               (observation (org-glance-version--observe-directories
+                             first headline (mapcar #'car locations) (mapcar #'cdr locations)))
+               (history (org-glance-version-observation:history observation)))
+          (setf (org-glance-version-observation:directory observation) first
+                (org-glance-version-observation:locations observation) locations
+                (org-glance-version-observation:authority observation) root
+                (org-glance-version-observation:directories observation) directories
+                (org-glance-version-observation:proof observation) org-glance-version--observed-paths
+                (org-glance-version-observation:reusable observation) (not org-glance-version--observed-symlink))
+          (unless (and (= (length history) (length locations))
+                       (cl-every #'org-glance-version:valid history)
+                       (cl-every #'org-glance-version--split-copies-match-p history)
+                       (cl-every (lambda (entry)
+                                   (org-glance-version--split-payload-readable-p
+                                    entry (org-glance-version-observation:payloads observation)))
+                                 history)
+                       (org-glance-version--split-closed-p history)
+                       (cl-loop for path being the hash-keys of preflight
+                                using (hash-values stamp)
+                                always (equal stamp (gethash path org-glance-version--observed-paths)))
+                       (org-glance-version--observation-current-p observation t))
+            (user-error "Incomplete or damaged split family history for headline %s" headline))
+          (when org-glance-version--observations
+            (puthash key observation org-glance-version--observations))
+          observation)))))
 
 (defun org-glance-version--scan-inventory (headline-dir root)
   "List published immutable events of HEADLINE-DIR below ROOT."

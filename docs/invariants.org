@@ -899,7 +899,13 @@ today, up from 50.
     established root. Canonical published events or a legacy payload establish ownership; empty and staging-only directories do not. A complete census reuses each observed event inventory through projection. Portable checkpoints omit local authority paths and derived rows. Pinned by =local-family-is-searchable-and-keeps-its-authority=, =duplicate-storage-authority-is-refused=, =shard-directory-does-not-own-its-prefix-id= and =local-family-creation-beside-portable-shards=.
 
     Compare only ASCII case within each root and keep the exact owner from the immutable envelope.
-    An occupied spelling with competing owners or physical locations stops the census.
+    Competing owners stop the census.
+    Multiple locations in one root permit read-only access when every event belongs to one exact owner and the complete history verifies.
+    Split observations bind each event to its original directory and revalidate every source stamp.
+    Duplicate events, legacy residue, links, missing parents, cycles and damaged payloads stop a split read.
+    Retain the previous projection if a known event disappears or its envelope changes.
+    Checkpoint source lookup shares one event index per split family within a pass.
+    Pinned by =split-family-cold-history=, =split-family-warm-either-directory=, =split-family-checkpoint-paths= and =split-family-replay=.
     A physical move changes the cache evidence even when the immutable event names stay the same.
     Pinned by =family-case-local-append=, =family-case-separate-authorities= and =family-case-warm-rename=.
 

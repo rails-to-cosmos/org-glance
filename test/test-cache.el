@@ -491,6 +491,293 @@
       (should (equal (list (org-glance-version:id root))
                      (org-glance-version:inventory dir))))))
 
+(cl-defun org-glance-test--split-event (directory &key id event parent title)
+  "Write EVENT for ID with TITLE and optional PARENT under DIRECTORY."
+  (let ((text (org-glance-test:org-with-id (concat "* " title) id "Body.")))
+    (org-glance-test--write-family-event
+     directory event
+     (list :version 2 :event "snapshot-published" :headline id :id event
+           :parents (if parent (vector parent) [])
+           :contentSha256 (secure-hash 'sha256 text)
+           :created "2026-12-23T00:00:00Z" :producer "glance")
+     text)
+    text))
+
+(cl-defmacro org-glance-test--with-split ((graph id upper lower) &rest body)
+  "Bind GRAPH, ID, UPPER and LOWER for a split chain and run BODY."
+  (declare (indent 1))
+  `(org-glance-test:with-graph ,graph
+     (let* ((,id "AbMixed")
+            (root (org-glance-graph:data-path ,graph))
+            (,upper (f-join root "Ab" "Mixed"))
+            (,lower (f-join root "ab" "Mixed")))
+       (org-glance-test--split-event ,upper :id ,id :event "a" :title "First")
+       (when (file-equal-p ,upper ,lower)
+         (ert-skip "Requires distinct case variants"))
+       (org-glance-test--split-event ,lower :id ,id :event "b" :parent "a" :title "Second")
+       ,@body)))
+
+(ert-deftest org-glance-test:split-family-cold-history ()
+  "Rebuild one logical Row and retain exact read-only sources for both events."
+  (org-glance-test--with-split (graph id upper lower)
+    (let ((first (org-glance-version:data-file upper "a"))
+          (second (org-glance-version:data-file lower "b")))
+      (org-glance-cache:rebuild graph)
+      (should (equal '("Second") (mapcar #'org-glance-headline-metadata:title
+                                         (org-glance-graph:headlines graph))))
+      (should (equal second (org-glance-graph:content-path graph id)))
+      (should (equal (f-read-text second 'utf-8) (org-glance-graph:get-content graph id)))
+      (pcase-dolist (`(,event ,file) (list (list "a" first) (list "b" second)))
+        (let ((state (org-glance-cache:material-state graph id event)))
+          (should (plist-get state :available))
+          (should (equal file (plist-get state :path))))
+        (org-glance-test:with-material (preview graph (concat id "/" event))
+          (should buffer-read-only)
+          (should (equal (f-read-text file 'utf-8) (buffer-string)))))
+      (org-glance-test:with-material (buffer graph id)
+        (should buffer-read-only)
+        (should (equal (f-read-text second 'utf-8) (buffer-string))))
+      (should-error (org-glance-material:restore graph id "a") :type 'user-error)
+      (should-error (org-glance-graph:add graph (org-glance-test:headline id "* Edit"))
+                    :type 'user-error)
+      (should-error (org-glance-graph:delete graph id) :type 'user-error)
+      (should (equal '("a") (org-glance-version:inventory upper)))
+      (should (equal '("b") (org-glance-version:inventory lower))))))
+
+(ert-deftest org-glance-test:split-family-warm-either-directory ()
+  "Refresh either half and leave an unchanged split alone."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-cache:reconcile-inventory graph t)
+    (pcase-dolist (`(,dir ,event ,parent ,title)
+                   (list (list upper "c" "b" "Third") (list lower "d" "c" "Fourth")))
+      (should (= 0 (org-glance-cache:reconcile-inventory graph)))
+      (org-glance-test--split-event dir :id id :event event :parent parent :title title)
+      (should (= 1 (org-glance-cache:reconcile-inventory graph)))
+      (should (equal title (org-glance-headline-metadata:title
+                            (org-glance-graph:live-meta graph id)))))
+    (should (= 0 (org-glance-cache:reconcile-inventory graph)))))
+
+(ert-deftest org-glance-test:split-family-conflict-and-rejection ()
+  "Keep sibling tips visible and fold a rejection across directories."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-test--split-event upper :id id :event "c" :parent "a" :title "Third")
+    (org-glance-cache:rebuild graph)
+    (should (equal '("Second" "Third")
+                   (mapcar #'org-glance-headline-metadata:title
+                           (org-glance-cache:conflict-headlines graph id))))
+    (should-error (org-glance-graph:get-content graph id) :type 'user-error)
+    (should-error (org-glance-material:open graph id) :type 'user-error)
+    (org-glance-test--write-family-event
+     lower "reject-c"
+     (list :version 2 :event "leaves-rejected" :headline id :id "reject-c"
+           :targets ["c"] :observedLeaves ["b" "c"] :contentSha256 nil
+           :created "2026-12-23T00:00:01Z" :producer "glance"))
+    (org-glance-cache:reconcile-inventory graph)
+    (should (equal "Second" (org-glance-headline-metadata:title
+                             (org-glance-graph:live-meta graph id))))
+    (should (equal '("b" "c") (plist-get (org-glance-cache:material-state graph id)
+                                          :frontier)))
+    (should (equal (f-read-text (org-glance-version:data-file upper "c") 'utf-8)
+                   (org-glance-graph:get-content graph (concat id "/c"))))))
+
+(ert-deftest org-glance-test:split-family-retains-committed-on-damage ()
+  "Refuse a missing parent or a damaged or linked child and retain the Row."
+  (org-glance-test--with-split (graph id upper lower)
+    (let* ((file (org-glance-version:data-file lower "b"))
+           (text (f-read-text file 'utf-8))
+           (outside (f-join (org-glance-graph:directory graph) "outside.org")))
+      (org-glance-cache:rebuild graph)
+      (dolist (damage '(digest link parent))
+        (pcase damage
+          ('digest (f-write-text "* Replaced" 'utf-8 file))
+          ('link (f-write-text text 'utf-8 outside)
+                 (make-symbolic-link outside file t))
+          ('parent (delete-file file)
+                   (f-write-text text 'utf-8 file)
+                   (org-glance-test--split-event
+                    upper :id id :event "c" :parent "missing" :title "Dangling")))
+        (should-error (org-glance-cache:reconcile-inventory graph t))
+        (should (equal "Second" (org-glance-headline-metadata:title
+                                 (org-glance-cache:headline graph id))))))))
+
+(ert-deftest org-glance-test:split-family-checkpoint-paths ()
+  "Seal and hydrate both physical event paths without inventing a location."
+  (require 'org-glance-checkpoint)
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-cache:reconcile-inventory graph t)
+    (let ((paths (org-glance-cache:checkpoint-source-paths graph)))
+      (pcase-dolist (`(,dir ,event) (list (list upper "a") (list lower "b")))
+        (dolist (name '("meta.json" "data.org"))
+          (should (member (file-relative-name
+                           (f-join (org-glance-version:path dir event) name)
+                           (org-glance-graph:directory graph))
+                          paths)))))
+    (should (org-glance-checkpoint:seal graph "split-reader"))
+    (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+    (should (equal (org-glance-version:data-file upper "a")
+                   (plist-get (org-glance-cache:material-state graph id "a") :path)))
+    (should (equal (org-glance-version:data-file lower "b")
+                   (plist-get (org-glance-cache:material-state graph id) :path)))))
+
+(ert-deftest org-glance-test:split-family-replay ()
+  "Commit the observed title with its cursor and hold a broken successor."
+  (require 'org-glance-change-log)
+  (org-glance-test--with-split (graph id upper lower)
+    (let* ((key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (put (org-glance-change-log:encode "put" id "b"))
+           (next (concat put (org-glance-change-log:encode "put" id "c"))))
+      (should (equal (length put) (org-glance-cache:consume-log-segment graph key put)))
+      (should (equal "Second" (org-glance-headline-metadata:title
+                               (org-glance-cache:headline graph id))))
+      (org-glance-test--split-event upper :id id :event "c" :parent "b" :title "Third")
+      (let ((path (org-glance-version:data-file lower "b")))
+        (f-write-text "* Broken" 'utf-8 path))
+      (should (equal (length put) (org-glance-cache:consume-log-segment graph key next)))
+      (should (equal "Second" (org-glance-headline-metadata:title
+                               (org-glance-cache:headline graph id)))))))
+
+(ert-deftest org-glance-test:split-family-refuses-different-owners ()
+  "Never fold two exact owners or combine roots to satisfy a parent."
+  (org-glance-test--with-split (graph id upper lower)
+    (let ((local (f-join (org-glance-graph:local-data-path graph) "Ab" "Mixed")))
+      (make-directory (file-name-directory local) t)
+      (rename-file lower local)
+      (should-error (org-glance-cache:rebuild graph))
+      (should-error (org-glance-graph:get-content graph id))
+      (delete-directory local t)
+      (org-glance-test--split-event lower :id "abMixed" :event "b"
+                                    :parent "a" :title "Impostor")
+      (should-error (org-glance-cache:rebuild graph))
+      (should-error (org-glance-graph:get-content graph id)))))
+
+(ert-deftest org-glance-test:split-family-observation-race ()
+  "Discard a staged update when a peer damages a just-read parent."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-cache:rebuild graph)
+    (org-glance-test--split-event lower :id id :event "c" :parent "b" :title "Third")
+    (let ((read (symbol-function 'org-glance-version--read-payload))
+          (first (org-glance-version:data-file upper "a"))
+          changed)
+      (cl-letf (((symbol-function 'org-glance-version--read-payload)
+                 (lambda (path)
+                   (prog1 (funcall read path)
+                     (when (and (not changed) (equal path first))
+                       (setq changed t)
+                       (f-write-text "* Damaged during census" 'utf-8 first))))))
+        (should-error (org-glance-cache:reconcile-inventory graph t)))
+      (should changed)
+      (should (equal "Second" (org-glance-headline-metadata:title
+                               (org-glance-cache:headline graph id)))))))
+
+(ert-deftest org-glance-test:split-family-warm-root-change ()
+  "Rebind both exact paths after a peer relocates a complete split."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-cache:reconcile-inventory graph t)
+    (let* ((local (org-glance-graph:local-data-path graph))
+           (first (f-join local "Ab" "Mixed"))
+           (second (f-join local "ab" "Mixed")))
+      (make-directory (file-name-directory first) t)
+      (make-directory (file-name-directory second) t)
+      (rename-file upper first)
+      (rename-file lower second)
+      (org-glance-cache:reconcile-inventory graph)
+      (should (equal (org-glance-version:data-file first "a")
+                     (plist-get (org-glance-cache:material-state graph id "a") :path)))
+      (should (equal (org-glance-version:data-file second "b")
+                     (plist-get (org-glance-cache:material-state graph id) :path)))
+      (should (= 0 (org-glance-cache:reconcile-inventory graph))))))
+
+(ert-deftest org-glance-test:split-family-bootstrap-cursor ()
+  "Publish a verified split cursor with the census before the second capture."
+  (require 'org-glance-change-log)
+  (org-glance-test--with-split (graph id upper lower)
+    (let* ((key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (put (org-glance-change-log:encode "put" id "b"))
+           captured offset)
+      (org-glance-cache:reconcile-log-cache
+       graph
+       (lambda ()
+         (when captured
+           (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+             (setq offset (org-glance-cache:log-cursor db key))))
+         (setq captured t)
+         (list (cons key put))))
+      (should (equal (length put) offset)))))
+
+(ert-deftest org-glance-test:split-family-linked-alias ()
+  "Require the census and point reader to refuse an extra linked spelling."
+  (org-glance-test--with-split (graph id upper lower)
+    (make-symbolic-link lower (f-join (file-name-directory upper) "MIXED"))
+    (should-error (org-glance-graph:content-path graph id))
+    (should-error (org-glance-cache:rebuild graph))))
+
+(ert-deftest org-glance-test:split-family-checkpoint-work ()
+  "Bound full family observations per checkpoint independently of depth."
+  (require 'org-glance-checkpoint)
+  (org-glance-test--with-split (graph id upper lower)
+    (let ((observe (symbol-function 'org-glance-version--observe-directories))
+          samples)
+      (dolist (stage '(short extended))
+        (when (eq stage 'extended)
+          (org-glance-test--split-event upper :id id :event "c" :parent "b" :title "Third")
+          (org-glance-test--split-event lower :id id :event "d" :parent "c" :title "Fourth"))
+        (org-glance-cache:reconcile-inventory graph t)
+        (let ((count 0))
+          (cl-letf (((symbol-function 'org-glance-version--observe-directories)
+                     (lambda (&rest args) (cl-incf count) (apply observe args))))
+            (org-glance-cache:checkpoint-source-paths graph)
+            (push count samples)
+            (setq count 0)
+            (should (org-glance-checkpoint:seal graph "split-reader"))
+            (push count samples)
+            (setq count 0)
+            (should (eq 'exact (plist-get (org-glance-checkpoint:hydrate graph) :kind)))
+            (push count samples))))
+      (should (equal (seq-take samples 3) (nthcdr 3 samples))))))
+
+(ert-deftest org-glance-test:split-family-unreadable-heading ()
+  "Keep the last readable Row when a valid digest covers malformed Org."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-cache:rebuild graph)
+    (org-glance-version:write-snapshot upper id '("b") "glance" "No heading here")
+    (should-error (org-glance-cache:reconcile-inventory graph t))
+    (should (equal "Second" (org-glance-headline-metadata:title
+                             (org-glance-cache:headline graph id))))))
+
+(ert-deftest org-glance-test:split-family-targeted-refresh-race ()
+  "Keep the old projection if a split changes during targeted preparation."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-cache:rebuild graph)
+    (org-glance-test--split-event lower :id id :event "c" :parent "b" :title "Third")
+    (let ((observe (symbol-function 'org-glance-cache--payload-observation))
+          changed)
+      (cl-letf (((symbol-function 'org-glance-cache--payload-observation)
+                 (lambda (&rest args)
+                   (unless changed
+                     (setq changed t)
+                     (f-write-text "* Corrupt" 'utf-8 (org-glance-version:data-file upper "a")))
+                   (apply observe args))))
+        (should-error (org-glance-cache:reconcile-families graph (list id))))
+      (should changed)
+      (should (equal "Second" (org-glance-headline-metadata:title
+                               (org-glance-cache:headline graph id)))))))
+
+(ert-deftest org-glance-test:split-family-missing-accepted-sibling ()
+  "Preserve the verified read-only projection when a known sibling vanishes."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-test--split-event upper :id id :event "c" :parent "a" :title "Third")
+    (org-glance-cache:rebuild graph)
+    (let ((before (org-glance-cache:material-state graph id "b")))
+      (should (plist-get before :read-only))
+      (should (plist-get before :verified))
+      (should (equal '("b" "c") (plist-get before :frontier)))
+      (delete-directory (org-glance-version:path upper "c") t)
+      (dolist (refresh (list (lambda () (org-glance-cache:reconcile-inventory graph))
+                             (lambda () (org-glance-cache:reconcile-families graph (list id)))
+                             (lambda () (org-glance-cache:rebuild graph))))
+        (condition-case nil (funcall refresh) (error nil))
+        (should (equal before (org-glance-cache:material-state graph id "b")))))))
+
 (cl-defun org-glance-test--family-diagnostic (&key census local)
   "Check a family conflict during CENSUS or lookup, across roots if LOCAL."
   (org-glance-test:with-graph graph
@@ -500,10 +787,10 @@
            (other (if local
                       (f-join (org-glance-graph:local-data-path graph) "ab" "Mixed")
                     (f-join root "ab" "mixed"))))
-      (when (and (not local) (file-name-case-insensitive-p root))
-        (ert-skip "Requires distinct case variants"))
       (org-glance-version:write-snapshot
        dir id nil "glance" (org-glance-test:org-with-id "* Café plans" id))
+      (when (file-equal-p dir other)
+        (ert-skip "Requires distinct case variants"))
       (org-glance-cache:reconcile-inventory graph t)
       (make-directory (file-name-directory other) t)
       (copy-directory dir other)
@@ -731,6 +1018,19 @@
                    (apply original args))))
         (org-glance-test:reopen graph)
         (should (> stamps 0))))))
+
+(ert-deftest org-glance-test:split-family-clean-git-refresh ()
+  "Follow a peer commit adding a child to either spelling."
+  (org-glance-test--with-split (graph id upper lower)
+    (org-glance-test--commit-graph graph "split before" :init t)
+    (org-glance-cache:reconcile-inventory graph)
+    (should (org-glance-cache--clean-git-proof graph))
+    (org-glance-test--split-event upper :id id :event "c" :parent "b" :title "Third")
+    (org-glance-test--commit-graph graph "peer appended")
+    (org-glance-cache:reconcile-inventory graph)
+    (should (equal "Third" (org-glance-headline-metadata:title
+                            (org-glance-graph:live-meta graph id))))
+    (should (= 0 (org-glance-cache:reconcile-inventory graph)))))
 
 (ert-deftest org-glance-test:family-case-clean-git-deletion ()
   "A deleted physical spelling invalidates the exact owner's inventory proof."

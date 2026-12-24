@@ -361,6 +361,7 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
          (represented (make-hash-table :test #'equal))
          (projections (make-hash-table :test #'equal))
          (current (make-hash-table :test #'equal))
+         (split-indexes (make-hash-table :test #'equal))
          (events (make-hash-table :test #'equal)))
     (unless (equal (list (list 1 org-glance-cache--configuration-format
                                (or (org-glance-config:cache-key graph) "")))
@@ -378,8 +379,8 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
       (dolist (row (org-glance-checkpoint--table-rows
                     tables "headline_event" "logical_id" "event_id" "envelope" "payload_digest"))
         (pcase-let* ((`(,id ,event ,envelope ,source-digest) row)
-                     (directory (org-glance-version:path
-                                 (org-glance-graph:headline-data-path graph id) event))
+                     (directory (org-glance-graph--event-directory
+                                 graph id event :split-indexes split-indexes))
                      (path (f-join directory "meta.json"))
                      (digest (witness (file-relative-name path root))))
           (unless (and digest
@@ -405,8 +406,8 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
                      (key (cons id event))
                      (expected (gethash key events)))
           (when (member state '("available" "purged"))
-            (let* ((directory (org-glance-version:path
-                               (org-glance-graph:headline-data-path graph id) event))
+            (let* ((directory (org-glance-graph--event-directory
+                               graph id event :split-indexes split-indexes))
                    (relative (file-relative-name directory root)))
               (dolist (name org-glance-version--snapshot-copy-names)
                 (let* ((copy (f-join relative name))

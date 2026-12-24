@@ -48,6 +48,11 @@ even a stale child hint observes deletion.
 The [reader](../../src/data/org-glance-cache.el) scans bounded input from the committed
 offset. For each hint, verify History before advancing.
 
+If “Book night train” and its parent occupy two case variants in one
+root, the [split reader](2026-12-21-family-path-spelling.md#one-history-across-two-paths)
+checks both locations. A verified put advances the cursor with its Row.
+A damaged parent holds the cursor and leaves the previous Row available.
+
 | Hint | Required evidence |
 | --- | --- |
 | `put` | Named Snapshot and verified payload in the named scope |

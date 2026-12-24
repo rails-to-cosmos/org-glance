@@ -37,6 +37,8 @@
 
 (cl-defstruct org-glance-graph--location-snapshot graph paths)
 
+(cl-defstruct org-glance-graph--split-location root directories)
+
 (defun org-glance-graph--paths-for-graph (graph snapshot)
   "Return SNAPSHOT's paths when it belongs to GRAPH."
   (when (and snapshot (eq graph (org-glance-graph--location-snapshot-graph snapshot)))
@@ -842,7 +844,7 @@ Use CHILDREN to enumerate immediate directories during the traversal."
   (when-let* ((path (org-glance-graph--headline-data-path graph id)))
     (file-truename path)))
 
-(defun org-glance-graph--headline-data-path (graph id &optional write local)
+(defun org-glance-graph--headline-data-path (graph id &optional write local read-split)
   "Return GRAPH's physical directory for ID.
 WRITE refuses conflicting ownership.  LOCAL directs new writes to local storage."
   (cl-check-type graph org-glance-graph)
@@ -856,23 +858,72 @@ WRITE refuses conflicting ownership.  LOCAL directs new writes to local storage.
           (and reindex org-glance-graph--reindex-location-proof))
          (locations (unless known
                       (mapcar (lambda (root)
-                                (org-glance-graph--authority-family root id))
+                                (org-glance-graph--authority-family root id read-split))
                               roots)))
          (owned (cl-remove-if-not (lambda (entry) (equal (car entry) id)) locations)))
+    (when (and read-split (org-glance-graph--split-location-p (cdar owned))
+               (cl-some (lambda (entry) (and entry (not (car entry)))) locations))
+      (user-error "Unresolved storage location for split headline %s" id))
     (pcase owned
       ('()
-       (or known
+       (or (when known
+             (when (and (org-glance-graph--split-location-p known) (not read-split))
+               (org-glance-graph--split-read-only id))
+             known)
            (let ((authored (org-glance-graph--family-path
                             (if local (cadr roots) (car roots)) id)))
              (if (or (nth (if local 1 0) locations)
                      (and (file-directory-p authored)
-                          (not (org-glance-graph--exact-family-path-p authored id))))
+                          (not (org-glance-graph--exact-family-components-p authored id))))
                  (when write (user-error "Headline %s conflicts with an existing spelling" id))
                authored))))
       (`((,_ . ,path))
        (when reindex (puthash id path reindex))
        path)
-      (_ (org-glance-graph--duplicate-family-error id (mapcar #'cdr owned))))))
+      (_ (org-glance-graph--duplicate-family-error
+          id (cl-mapcan (lambda (entry) (org-glance-graph--location-directories (cdr entry)))
+                        owned))))))
+
+(defun org-glance-graph--split-read-only (id)
+  "Refuse a single writable directory for split headline ID."
+  (user-error "Headline %s spans multiple storage locations and is read-only" id))
+
+(defun org-glance-graph--headline-location (graph id)
+  "Return ID's physical location in GRAPH, including a split read location."
+  (let ((location (org-glance-graph--headline-data-path graph id nil nil t)))
+    (if (stringp location) (file-truename location) location)))
+
+(defun org-glance-graph--location-directories (location)
+  "Return a fresh list of physical directories in LOCATION."
+  (if (org-glance-graph--split-location-p location)
+      (copy-sequence (org-glance-graph--split-location-directories location))
+    (list location)))
+
+(defun org-glance-graph--observe-split (location id)
+  "Observe ID at the physical directories in split LOCATION."
+  (let ((root (org-glance-graph--split-location-root location))
+        (directories (org-glance-graph--split-location-directories location)))
+    (condition-case err
+        (org-glance-version:observe-split root directories id)
+      ((user-error file-error)
+       (org-glance-graph--ambiguous-family-locations id root directories
+                                                    (error-message-string err))))))
+
+(cl-defun org-glance-graph--event-directory (graph id event &key split-indexes)
+  "Return the real directory for ID's EVENT in GRAPH.
+SPLIT-INDEXES shares verified locations within one graph-bound operation."
+  (if-let* ((index (and split-indexes (gethash id split-indexes))))
+      (gethash event index)
+    (let ((location (org-glance-graph--headline-location graph id)))
+      (if (org-glance-graph--split-location-p location)
+          (let ((locations (org-glance-version-observation:locations
+                            (org-glance-graph--observe-split location id))))
+            (when split-indexes
+              (let ((index (make-hash-table :test #'equal)))
+                (dolist (entry locations) (puthash (car entry) (cdr entry) index))
+                (puthash id index split-indexes)))
+            (cdr (assoc event locations)))
+        (org-glance-version:path location event)))))
 
 (defun org-glance-graph--record-reindex-location (path)
   "Retain PATH's first observed directory stamp during a reindex batch."
@@ -1001,12 +1052,13 @@ Use a verified candidate Snapshot or matching legacy data."
         (format "%s (%s)" id (mapconcat #'prin1-to-string titles ", "))
       id)))
 
-(defun org-glance-graph--ambiguous-family-locations (id root paths)
+(defun org-glance-graph--ambiguous-family-locations (id root paths &optional reason)
   "Report competing PATHS for ID below ROOT."
   (let ((paths (sort (copy-sequence paths) #'string<)))
-    (user-error "Ambiguous locations for headline %s below %s: %s"
+    (user-error "Ambiguous locations for headline %s below %s: %s%s"
                 (org-glance-graph--family-diagnostic-label id paths) root
-                (mapconcat (lambda (path) (file-relative-name path root)) paths ", "))))
+                (mapconcat (lambda (path) (file-relative-name path root)) paths ", ")
+                (if reason (concat ". " reason) ""))))
 
 (defun org-glance-graph--duplicate-family-error (id paths)
   "Report ID's duplicate portable and local storage PATHS."
@@ -1068,9 +1120,10 @@ CLAIMS are pending legacy migration directories under PATH."
                 (org-glance-version--payload-digest
                  (org-glance-version--read-payload data))))))
 
-(defun org-glance-graph--authority-family (root id)
+(defun org-glance-graph--authority-family (root id &optional read-split)
   "Return the occupied (OWNER . PATH) for ID below ROOT, or nil.
-An occupied path without a usable owner returns a nil OWNER."
+An occupied path without a usable owner returns a nil OWNER.
+With READ-SPLIT, return a split location for a common exact owner."
   (let* ((sharded (> (length id) 2))
          (first (if sharded (substring id 0 2) id))
          (paths (org-glance-graph--matching-family-components root first))
@@ -1102,9 +1155,15 @@ An occupied path without a usable owner returns a nil OWNER."
                (owner (org-glance-graph--family-owner path spelling inventory claims)))
           (when (or owner inventory claims)
             (push (cons owner path) occupied))))))
-    (when (cdr occupied)
-      (org-glance-graph--ambiguous-family-locations id root (mapcar #'cdr occupied)))
-    (car occupied)))
+    (if (cdr occupied)
+        (let ((owner (caar occupied))
+              (directories (sort (mapcar #'cdr occupied) #'string<)))
+          (if (and read-split owner
+                   (cl-every (lambda (entry) (equal owner (car entry))) occupied))
+              (cons owner (make-org-glance-graph--split-location
+                           :root root :directories directories))
+            (org-glance-graph--ambiguous-family-locations id root directories)))
+      (car occupied))))
 
 (defun org-glance-graph--ensure-family-component (path)
   "Create PATH or require an existing directory with the exact spelling."
@@ -1124,13 +1183,12 @@ An occupied path without a usable owner returns a nil OWNER."
       (let ((case-fold-search nil))
         (directory-files parent nil (concat "\\`" (regexp-quote name) "\\'") t 1)))))
 
-(defun org-glance-graph--exact-family-path-p (path id)
-  "Return non-nil when PATH's spelling can address the logical ID."
-  (or (not (file-name-case-insensitive-p path))
-      (and (org-glance-graph--exact-component-p path)
-           (or (<= (length id) 2)
-               (org-glance-graph--exact-component-p
-                (directory-file-name (file-name-directory path)))))))
+(defun org-glance-graph--exact-family-components-p (path id)
+  "Match PATH's physical components for ID without a filesystem heuristic."
+  (and (org-glance-graph--exact-component-p path)
+       (or (<= (length id) 2)
+           (org-glance-graph--exact-component-p
+            (directory-file-name (file-name-directory path))))))
 
 (defun org-glance-graph--writable-family-directory (graph id)
   "Return GRAPH's directory for ID or refuse conflicting ownership."
@@ -1164,15 +1222,25 @@ An occupied path without a usable owner returns a nil OWNER."
 (cl-defun org-glance-graph:content-path (graph id)
   "Return ID's sole current Snapshot path or its legacy creation path in GRAPH.
 Signal a `user-error' when ID has concurrent leaves of either kind."
-  (when-let* ((dir (org-glance-graph:headline-data-path graph id)))
-    (let ((leaves (org-glance-version:current dir id)))
+  (when-let* ((location (org-glance-graph--headline-location graph id)))
+    (org-glance-graph--current-source
+     id location (and (org-glance-graph--split-location-p location)
+                      (org-glance-graph--observe-split location id)))))
+
+(defun org-glance-graph--current-source (id location &optional split)
+  "Return ID's current source from LOCATION or verified SPLIT observation."
+  (let ((leaves (if split
+                    (org-glance-version:candidates
+                     (org-glance-version-observation:history split)
+                     :leaves (org-glance-version-observation:leaves split))
+                  (org-glance-version:current location id))))
       (when (cdr leaves)
         (user-error org-glance-graph--current-variants-format id (length leaves)))
       (if (and leaves (eq 'snapshot (org-glance-version:kind (car leaves))))
           (unless (org-glance-version:source-state (car leaves))
             (or (org-glance-version:source-path (car leaves))
                 (f-join (org-glance-version:directory (car leaves)) "data.org")))
-        (f-join dir "data.org")))))
+        (unless split (f-join location "data.org")))))
 
 (cl-defun org-glance-graph--headline-history-depth (graph)
   "Return GRAPH's configured History display depth."
@@ -1342,24 +1410,33 @@ Return the file path, or nil if HEADLINE has no id."
           (org-glance-graph--archive-family graph dir id observation version)
           (f-join (org-glance-version:directory version) "data.org"))))))
 
-(cl-defun org-glance-graph--get-payload (graph id)
-  "Return ID's observed payload in GRAPH, including a tombstoned snapshot."
+(cl-defun org-glance-graph--get-payload (graph id &optional single-location)
+  "Return ID's observed payload in GRAPH, including a tombstoned Snapshot.
+SINGLE-LOCATION refuses split sources for mutation callers."
   (let ((org-glance-version--payloads
          (or org-glance-version--payloads (make-hash-table :test #'equal)))
         (org-glance-version--inventories
          (or org-glance-version--inventories (make-hash-table :test #'equal))))
     (cl-check-type graph org-glance-graph)
     (cl-check-type id string)
-    (when-let* ((path (org-glance-graph:content-path graph id)))
-      (if (f-file? path) (org-glance-version--read-payload path)
-        (when-let* ((dir (org-glance-graph:headline-data-path graph id))
-                    (held (cl-loop for version in (reverse (org-glance-version:history dir id))
+    (when-let* ((location (if single-location (org-glance-graph:headline-data-path graph id)
+                            (org-glance-graph--headline-location graph id))))
+      (let* ((split (and (org-glance-graph--split-location-p location)
+                         (org-glance-graph--observe-split location id)))
+             (path (org-glance-graph--current-source id location split)))
+        (if (and path (or split (f-file? path)))
+            (if split (gethash path org-glance-version--payloads)
+              (org-glance-version--read-payload path))
+          (when-let* ((history (if split (org-glance-version-observation:history split)
+                                 (and path (org-glance-version:history location id))))
+                      (held (cl-loop for version in (reverse history)
                                    for source = (or (org-glance-version:source-path version)
                                                     (f-join (org-glance-version:directory version) "data.org"))
                                    when (and (not (org-glance-version:source-state version))
                                              (f-file? source))
                                    return source)))
-          (org-glance-version--read-payload held))))))
+            (if split (gethash held org-glance-version--payloads)
+              (org-glance-version--read-payload held))))))))
 
 (cl-defun org-glance-graph:get-content (graph id)
   "Return ID's stored contents in GRAPH, even if tombstoned, or nil if none.
@@ -1888,7 +1965,7 @@ at the end.  Return the number of headlines re-indexed."
         (cl-loop for meta in metas
                  for i from 1
                  for id = (org-glance-headline-metadata:id meta)
-                 for source = (org-glance-graph--get-payload graph id)
+                 for source = (org-glance-graph--get-payload graph id t)
                  for contents = (and source (org-glance-version--payload-contents source))
                  when contents
                  do (push (org-glance-headline:metadata*
