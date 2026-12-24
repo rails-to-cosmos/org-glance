@@ -126,6 +126,7 @@ the editor. =diff-buffer-with-file= compares ordinary content with a pinned
 base preview. These commands refuse crypt content. Exact-version rows open
 read-only previews; =C-c C-c= there restores that version into the logical
 editor for a subsequent save with the captured current parents.
+[[file:guide.org::*Family IDs and directory spelling][Split histories]] allow preview only.
 
 Opening a conflicted headline interactively asks which branch to use, then how
 to resolve it:
@@ -340,10 +341,14 @@ filter guidance. Repair failures report their cause.
 
 A Snapshot for =Article-case= can live under =ar/ticle-case=.
 Search and Material use the exact ID from History.
-A save appends the next Snapshot in the existing directory.
+A save appends the next Snapshot when the Headline occupies one directory.
 Case matching applies only to ASCII letters in the directory name within one storage root.
 
-If reconciliation reports conflicting owners or multiple occupied locations, keep both histories intact and inspect the event metadata before changing any files.
+If a parent lives under =Ar/ticle-case= and its child under =ar/ticle-case=, reconciliation checks the complete history in place.
+When both belong to =Article-case= and the events verify, =M-x org-glance-materialize= opens the child read-only.
+History keeps both versions. Concurrent tips remain separate.
+Saving, restoring and deleting a split Headline are disabled.
+If reconciliation reports conflicting owners or locations, keep both histories intact and inspect the event metadata before changing any files.
 For multiple occupied locations, the error shows both paths and any readable titles.
 A cache rebuild cannot decide which history to keep.
 See [[file:system-design/2026-12-21-family-path-spelling.md][recovering a Headline from a case-variant directory]].

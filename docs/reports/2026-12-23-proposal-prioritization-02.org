@@ -1,0 +1,227 @@
+#+TITLE: Which Headline histories can org-glance open?
+#+DATE: 2026-12-23
+#+STATUS: Reader increment confirmed on 2026-12-23
+
+* Decision record
+
+The user confirmed the read-only increment below and requested the diagnostic release first.
+[[https://github.com/rails-to-cosmos/org-glance/commit/d01409dff94cbf463b71b45cc7247f563b5c02e8][Release 1.73.0.0.20261223.1]] is the implementation baseline.
+The confirmation covers the reader, review and verification. It leaves live data consolidation and split-history publication outside scope.
+Release =1.73.1.0.20261224.0= delivers the [[file:../guide.org::*Family IDs and directory spelling][read-only access to split histories]].
+The assessment below records the behavior before implementation.
+
+* Decision
+
+Prioritize [[file:../proposals/2026-10-08-version-aware-materialization.proposed.org][P049, version-aware materialization]].
+Start with a storage prerequisite for its reader preflight and variant display.
+A reader needs to see every parent before it can distinguish a linear edit from two concurrent tips.
+The proposed extension would let a cold cache read a verified history spread across case variants of one path.
+This changes the current [[file:../system-design/2026-12-21-family-path-spelling.md][refusal rule]] and needs explicit agreement.
+The October proposal does not already authorize this extension.
+
+This follows [[file:../roadmap.org][phase 0.8]].
+The [[file:2026-12-15-proposal-prioritization-01.org][December 15 assessment]] ranked P049 fourth because the remaining need seemed limited to the merge interface.
+The new finding affects every cold rebuild of the observed graph, including access to unrelated Headlines.
+The change-log pilot also depends on reliable source verification.
+Changing delivery cannot establish a missing parent across paths.
+Paging and body search both require an available projection.
+If the extension is declined, keep ambiguous storage closed and prioritize the missed-notice recovery experiment under P071.
+
+* Evidence and scope
+
+Examined =~/sync/stuff/org-glance= at [[https://github.com/rails-to-cosmos/org-glance/commit/8781a2cd0358c5c07dd68d5b7849d2dfae2c2fa0][8781a2c]] on 2026-12-23.
+The pending 1.73.0.0.20261223.1 change adds titles and paths to location refusals.
+It leaves authority selection unchanged.
+This assessment records the earlier diagnostic investigation separately from proposed development.
+It changes no queue, production behavior, proposal status or live graph.
+
+On one Linux checkout, legacy migration preview counted zero remaining files.
+Both before and after the migration commit the same 61 portable families spanned two directory spellings.
+All 190 events had verified Snapshot digests, distinct event IDs within each history and complete parent references when grouped by exact owner.
+Each family had one exact owner. There were 59 single-tip histories and two with two tips.
+The local store had no such splits.
+A disposable copy containing only the version directories, with just those 61 histories consolidated, completed cold rebuild and full reconciliation for 8,127 families.
+This experiment isolates the failure. It does not measure frequency across other stores or establish that a live move is safe.
+The [[file:../../src/data/org-glance-cache.el][cache census]] and [[file:../../src/data/org-glance-graph.el][point lookup]] independently reject duplicate paths.
+The [[file:../../test/test-cache.el][ownership tests]] also protect distinct authorities and conflicting owners.
+The [[file:../bugs/2026-12-16-relocation-orphan-source.org][open checkpoint relocation issue]] concerns a move between authorities and needs a separate regression.
+
+P071's former top-ranked O4 increment shipped.
+The [[file:../../src/data/org-glance-cache.el][reader]] enables classification by default.
+The [[file:../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org::*Implemented scope][title pilot]] still requires explicit Emacs selection.
+The [[file:../../src/view/org-glance-table.el][table fill function]] still supplies the whole result to table-view.
+The December 22 paging example now specifies page navigation and selection across pages.
+The [[file:../../src/data/org-glance-filter.el][filter keys]] cover title substrings and metadata.
+Body search needs a current-Snapshot privacy contract.
+The [[file:../../src/view/org-glance-material.el][Material conflict command]] already offers branch resolution, so the proposed reader work receives no credit for existing behavior.
+
+* First increment for selection
+
+Use one portable or local root at a time.
+With parent A under an uppercase shard and child B under a lowercase shard, a fresh rebuild must show B once, open its exact bytes read-only and preserve both History entries at their original paths.
+With two valid tips, keep both visible and refuse implicit selection.
+Base grouping on one verified exact owner, unique immutable events, payload digests, complete parent closure and a stable observation of every participating directory.
+Keep the last committed projection on uncertainty.
+Reject conflicting exact owners, duplicate events, cross-root duplicates, unsafe links, missing parents, unreadable payloads and changes during observation.
+Keep split-family writes disabled pending a separate publication design.
+Exclude user-data moves, ID changes, new merge UI, log rollout and automatic repair.
+
+Review graph lookup, inventory, version admission, SQLite generation publication, checkpoint reuse, change-log replay, History, Material, save refusal and peer fixtures together.
+A warm refresh must update after either directory changes and must avoid repeated publication on an unchanged pass.
+Use a failing Linux regression first, then an ordinary single-location control, a case-insensitive filesystem and the paired client gate.
+Require zero source mutations and matching event sets, titles and tip counts across clients.
+Retain existing point-read, write-analysis, editor and completion work limits, ordered fingerprints and decode counts.
+Compare graph, readers, Material and interactive timings to the selected baseline and stop on unexplained regressions.
+Astra reviews every frozen Sol step under the project workflow.
+Confirmation covers only this reader increment.
+
+* Comparison
+
+The horizon is the next useful delivery for each idea.
+High impact means a workflow becomes available or reliable across a store. Medium covers narrower workflows or repeated maintenance. Low covers local improvements.
+Confidence reflects observed evidence. Unknown benefits remain unranked.
+Small effort fits one owner, medium spans several modules and large crosses storage, lifecycle or application boundaries, including review and verification.
+Tie breaks favor demonstrated failures, user priorities, prerequisites, readiness and then cost.
+The opening four ranks reflect new evidence. Remaining judgments carry forward the December 15 review unless noted.
+The previous fifth-ranked change-log remainder rises to second. Paging stays third and body search moves from second to fourth.
+O4 leaves the ranking. The other numeric ranks advance one place.
+U denotes insufficient comparative evidence.
+
+| Rank | Proposal | Recorded status / observed progress | Expected outcome and evidence | Potential impact / confidence | Effort / delivery risk | Dependencies / readiness | Suggested next step |
+|------+----------+-------------------------------------+-------------------------------+-------------------------------+------------------------+--------------------------+---------------------|
+| 1 | [[file:../proposals/2026-10-08-version-aware-materialization.proposed.org][Version-aware materialization]] | Proposed. Basic resolution shipped. Split reader is a new prerequisite. | Restore cold reads for a verified split. See the 61-family observation above. | High / high for this store. Other sites unknown. | Large / high. Wrong grouping can hide a branch. | Needs approval of the narrower refusal rule. | Prove a two-path chain in a disposable graph. |
+| 2 | [[file:../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org][Change-log recovery]] | Draft with a working title pilot and default O4. | Recover peer edits after a missed append. Measure the 250 ms p95 pilot target separately. | High / medium. Two clients depend on timely reads. | Large / high. Replay and mixed clients. | Needs reliable source admission and restart evidence. | Drop one notice and verify convergence and cursor safety. |
+| 3 | [[file:../proposals/2026-07-06-table-paging.proposed.org][Table paging]] | Proposed. Full matching row set still supplied to table | Bound rendered rows for large tags. Retain complete sort/filter semantics | High / medium — structural cost remains. Current large-tag bottleneck unmeasured | Large / high | Upstream table-view page API. Marks, filtering, row/cell restoration | Benchmark the specified 125-row case and 1k/10k tag rendering. Freeze page semantics |
+| 4 | [[file:../proposals/2026-07-09-full-text-search.proposed.org][Full-text body search]] | Proposed. No org-glance search command or full-text filter found | Retrieve a headline using body text absent from its title. New capability across retrieval workflows | High / medium — capability gap clear, usage frequency unmeasured | Medium / medium–high | Refresh old all-data.org scan for current immutable rows, integrity and crypt boundaries | Define current-only search and public-text contract. Then deliver one picker |
+| 5 | [[file:../proposals/2026-11-08-interactive-cache-timing.done.org][Layered recent/frequent picker]] | Done parent. Follow-up explicitly deferred | Fast initial shortlist with explicit complete search | High / low — older 308→180ms preparation evidence predates later projection reuse | Medium–large / medium–high | Current warm unchanged pickers reuse snapshots. Exact discovery/selection semantics needed | Measure current real command and choose whether shortlist still earns complexity |
+| 6 | [[file:../proposals/2026-07-27-agent-delegation.proposed.org][Agent delegation]] | Proposed. Session integration exists, delegation production pending | Bounded agent runs and review inside headline context | Transformative / low — speculative product upside. No delivered run proof | Large / high | Plugin tag declarations, real sandbox/capability enforcement. Reconcile Glance executor | Choose one cross-client execution owner and single-worker contract before core schema work |
+| 7 | [[file:../proposals/2026-07-30-outbox-calendar.proposed.org][Calendar outbox projection]] | Proposed. Google OAuth is present for Gmail, no calendar implementation found in inspected owners | One-way opt-in scheduling projection with reliable retries | High / low — reach and usage unknown | Large / high — auth, recurrence, retries and privacy | Reuse current Glance browser outbox semantics where applicable. Provider consent | Agree provider/calendar ownership and minimal scheduling projection |
+| 8 | [[file:../proposals/2026-07-29-integrations-telegram.proposed.org][Telegram capture and replies]] | Proposed. Obsolete inbox assumptions require redesign | Capture from mobile. Later delegation replies | High / low — demand and account setup unmeasured | Large / high | Current Glance ingestion protocol. Replies additionally require delegation | Scope capture-only adapter using existing ingestion authority |
+| 9 | [[file:../proposals/2026-07-09-closed-day-activity-dashboard.proposed.org][CLOSED-day activity dashboard]] | Proposed. SQL common table has closed, native metadata/filter/dashboard incomplete | Completion-day views including repeat occurrences. Activity histogram separate | Medium / medium — distinct useful history view | Medium–large / medium | Append-only native metadata schema. Closed filters. Occurrence discovery | Deliver completion-day projection/filter before histogram |
+| 10 | [[file:../proposals/2026-07-27-plugin-tag-declarations.proposed.org][Plugin tag declarations]] | Proposed. Plugin loader shipped, declarations not implemented | Consistent plugin defaults and schemas without silent mutation of ordinary data | Medium / medium — enables delegation, few proven consumers | Medium / medium–high | Shared JSON precedence and real plugin consumer | Co-design minimum declaration with first consumer |
+| 11 | [[file:../proposals/2026-07-06-lazy-property-columns.proposed.org][Lazy property columns]] | Proposed. Property indexing supersedes much of the original cost | Avoid computing display-only off-screen cells | Medium / low — current table uses property index/cache. No warm parse storm established | Large / high — sorting/filter omissions can lose results | Upstream value-fn seam. Preserve eager global values when needed | Measure current cold/warm property work jointly with paging |
+| 12 | [[file:../proposals/2026-07-27-generalize-table-action-table.proposed.org][Table action declaration table]] | Proposed. Parallel spec/handler declarations remain | Reduce missed bindings/guards when adding actions | Medium / medium — concrete maintenance error class | Medium / medium | Keep bulk degradation, dirty guards and selected cell behavior | Unify action declaration with behavior-preserving boundary checks |
+| 13 | [[file:../proposals/2026-07-27-generalize-table-column-table.proposed.org][Table column declaration table]] | Proposed. Parallel built-in column sites remain | Reduce schema/cell/editor drift for future columns | Medium / medium — prevents omitted wiring | Medium / medium | Preserve mandatory Title and intentionally uneditable derived cells | One descriptor drives existing behavior only |
+| 14 | [[file:../proposals/2026-07-27-generalize-view-scaffold.proposed.org][Shared view scaffold]] | Proposed. View setup sequence remains duplicated | One setup/saved-sort/visit lifecycle across table and tags | Medium / medium — less lifecycle drift, no measured latency claim | Medium / medium | Public plugin call signatures. Distinct source/ref contexts | Extract common lifecycle with unchanged UI and layouts |
+| 15 | [[file:../proposals/2026-07-27-generalize-shared-view-actions.proposed.org][Shared view actions]] | Proposed. Duplicates remain. Proposal says do last | One mutation spelling with view-specific completion | Medium / medium — drift prevention across two views | Medium / medium | Scaffold/action tables. Table row/cell and overview heading semantics differ | Do after descriptor changes. Preserve view-specific finish |
+| 16 | [[file:../proposals/2026-06-19-composable-tag-templates.proposed.md][Composable templates phases 2–3]] | Phase 1 shipped. Merge/validation gated by examples | Combine multi-tag capture fields and detect incompatible templates | Medium / low — no current demand inventory | Large / high — opaque templates cannot merge safely | Proposal requires real multi-tag examples before algebra. JSON workflow union partly overlaps | Collect >5 genuine examples before selecting structured composition |
+| 17 | [[file:../proposals/2026-07-06-encrypted-materialize-gpg.proposed.org][EasyPG encrypted storage redesign]] | Proposed. Per-block sealing remains production contract | Potential interoperability/tooling benefit from standard crypto integration | High / low — proposal security assertions not revalidated | Large / high — cross-client format and mixed public/secret content | Virtual editors, invariant14, immutable envelope contract. Old whole-file design incompatible | Design interoperable per-block format and migration before any code |
+| 18 | [[file:../proposals/2026-11-08-generalize-ert-suite-discovery.proposed.org][Automatic ERT suite discovery]] | Proposed. Eask still lists suites manually | New test files cannot silently miss the ordinary test gate | Medium / high — omission class concrete | Small / low–medium — load order | Helper-first loading. Compare exact test-name sets | Sorted discovery with canary and no fixture/native-probe accidental execution |
+| 19 | [[file:../proposals/2026-07-27-agent-observability.proposed.org][Agent observability]] | Proposed. Explicitly waits for delegation use | Run lineage, duration and outcomes. Later distribution | Medium / low — no production delegation workload | Large / high | Delegation and evidence schema. Live session state remains provider-derived under invariant23 | Defer. Separate durable provenance from live status |
+| Blocked | [[file:../proposals/2026-10-27-windows-confidential-clipboard.proposed.org][Windows confidential clipboard]] | Proposed/deferred. No native adapter | Enable confidential extraction on Windows | Unknown / low — no usage/native evidence | Large / high — lifecycle and ownership | Windows native helper and runner. Same fail-closed deadline contract | Provision native proof before implementation |
+| Blocked | [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][Restore successful macOS confidential copy]] | Done strict-refusal scope. Successful publication remains blocked | Make extraction available while retaining death cleanup and newer-owner preservation | High for affected Mac users / high on gap, low on feasible solution | Large / high. Feasibility unresolved | Native owner-death cleanup proof. Dec7 user rejected weakened contract | Investigate platform mechanism. Keep approved refusal until full proof |
+| U | [[file:../proposals/2026-07-06-all-tags-overview.done.org][All-tags v2 remainder]] | Done v1. Optional numeric sort/config removal/delete-all/richer activity deferred | Improve tag administration. Current N remains text-typed | Low–medium / medium | Small–medium / medium. Destructive mode separate | Separate non-destructive config removal from content deletion | Pick numeric sorting/config-only removal after concrete demand |
+| U | [[file:../proposals/2026-07-06-incremental-row-update.done.org][Single-render reload remainder]] | Done row upsert. Upstream single-render follow-up deferred | Avoid refresh then sort rendering twice | Medium / medium on duplicated calls, low on present cost | Medium / medium | Current --reload calls refresh then apply-sort. Upstream render behavior must be measured | Count actual renders and compare bulk/refill latency |
+| U | [[file:../proposals/2026-07-18-property-index.done.org][Property facts from existing parse]] | Done lazy index. Eager seeding optional | Avoid index-miss reparse after publication | Low–medium / low — current indexed cache paths overlap | Medium / medium | Keep property index derived/hash-guarded. Crypt plaintext excluded | Measure misses and identify reusable sealed parse before changes |
+| U | [[file:../proposals/2026-07-21-interval-ranges.done.org][Date-range filter and multiple ranges]] | Done single-range metadata. Extensions out of scope | Query intervals by day. Optionally represent several ranges | Medium / low — use cases not recorded | Small for during filter. Large for multiple / medium | Current one-range native semantics. Privacy boundaries | Request concrete interval query. Treat multiple ranges separately |
+| U | [[file:../proposals/2026-07-27-generalize-tag-config-pragmas.done.org][Additional tag pragmas]] | Done field-table refactor. CATEGORY and AUTHOR deliberately withheld | Add explicit category/author behavior if desired | Unknown / low — product semantics unresolved | Medium / medium after JSON cutover | JSON authority supersedes old pragma parser assumptions | Decide semantic owner/defaults. Do not revive legacy config writer |
+| U | [[file:../proposals/2026-10-18-json-settings-share-one-file.done.org][Notification-family localization repair]] | Done JSON cutover. 418 historical portable families explicitly separate | Apply accepted notification-local policy to existing families | Medium / low — historical count, present inventory unverified | Medium–large / high — moving canonical history | Explicit separate repair approval. Glance relocation ownership | Read-only current inventory and migration plan. No automatic move |
+| U | [[file:../proposals/2026-11-04-virtual-material-buffers.done.org][Persistent drafts and in-session editor conversion]] | Done virtual editors. Both explicitly future/separate | Recover unsaved drafts after process loss. Upgrade live editors safely | High / low — no approved persistence/privacy contract | Large / high — plaintext, undo and dirty state | Hardened draft storage. Pending receipts. Supported Org integrations | Separate proposals for persistence and conversion before changing lifecycle |
+| U | [[file:../proposals/2026-07-06-performance-audit.org][Performance audit residual micro-ideas]] | Living index. Many original costs closed | Possible manifest memoization, tag filter allocation and point-parse savings | Unknown / low — old samples and later architecture changes | Small investigation. Implementation varies / medium | Write analysis already removed save readback. Shared JSON replaced per-tag file stats | Profile current owners. Drop obsolete items, retain measured bottlenecks |
+| U | [[file:../proposals/2026-11-08-write-path-storage-audit.org][Writer generation / census reduction]] | Audit items 1–3 done. Generation counter proposal remains coordinated | Reduce background inventory work without overlooking external writers | High / medium on cost, low on design readiness | Large / high | All writers and log protocol. Bounded observations already shipped | Evaluate with accepted change-log stages. Count its benefit once there |
+| U | [[file:../proposals/2026-11-08-write-path-storage-audit.org][Payload/inode representation]] | Audit proposes fewer files per version. Typed deltas newer alternative | Reduce inode and synchronization cost | High / medium — November 8 store had 76050 inodes, historical | Large / high — shared immutable format migration | Both clients. Recovery, old readers and crypt. Overlaps typed-delta goal | Measure current storage. Select representation only against shipped O4 and retention |
+| U | [[file:../proposals/2026-11-08-write-path-storage-audit.org][Provider homes and cache hygiene]] | Provider homes dominate historical bytes. Several cache owners | Reduce synced noncanonical state while preserving recovery evidence | Medium / medium — November 8 provider homes 1.3GB/12377 inodes | Medium / high — Glance-owned data and legacy admitted evidence | Peer ownership. Private paths. No deleting retained recovery/rollback data | Inventory current provider paths and owner-approved migration first |
+| U | [[file:../proposals/2026-11-08-write-path-storage-audit.org][CAS, cold packs, SQLite authority alternatives]] | Audit brainstorming explicitly outside delivered scope | Possible deduplication or cold-history inode savings | Unknown / low — no measured candidate | Large / high | SQLite authority changes canonical-source invariants. All alternatives need separate design | Retain as alternatives. No implementation implied |
+| U | [[file:../proposals/2026-12-03-families-store-a-base-and-typed-deltas.draft.org][Base plus typed deltas]] | Draft. No runtime prototype or measured savings | Smaller version storage and typed change history | High / low — size estimates are projections | Large / high — replay, pending state, daemon dependency | O4 delivered. Needs cross-client protocol. Checkpoint/recovery and standalone Emacs behavior | Resolve replay authority and fallback contract against shipped O4 and retention |
+| U | [[file:../proposals/2026-10-27-confidential-clipboard-lifecycle.done.org][Native/compositor verification remainder]] | Lifecycle implementation done. Native coverage limitations recorded | Establish actual desktop ownership/deadline behavior | Medium / high on evidence gap | Medium / medium | Native Wayland compositors. Mac restoration shares blocked contract | Run current Linux native cases on supported compositors. Mac in blocked row |
+| U | [[file:../proposals/2026-12-20-picker-performance.done.org][Cold picker experiments]] | Reuse shipped. Earlier pages, extended GC and WebAssembly remain experimental. | Measure first input and exit including invalidation. Overlaps P063. | Unknown / low. No verified incremental win. | Medium to large / high | Needs exact labels, stale-result rejection and stable prompt GC. | Measure cold label work before choosing an index. |
+| U | [[file:../proposals/2026-07-06-incremental-metadata-cache.done.org][Compatibility list updates]] | Incremental cache shipped. Optional cell index. | Reduce linear list replacement on large batches. | Low / low. Current cost unknown. | Small / medium | Depends on WAL retirement timing. | Profile batched mutations first. |
+
+* Inventory
+
+Recursive discovery found 82 records, up from 78. P079 through P082 are new.
+The files comprise 58 done, 18 proposed, two drafts, two audits, one partial and one cancelled.
+Observed dispositions are 20 active design records, two audit indexes, 11 delivered records with follow-ups, 45 completed, two redirects or duplicates, one superseded and one cancelled.
+P010's optional list optimization is now explicit. P079 contributes the other additional follow-up.
+P054 redirects to P053, P078 duplicates P074, P024 is superseded and P056 was cancelled.
+Each record has one ID. Multiple comparison rows can describe separate outcomes of the same audit.
+The [[file:2026-12-15-proposal-prioritization-01.org::*Historical backlog and nonstandard ideas][historical backlog inventory]] still applies. Edits to the [[file:../../org-glance.org][root backlog]] since that review changed wording, an anchor and a completed link.
+This update inherits archived verdicts from the earlier review and checks status and deferred work against current proposal text.
+Coverage of older narratives is selective. Lower-ranked historical costs remain provisional.
+The [[file:../bugs/2026-12-06-macos-confidential-clipboard-owner-death.org][macOS blocker]] still prevents confidential copy.
+Glance is considered only where cross-client decisions affect org-glance.
+
+| ID | Source | Recorded | Observed disposition |
+|----+--------+----------+----------------------|
+| P001 | [[file:../proposals/2026-06-07-generalize-core-v2-module.done.org][2026-06-07-generalize-core-v2-module.done.org]] | done | Core moved below top-level initialization. |
+| P002 | [[file:../proposals/2026-06-07-generalize-filter-key-table.done.md][2026-06-07-generalize-filter-key-table.done.md]] | done | Filter descriptor table delivered. |
+| P003 | [[file:../proposals/2026-06-07-generalize-graph-content-path.done.org][2026-06-07-generalize-graph-content-path.done.org]] | done | Content-path accessor delivered. Immutable paths evolved it. |
+| P004 | [[file:../proposals/2026-06-07-generalize-metadata-field-table.done.md][2026-06-07-generalize-metadata-field-table.done.md]] | done | Metadata field table delivered. |
+| P005 | [[file:../proposals/2026-06-07-generalize-test-fixture-helpers.done.org][2026-06-07-generalize-test-fixture-helpers.done.org]] | done | Fixture helper generalization delivered. |
+| P006 | [[file:../proposals/2026-06-19-composable-tag-templates.proposed.md][2026-06-19-composable-tag-templates.proposed.md]] | proposed | Active design. |
+| P007 | [[file:../proposals/2026-06-30-material-save-async-sync.done.md][2026-06-30-material-save-async-sync.done.md]] | done | Async save/view refresh delivered. Old live-buffer parse idea superseded by sealed write analysis. |
+| P008 | [[file:../proposals/2026-07-06-all-tags-overview.done.org][2026-07-06-all-tags-overview.done.org]] | done | Delivered with a follow-up assessed above. |
+| P009 | [[file:../proposals/2026-07-06-encrypted-materialize-gpg.proposed.org][2026-07-06-encrypted-materialize-gpg.proposed.org]] | proposed | Active design. |
+| P010 | [[file:../proposals/2026-07-06-incremental-metadata-cache.done.org][2026-07-06-incremental-metadata-cache.done.org]] | done | Incremental cache delivered. Optional list index assessed above. |
+| P011 | [[file:../proposals/2026-07-06-incremental-row-update.done.org][2026-07-06-incremental-row-update.done.org]] | done | Delivered with a follow-up assessed above. |
+| P012 | [[file:../proposals/2026-07-06-lazy-property-columns.proposed.org][2026-07-06-lazy-property-columns.proposed.org]] | proposed | Active design. |
+| P013 | [[file:../proposals/2026-07-06-performance-audit.org][2026-07-06-performance-audit.org]] | audit | The comparison separates delivered work from remaining ideas. |
+| P014 | [[file:../proposals/2026-07-06-single-parse-metadata.done.org][2026-07-06-single-parse-metadata.done.org]] | done | Shared single metadata parse delivered. |
+| P015 | [[file:../proposals/2026-07-06-table-paging.proposed.org][2026-07-06-table-paging.proposed.org]] | proposed | Active design. |
+| P016 | [[file:../proposals/2026-07-06-table-view-git-dependency.done.org][2026-07-06-table-view-git-dependency.done.org]] | done | table-view dependency extracted to external package. |
+| P017 | [[file:../proposals/2026-07-09-closed-day-activity-dashboard.proposed.org][2026-07-09-closed-day-activity-dashboard.proposed.org]] | proposed | Active design. |
+| P018 | [[file:../proposals/2026-07-09-delete-headline-command.done.org][2026-07-09-delete-headline-command.done.org]] | done | Authoritative, referrer-aware deletion delivered. |
+| P019 | [[file:../proposals/2026-07-09-dev-tooling-benchmarks-linters.done.org][2026-07-09-dev-tooling-benchmarks-linters.done.org]] | done | Benchmark and lint tooling delivered. Later common driver replaces old comparisons. |
+| P020 | [[file:../proposals/2026-07-09-full-text-search.proposed.org][2026-07-09-full-text-search.proposed.org]] | proposed | Active design. |
+| P021 | [[file:../proposals/2026-07-09-git-sync-merge-resolution.done.org][2026-07-09-git-sync-merge-resolution.done.org]] | done | Union merge delivered. Cross-machine compaction coordination remains within log/retirement outcome. |
+| P022 | [[file:../proposals/2026-07-09-graph-change-listeners.done.org][2026-07-09-graph-change-listeners.done.org]] | done | Graph listeners delivered. Filtered full fallback is intentional. |
+| P023 | [[file:../proposals/2026-07-09-inactive-archived-commented.done.org][2026-07-09-inactive-archived-commented.done.org]] | done | Archive/comment activity semantics delivered. |
+| P024 | [[file:../proposals/2026-07-09-relations-edge-model.done.org][2026-07-09-relations-edge-model.done.org]] | done | Superseded. Canonical body-link relations replace reverse-sidecar/store-edge design (P029). |
+| P025 | [[file:../proposals/2026-07-15-eld-sidecar-conflict-resolution.done.org][2026-07-15-eld-sidecar-conflict-resolution.done.org]] | done | Sidecar merge toolkit delivered. Metrics singleton superseded by P045. |
+| P026 | [[file:../proposals/2026-07-17-crypt-blocks.done.org][2026-07-17-crypt-blocks.done.org]] | done | Mixed public/crypt blocks delivered. |
+| P027 | [[file:../proposals/2026-07-18-macro-audit.done.org][2026-07-18-macro-audit.done.org]] | done | Lazy facts and distinct folds now use shared helpers in headline and graph. |
+| P028 | [[file:../proposals/2026-07-18-property-index.done.org][2026-07-18-property-index.done.org]] | done | Delivered with a follow-up assessed above. |
+| P029 | [[file:../proposals/2026-07-18-relations.done.org][2026-07-18-relations.done.org]] | done | Canonical links, typed relations and views delivered. Clone-lineage capture is a historical follow-up. |
+| P030 | [[file:../proposals/2026-07-18-repeat-occurrences.done.org][2026-07-18-repeat-occurrences.done.org]] | done | Occurrence snapshots replace clone-on-repeat. |
+| P031 | [[file:../proposals/2026-07-19-reference-table-schema.done.org][2026-07-19-reference-table-schema.done.org]] | done | Scoped reference table schemas delivered. |
+| P032 | [[file:../proposals/2026-07-21-interval-ranges.done.org][2026-07-21-interval-ranges.done.org]] | done | Delivered with a follow-up assessed above. |
+| P033 | [[file:../proposals/2026-07-23-plugin-interface.done.org][2026-07-23-plugin-interface.done.org]] | done | Plugin mechanism and external LLM split delivered. Runtime unload and dependency ordering excluded. |
+| P034 | [[file:../proposals/2026-07-27-agent-delegation.proposed.org][2026-07-27-agent-delegation.proposed.org]] | proposed | Active design. |
+| P035 | [[file:../proposals/2026-07-27-agent-observability.proposed.org][2026-07-27-agent-observability.proposed.org]] | proposed | Active design. |
+| P036 | [[file:../proposals/2026-07-27-generalize-schema-table-guards.done.org][2026-07-27-generalize-schema-table-guards.done.org]] | done | Load-time schema guards delivered. |
+| P037 | [[file:../proposals/2026-07-27-generalize-shared-view-actions.proposed.org][2026-07-27-generalize-shared-view-actions.proposed.org]] | proposed | Active design. |
+| P038 | [[file:../proposals/2026-07-27-generalize-table-action-table.proposed.org][2026-07-27-generalize-table-action-table.proposed.org]] | proposed | Active design. |
+| P039 | [[file:../proposals/2026-07-27-generalize-table-column-table.proposed.org][2026-07-27-generalize-table-column-table.proposed.org]] | proposed | Active design. |
+| P040 | [[file:../proposals/2026-07-27-generalize-tag-config-pragmas.done.org][2026-07-27-generalize-tag-config-pragmas.done.org]] | done | Delivered with a follow-up assessed above. |
+| P041 | [[file:../proposals/2026-07-27-generalize-view-scaffold.proposed.org][2026-07-27-generalize-view-scaffold.proposed.org]] | proposed | Active design. |
+| P042 | [[file:../proposals/2026-07-27-plugin-tag-declarations.proposed.org][2026-07-27-plugin-tag-declarations.proposed.org]] | proposed | Active design. |
+| P043 | [[file:../proposals/2026-07-29-integrations-telegram.proposed.org][2026-07-29-integrations-telegram.proposed.org]] | proposed | Active design. |
+| P044 | [[file:../proposals/2026-07-30-outbox-calendar.proposed.org][2026-07-30-outbox-calendar.proposed.org]] | proposed | Active design. |
+| P045 | [[file:../proposals/2026-09-23-segmented-tag-metrics.done.org][2026-09-23-segmented-tag-metrics.done.org]] | done | Writer-owned tag metrics delivered. Distributed compaction needs a new coverage protocol. |
+| P046 | [[file:../proposals/2026-09-24-shared-sqlite-cache-adapter.done.org][2026-09-24-shared-sqlite-cache-adapter.done.org]] | done | Historical shared adapter delivered. Ownership superseded by P052. WAL retirement belongs to P071. |
+| P047 | [[file:../proposals/2026-10-01-local-cache-retires-portable-projections.done.org][2026-10-01-local-cache-retires-portable-projections.done.org]] | done | Portable projection retirement delivered. Manual tracked-file cleanup is store-owner migration. |
+| P048 | [[file:../proposals/2026-10-05-immutable-headline-versions.done.org][2026-10-05-immutable-headline-versions.done.org]] | done | Delivered contract. No independent remaining approved implementation identified. |
+| P049 | [[file:../proposals/2026-10-08-version-aware-materialization.proposed.org][2026-10-08-version-aware-materialization.proposed.org]] | proposed | Active design. |
+| P050 | [[file:../proposals/2026-10-12-nonblocking-cache-reconciliation.done.org][2026-10-12-nonblocking-cache-reconciliation.done.org]] | done | Nonblocking reconciliation delivered. Background throughput belongs to audit/log scope. |
+| P051 | [[file:../proposals/2026-10-16-passive-cache-publication.done.org][2026-10-16-passive-cache-publication.done.org]] | done | Passive reads/publication delivered. Shared ownership superseded by P052. |
+| P052 | [[file:../proposals/2026-10-17-applications-own-their-caches.done.org][2026-10-17-applications-own-their-caches.done.org]] | done | Private caches delivered. Automatic old-database deletion excluded. |
+| P053 | [[file:../proposals/2026-10-18-json-settings-share-one-file.done.org][2026-10-18-json-settings-share-one-file.done.org]] | done | Delivered with a follow-up assessed above. |
+| P054 | [[file:../proposals/2026-10-18-json-settings-share-one-file.partial.org][2026-10-18-json-settings-share-one-file.partial.org]] | partial | Redirect to completed JSON settings cutover P053. |
+| P055 | [[file:../proposals/2026-10-24-layout-refresh-reuses-validated-settings.done.org][2026-10-24-layout-refresh-reuses-validated-settings.done.org]] | done | Validated settings reuse delivered. |
+| P056 | [[file:../proposals/2026-10-25-json-save-isolates-original-before-comparison.cancelled.org][2026-10-25-json-save-isolates-original-before-comparison.cancelled.org]] | cancelled | Measured generic-copy candidate rejected. Outside-lock preparation shipped separately as P057. |
+| P057 | [[file:../proposals/2026-10-25-json-save-prepares-before-shared-lock.done.org][2026-10-25-json-save-prepares-before-shared-lock.done.org]] | done | Outside-lock preparation delivered. Cancelled generic-copy candidate remains excluded. |
+| P058 | [[file:../proposals/2026-10-27-confidential-clipboard-lifecycle.done.org][2026-10-27-confidential-clipboard-lifecycle.done.org]] | done | Lifecycle hardening delivered. Compositor/native evidence remainder in comparison. |
+| P059 | [[file:../proposals/2026-10-27-confidential-extraction.done.org][2026-10-27-confidential-extraction.done.org]] | done | Confidential extraction delivered. Windows and Mac tracked separately. |
+| P060 | [[file:../proposals/2026-10-27-windows-confidential-clipboard.proposed.org][2026-10-27-windows-confidential-clipboard.proposed.org]] | proposed | Active design. |
+| P061 | [[file:../proposals/2026-11-04-virtual-material-buffers.done.org][2026-11-04-virtual-material-buffers.done.org]] | done | Delivered with a follow-up assessed above. |
+| P062 | [[file:../proposals/2026-11-08-generalize-ert-suite-discovery.proposed.org][2026-11-08-generalize-ert-suite-discovery.proposed.org]] | proposed | Active design. |
+| P063 | [[file:../proposals/2026-11-08-interactive-cache-timing.done.org][2026-11-08-interactive-cache-timing.done.org]] | done | Delivered with a follow-up assessed above. |
+| P064 | [[file:../proposals/2026-11-08-performance-gate-measures-the-live-path.done.org][2026-11-08-performance-gate-measures-the-live-path.done.org]] | done | Live-path performance gates delivered. ERT discovery retained as P062. |
+| P065 | [[file:../proposals/2026-11-08-sqlite-reader-reuse.done.org][2026-11-08-sqlite-reader-reuse.done.org]] | done | Reader retention and unchanged picker projection reuse delivered. P063 shortlist remains distinct. |
+| P066 | [[file:../proposals/2026-11-08-write-path-storage-audit.org][2026-11-08-write-path-storage-audit.org]] | audit | The comparison separates delivered work from remaining ideas. |
+| P067 | [[file:../proposals/2026-11-09-bound-family-revalidation.done.org][2026-11-09-bound-family-revalidation.done.org]] | done | Four-stat linear-family reuse at 512 versions delivered. Ordinary saves were not the claimed hotspot. |
+| P068 | [[file:../proposals/2026-11-12-cache-rebuild-and-freshness.done.org][2026-11-12-cache-rebuild-and-freshness.done.org]] | done | Cache rebuild/freshness delivered. Remote missing-headline cause was not definitively reproduced. |
+| P069 | [[file:../proposals/2026-11-20-conflict-resolution-on-open.done.org][2026-11-20-conflict-resolution-on-open.done.org]] | done | Interactive conflict resolution and concurrent eligibility/preview repairs delivered. |
+| P070 | [[file:../proposals/2026-11-26-shared-user-configuration.done.org][2026-11-26-shared-user-configuration.done.org]] | done | Shared user config delivered. Repository-local settings remain separate. |
+| P071 | [[file:../proposals/2026-11-29-one-change-log-with-committed-offsets.draft.org][2026-11-29-one-change-log-with-committed-offsets.draft.org]] | draft | O4 delivered. Recovery and rollout remain open. |
+| P072 | [[file:../proposals/2026-12-03-families-store-a-base-and-typed-deltas.draft.org][2026-12-03-families-store-a-base-and-typed-deltas.draft.org]] | draft | Active design. |
+| P073 | [[file:../proposals/2026-12-07-macos-confidential-copy-availability.done.org][2026-12-07-macos-confidential-copy-availability.done.org]] | done | Delivered with a follow-up assessed above. |
+| P074 | [[file:../proposals/2026-12-07-ordered-tree-setting-keys.done.org][2026-12-07-ordered-tree-setting-keys.done.org]] | done | Ordered tree-setting keys delivered. |
+| P075 | [[file:../proposals/2026-12-07-require-prepared-compatibility.done.org][2026-12-07-require-prepared-compatibility.done.org]] | done | Prepared compatibility inputs delivered. |
+| P076 | [[file:../proposals/2026-12-08-share-checkpoint-and-family-observations.done.org][2026-12-08-share-checkpoint-and-family-observations.done.org]] | done | Checkpoint/family observations shared. Race review delivered. |
+| P077 | [[file:../proposals/2026-12-15-settings-observation-projection.done.org][2026-12-15-settings-observation-projection.done.org]] | done | Upgrade-safe typed settings observation/projection delivered. |
+| P078 | [[file:../proposals/2026-12-15-settings-tree-fields.done.org][2026-12-15-settings-tree-fields.done.org]] | done | P074 delivered the ordered tree keys. |
+| P079 | [[file:../proposals/2026-12-20-picker-performance.done.org][2026-12-20-picker-performance.done.org]] | done | Choice reuse and terminal measurements delivered. Cold experiments remain optional. |
+| P080 | [[file:../proposals/2026-12-21-preserve-family-owners.done.org][2026-12-21-preserve-family-owners.done.org]] | done | Owner spelling preserved. Split locations still refused. Reader extension considered under P049. |
+| P081 | [[file:../proposals/2026-12-22-graph-cache-epoch.done.org][2026-12-22-graph-cache-epoch.done.org]] | done | Disconnected cache rebuild requests delivered. |
+| P082 | [[file:../proposals/2026-12-23-archive-family-history.done.org][2026-12-23-archive-family-history.done.org]] | done | Snapshot archive and retention delivered. |

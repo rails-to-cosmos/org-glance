@@ -1383,10 +1383,11 @@ RESOLVE admits the interactive conflict chooser."
     (unless (equal logical id)
       (cl-return-from org-glance-material--open-cold
         (if (and resolve
-                 (org-glance-material--conflicted-p
-                  (org-glance-cache:material-state graph logical))
-                 (cl-find id (org-glance-cache:conflict-headlines graph logical)
-                          :key #'org-glance-headline-metadata:id :test #'equal))
+                 (let ((state (org-glance-cache:material-state graph logical)))
+                   (and (not (plist-get state :read-only))
+                        (org-glance-material--conflicted-p state)
+                        (cl-find id (org-glance-cache:conflict-headlines graph logical)
+                                 :key #'org-glance-headline-metadata:id :test #'equal))))
             (org-glance-material:resolve-conflict
              graph logical :version (substring id (1+ (length logical))))
           (org-glance-material:preview graph logical
@@ -1394,8 +1395,12 @@ RESOLVE admits the interactive conflict chooser."
     (let ((buffer (or (org-glance-material:buffer graph id)
                       (let ((state (org-glance-cache:material-state graph id)))
                         (cond
-                         ((and resolve (org-glance-material--conflicted-p state))
+                         ((and resolve (not (plist-get state :read-only))
+                               (org-glance-material--conflicted-p state))
                           (org-glance-material:resolve-conflict graph id))
+                         ((and (plist-get state :read-only)
+                               (equal "live" (plist-get state :state)))
+                          (org-glance-material:preview graph id (plist-get state :version)))
                          ((equal "live" (plist-get state :state))
                           (org-glance-material--create graph id state))
                          (t (user-error "No current readable headline with id %s" id)))))))
@@ -1406,13 +1411,18 @@ RESOLVE admits the interactive conflict chooser."
 
 (cl-defun org-glance-material:preview (graph id version)
   "Return a pinned read-only preview of VERSION of logical ID in GRAPH."
-  (org-glance-graph:headline-data-path graph id)
-  (let* ((key (list (org-glance-graph:directory graph) id version))
+  (let* ((directory (org-glance-graph--event-directory graph id version))
+         (key (list (org-glance-graph:directory graph) id version))
          (existing (gethash key org-glance-material--previews)))
     (if (buffer-live-p existing) existing
       (let* ((state (org-glance-cache:material-state graph id version))
              (path (plist-get state :path))
-             (text (and path (f-read-text path 'utf-8-unix))))
+             (text (and path
+                        (or (not (plist-get state :read-only))
+                            (and (plist-get state :available)
+                                 (equal (file-name-directory path)
+                                        (file-name-as-directory directory))))
+                        (f-read-text path 'utf-8-unix))))
         (unless (and text (plist-get state :verified) (plist-get state :available)
                      (equal (secure-hash 'sha256 text) (plist-get state :digest)))
           (user-error "Version %s is unavailable or damaged" version))
@@ -1424,12 +1434,14 @@ RESOLVE admits the interactive conflict chooser."
             (org-mode)
             (org-glance-material--harden-buffer)
             (setq default-directory (file-name-as-directory (org-glance-graph:directory graph)))
-            (setq-local header-line-format
-                        "Version preview: C-c C-c restores into an editor; save to publish")
-            (use-local-map (copy-keymap (current-local-map)))
-            (local-set-key (kbd "C-c C-c")
-                           (lambda () (interactive)
-                             (switch-to-buffer (org-glance-material:restore graph id version))))
+            (if (plist-get state :read-only)
+                (setq-local header-line-format "Read-only version from split storage")
+              (setq-local header-line-format
+                          "Version preview: C-c C-c restores into an editor; save to publish")
+              (use-local-map (copy-keymap (current-local-map)))
+              (local-set-key (kbd "C-c C-c")
+                             (lambda () (interactive)
+                               (switch-to-buffer (org-glance-material:restore graph id version)))))
             (goto-char (point-min))
             (set-buffer-modified-p nil)
             (read-only-mode 1))
@@ -1448,6 +1460,7 @@ one child of every captured structural leaf."
     (graph id state &key (require-candidate t))
   "Seed GRAPH's logical editor for ID from captured STATE, protecting drafts.
 REQUIRE-CANDIDATE guards eligibility unless explicitly restoring old content."
+  (org-glance-graph:headline-data-path graph id)
   (let ((existing (org-glance-material:buffer graph id)))
     (when existing
       (with-current-buffer existing
@@ -1475,6 +1488,7 @@ REQUIRE-CANDIDATE guards eligibility unless explicitly restoring old content."
 VERSION preselects a branch.  Offer exact selection, editing, preview and
 cancel.  Selection publishes a child of every captured structural leaf;
 editing defers publication until save.  Preserve existing history and drafts."
+  (org-glance-graph:headline-data-path graph id)
   (let* ((frontier (plist-get (org-glance-cache:material-state graph id) :frontier))
          (candidates (or (org-glance-material--candidates
                           (org-glance-cache:conflict-headlines graph id) nil)

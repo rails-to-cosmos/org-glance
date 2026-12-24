@@ -10,6 +10,7 @@ Extend the [[file:2026-12-08-share-checkpoint-and-family-observations.done.org][
 Use the physical directory for file access and require one exact owner from matching event envelopes.
 Keep exact equality for event admission, parent links, log verification and writes.
 Ambiguous locations or owners stop reconciliation while the previous projection remains readable.
+The [[file:2026-10-08-version-aware-materialization.proposed.org::*Reader prerequisite selected on 2026-12-23][reader extension]] admits verified events in several locations under one exact owner for read-only access.
 Recheck old cache evidence on upgrade because even unchanged files can yield a different owner.
 
 Before conversion a legacy-only family remains readable by its path.

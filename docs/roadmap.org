@@ -68,7 +68,9 @@ CLOSED: [2026-10-16]
 The cross-application decision is recorded in
 [[file:../../glance/docs/proposals/partial/2026-10-16-tag-storage-can-be-machine-local.md][Glance's local tag-storage proposal]].
 
-* TODO 0.8 Restore version-aware materialization, then resolve variants
+* STARTED 0.8 Restore version-aware materialization, then resolve variants
+
+- [X] Read verified histories split across directory spellings without modifying the source. See the [[file:reports/2026-12-23-proposal-prioritization-02.org::*Decision record][confirmed scope]].
 
 - [ ] Install the published version-aware reader and verify =Messaging House=.
 - [ ] Show a derived count only for several current leaves.

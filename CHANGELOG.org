@@ -5,6 +5,14 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.1.0.20261224.0
+
+** Fixed
+
+- A legacy =data.org= under a Unicode case alias stays private when the filesystem folds case and Emacs reports it as case-sensitive.
+- =M-x org-glance-rebuild-cache= reads verified Headline histories split across directory spellings in one storage root.
+- =M-x org-glance-materialize= opens a split Headline as a read-only preview and preserves the original files.
+
 * 1.73.0.0.20261223.1
 
 ** Fixed
