@@ -7,6 +7,15 @@ event envelope and records `Article-case` against the physical path.
 The old path-derived ID caused the exact envelope check to reject this
 event and hide the Headline.
 
+## Allocate a Headline ID
+
+When Capture needs an ID or Material duplicates a Headline, the
+[allocator](../../src/data/org-glance-graph.el) validates the provider’s
+UUIDv4 before looking up a path. It accepts ASCII hex digits in either
+case and folds letters to lowercase. It retries an occupied path and
+rejects malformed output. Import and replay retain the supplied spelling.
+The [capture tests](../../test/test-graph.el) cover both cases.
+
 ## Open and save
 
 The [cache census](../../src/data/org-glance-cache.el) uses the directory
