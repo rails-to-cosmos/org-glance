@@ -59,6 +59,27 @@
       (should (equal doc (org-glance-graph:get-content graph "Article-case")))
       (should-not (org-glance-graph:get-content graph "article-case")))))
 
+(cl-defun org-glance-test--refuse-root-migration (heading &key child)
+  "Refuse a malformed HEADING even when a valid CHILD follows."
+  (org-glance-test:with-graph graph
+    (let* ((dir (f-join (org-glance-graph:data-path graph) "ar" "ticle"))
+           (file (f-join dir "data.org"))
+           (doc (org-glance-test:org-with-id
+                 heading "Article" (and child (org-glance-test:org-with-id "** Child" "article")))))
+      (org-glance-test:write file doc)
+      (should-error (org-glance-graph:migrate-versions graph))
+      (should (equal doc (f-read-text file 'utf-8)))
+      (should-not (org-glance-version:inventory dir)))))
+
+(ert-deftest org-glance-test:malformed-root-migration ()
+  (org-glance-test--refuse-root-migration "*\u00a0 Root" :child t))
+
+(ert-deftest org-glance-test:malformed-root-migration-tab-drawer ()
+  (org-glance-test--refuse-root-migration "*\t"))
+
+(ert-deftest org-glance-test:malformed-root-migration-tab-child ()
+  (org-glance-test--refuse-root-migration "*\t" :child t))
+
 (ert-deftest org-glance-test:family-case-migration-without-id ()
   "A legacy document without an ID keeps the directory spelling."
   (org-glance-test:with-graph graph

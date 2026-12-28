@@ -303,12 +303,25 @@ blocks hide theirs (invariant 14)."
       (list (concat "<" (match-string-no-properties 1) ">")
             (concat "<" (match-string-no-properties 2) ">")))))
 
+(define-error 'org-glance-headline-no-heading "No Org heading in stored contents")
+
+(defun org-glance-headline--locate-root-heading ()
+  "Move to the stored root heading and return non-nil if found.
+Signal when the first heading candidate has an invalid separator."
+  (or (org-at-heading-p)
+      (when (re-search-forward (concat "\\(?:" org-heading-regexp
+                                       "\\|^\\*+[[:blank:]]\\)") nil t)
+        (beginning-of-line)
+        (unless (looking-at-p "\\*+\\(?: \\|$\\)")
+          (signal 'org-glance-headline-no-heading nil))
+        t)))
+
 (cl-defun org-glance-headline--from-string (contents)
   (cl-check-type contents string)
   (let ((analysis (replace-regexp-in-string "\r\n" "\n" contents t t)))
     (org-glance-headline:with-contents analysis
-      (unless (or (org-at-heading-p) (re-search-forward org-heading-regexp nil t))
-        (error "Unable to find `org-element' of type `headline' in the provided contents"))
+      (unless (org-glance-headline--locate-root-heading)
+        (signal 'org-glance-headline-no-heading nil))
       (let* ((start (1- (save-excursion (org-back-to-heading t) (point))))
              (headline (org-glance-headline:at-point))
              (parsed (org-glance-headline:contents headline))

@@ -987,7 +987,7 @@ SPLIT-INDEXES shares verified locations within one graph-bound operation."
   "Return the first heading title in PAYLOAD.
 With KEY, require any declared legacy ID to match its comparison name."
   (org-glance-headline:with-contents (org-glance-version--payload-text payload)
-    (when (or (org-at-heading-p) (re-search-forward org-heading-regexp nil t))
+    (when (org-glance-headline--locate-root-heading)
       (let ((id (and key (org-entry-get nil "ORG_GLANCE_ID")))
             (title (org-trim (org-get-heading t t t t))))
         (when (and (not (string-empty-p title))
@@ -1469,8 +1469,8 @@ Reject invalid generator output.  Writes select the storage root."
            when (and data-path (not (f-exists? data-path)))
            return id))
 
-(defun org-glance-graph--migration-identity (spelling published sources)
-  "Return ID and source digests for migration of legacy SOURCES.
+(defun org-glance-graph--migration-identity (directory spelling published sources)
+  "Return ID and source digests for SOURCES migrating into DIRECTORY.
 Use SPELLING when a source has no ID and no PUBLISHED owner exists."
   (let ((key (org-glance-graph--family-key spelling))
         (owner published)
@@ -1481,10 +1481,18 @@ Use SPELLING when a source has no ID and no PUBLISHED owner exists."
           (user-error "Unsafe legacy migration path: %s" path))
         (let* ((payload (org-glance-version--read-payload path))
                (declared
-                (org-glance-headline:with-contents
-                    (org-glance-version--payload-contents payload)
-                  (when (or (org-at-heading-p) (re-search-forward org-heading-regexp nil t))
-                    (org-entry-get nil "ORG_GLANCE_ID"))))
+                (condition-case err
+                    (org-glance-headline:with-contents
+                        (org-glance-version--payload-contents payload)
+                      (when (org-glance-headline--locate-root-heading)
+                        (org-entry-get nil "ORG_GLANCE_ID")))
+                  (org-glance-headline-no-heading
+                   (unless (and published
+                                (let ((org-glance-version--recovering-legacy directory))
+                                  (org-glance-graph--published-legacy-root-p
+                                   directory path published
+                                   (org-glance-version:inventory directory))))
+                     (signal (car err) (cdr err))))))
                (id (or declared published spelling)))
           (unless (and (equal key (org-glance-graph--family-key id))
                        (or (null owner) (equal owner id)))
@@ -1504,7 +1512,7 @@ SPELLING is DIRECTORY's path-derived family name."
       (let* ((entry (org-glance-graph--authority-family scope spelling))
              (published (let ((org-glance-version--recovering-legacy (and claims directory)))
                           (and (org-glance-version:inventory directory) (car entry))))
-             (identity (org-glance-graph--migration-identity spelling published sources))
+             (identity (org-glance-graph--migration-identity directory spelling published sources))
              (id (car identity)))
         (when-let* ((duplicate (org-glance-graph--authority-family other id))
                     ((equal id (car duplicate))))
@@ -2380,38 +2388,40 @@ then the file may rotate.  Return the number of entries refreshed."
   (let* ((survey (or survey (org-glance-graph--external-survey graph)))
          (read (org-glance-graph--read-external graph survey))
          (entries (plist-get read :entries))
+         (dispositions
+          (when (and entries (fboundp 'org-glance-cache:reconcile-families))
+            (org-glance-cache:reconcile-families
+             graph
+             (cl-loop for (id . kind) in entries unless (eq kind 'tombstone) collect id)
+             :relay t)))
          (specs nil)
          (skipped 0))
-    (when (and entries (fboundp 'org-glance-cache:reconcile-families))
-      (org-glance-cache:reconcile-families
-       graph
-       (cl-loop for (id . kind) in entries
-                unless (eq kind 'tombstone)
-                collect id)))
     (pcase-dolist (`(,id . ,kind) entries)
-      (let ((cached (and (fboundp 'org-glance-cache:headline)
-                         (org-glance-cache:headline graph id)))
+      (let ((source (and dispositions (gethash id dispositions)))
             spec reason)
-        (if (eq kind 'tombstone)
-            (setq spec (org-glance-graph--wal-tombstone-spec graph id)
-                  reason org-glance-graph--unknown-or-deleted-reason)
-          ;; invariant 30; an unknown id parses first to pick its todo cycle.
-          (if (eq cached 'tombstone)
-              (setq spec nil reason "already deleted")
-            (let* ((contents (org-glance-graph:get-content graph id))
-                   (basis (or (and (org-glance-headline-metadata? cached) cached)
-                              (and contents
-                                   (ignore-errors
+        (cond
+         ((eq kind 'tombstone)
+          (setq spec (org-glance-graph--wal-tombstone-spec graph id)
+                reason org-glance-graph--unknown-or-deleted-reason))
+         ((eq source :conflict)
+          (setq reason "multiple current variants"))
+         ((eq source :no-current)
+          (setq reason "no current Snapshot"))
+         (t
+          (let ((cached (and (fboundp 'org-glance-cache:headline)
+                             (org-glance-cache:headline graph id))))
+            (if (eq cached 'tombstone)
+                (setq reason "already deleted")
+              (condition-case nil
+                  (if-let* ((contents (or source (org-glance-graph:get-content graph id))))
+                      (let ((basis (if (org-glance-headline-metadata? cached) cached
                                      (org-glance-headline:metadata*
                                       (org-glance-graph--reparse-blob
-                                       graph (make-org-glance-headline-metadata :tags [])
-                                       contents))))))
-                   (record (and contents basis
-                                (org-glance-graph--reparse-blob graph basis contents))))
-              (setq spec (and record (org-glance-headline:metadata* record))
-                    reason (cond ((not contents) "no stored blob")
-                                  ((not basis) "the blob did not parse")
-                                  (t org-glance-graph--unknown-or-deleted-reason))))))
+                                       graph (make-org-glance-headline-metadata :tags []) contents)))))
+                        (setq spec (org-glance-headline:metadata*
+                                    (org-glance-graph--reparse-blob graph basis contents))))
+                    (setq reason "no stored blob"))
+                (org-glance-headline-no-heading (setq reason "the blob did not parse")))))))
         (if spec
             (push spec specs)
           (cl-incf skipped)

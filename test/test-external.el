@@ -175,6 +175,184 @@ tracks nothing, so the patterns are the whole answer; a tracked path says nil."
      dir id (mapcar #'org-glance-version:id leaves) "glance"
      (s-replace from to (f-read-text path 'utf-8)))))
 
+(defun org-glance-test--external-mixed-refresh (graph id)
+  "Fold one healthy edit beside an unusable WRITE for ID in GRAPH."
+  (org-glance-graph:add graph (org-glance-test:headline "healthy" "* Before"))
+  (org-glance-test:edit-blob graph "healthy" "* Before" "* After")
+  (org-glance-test:external-write graph id "healthy")
+  (let ((before (org-glance-test:count-records graph))
+        (bytes (org-glance-test:external-text graph)))
+    (should (= 1 (org-glance-graph:refresh-external graph)))
+    (should (= (1+ before) (org-glance-test:count-records graph)))
+    (should (equal "After" (org-glance-test:field graph "healthy" title)))
+    (should (equal bytes (org-glance-test:external-text graph)))
+    (should (= (string-bytes bytes) (org-glance-test:external-cursor graph)))
+    (should (equal "" (org-glance-test:external-pending graph)))
+    (should (zerop (org-glance-graph:refresh-external graph)))))
+
+(ert-deftest org-glance-test:external-mixed-damaged-snapshot ()
+  "Spend an invalid heading hint without replacing the cached WAL title."
+  (org-glance-test:with-graph graph
+    (let ((id "damaged"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* Original"))
+      (let* ((dir (org-glance-graph:headline-data-path graph id))
+             (path (org-glance-graph:content-path graph id))
+             (inventory (org-glance-version:inventory dir))
+             (broken (org-glance-test:org-with-id "*\u00a0Broken" id)))
+        (should (org-glance-headline-metadata? (org-glance-cache:headline graph id)))
+        (f-write-text broken 'utf-8 path)
+        (org-glance-test--external-mixed-refresh graph id)
+        (should (equal broken (f-read-text path 'utf-8)))
+        (should (equal inventory (org-glance-version:inventory dir)))
+        (should (equal "Original" (org-glance-headline-metadata:title
+                                   (cl-find id (org-glance-graph--wal-headlines graph)
+                                            :key #'org-glance-headline-metadata:id
+                                            :test #'equal))))))))
+
+(defun org-glance-test--external-nbsp (body)
+  "Keep a malformed root in recovery even if BODY contains a heading."
+  (org-glance-test:with-graph graph
+    (let ((id "nbsp"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* STARTED [#B] Original" body))
+      (let* ((dir (org-glance-graph:headline-data-path graph id))
+             (parent (car (org-glance-version:inventory dir)))
+             (child (org-glance-test:edit-blob graph id "* STARTED [#B]" "*\u00a0 [#B]"))
+             (event (org-glance-version:id child))
+             (file (org-glance-version:data-file dir event))
+             (bytes (f-read-bytes file)))
+        (should (org-glance-headline-metadata? (org-glance-cache:headline graph id)))
+        (should (equal (secure-hash 'sha256 bytes) (org-glance-version:content-sha256 child)))
+        (should (string-prefix-p "*\u00a0 [#B]" (decode-coding-string bytes 'utf-8)))
+        (org-glance-test--external-mixed-refresh graph id)
+        (should (equal bytes (f-read-bytes file)))
+        (should (equal (sort (list parent event) #'string<) (org-glance-version:inventory dir)))
+        (should (equal "unparseable" (org-glance-headline-metadata:recovery
+                                       (org-glance-cache:headline graph id))))))))
+
+(ert-deftest org-glance-test:external-mixed-nbsp-child ()
+  (org-glance-test--external-nbsp "Text"))
+
+(ert-deftest org-glance-test:external-mixed-nbsp-subheading ()
+  (org-glance-test--external-nbsp "** Child"))
+
+(ert-deftest org-glance-test:external-mixed-retries-read-failure ()
+  "Keep a transient source read failure pending until it can be folded."
+  (org-glance-test:with-graph graph
+    (let* ((id "retry")
+           (path (org-glance-graph:content-path graph id))
+           (read (symbol-function 'f-read-bytes)))
+      (org-glance-test:write path (org-glance-test:org-with-id "* Retry" id))
+      (org-glance-test:external-write graph id)
+      (cl-letf (((symbol-function 'f-read-bytes)
+                 (lambda (file &rest args)
+                   (if (equal path file)
+                       (signal 'file-error (list "Temporary failure" path))
+                     (apply read file args)))))
+        (should-error (org-glance-graph:refresh-external graph) :type 'file-error))
+      (should (equal (org-glance-test:external-line id) (org-glance-test:external-pending graph)))
+      (should (= 1 (org-glance-graph:refresh-external graph)))
+      (should (equal "Retry" (org-glance-test:field graph id title))))))
+
+(ert-deftest org-glance-test:external-mixed-absent-family ()
+  "Spend an absent family's hint while preserving its unverified events."
+  (org-glance-test:with-graph graph
+    (let ((id "departed"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* Parent"))
+      (org-glance-test:edit-blob graph id "* Parent" "* Child")
+      (org-glance-cache:reconcile-families graph (list id))
+      (let* ((dir (org-glance-graph:headline-data-path graph id))
+             (file (f-join dir "data.org"))
+             (events (org-glance-version:inventory dir)))
+        (delete-directory dir t)
+        (org-glance-cache:reconcile-families graph (list id))
+        (org-glance-test--external-mixed-refresh graph id)
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (should (equal '((0)) (sqlite-select
+                                 db "SELECT verified FROM headline_family WHERE logical_id=?"
+                                 (vector id))))
+          (should (equal events (mapcar #'car (sqlite-select
+                                               db "SELECT event_id FROM headline_event WHERE logical_id=? ORDER BY event_id"
+                                               (vector id))))))
+        (org-glance-test:write file (org-glance-test:org-with-id "* Stale legacy" id))
+        (org-glance-test:external-write graph id)
+        (should-error (org-glance-graph:refresh-external graph))
+        (should (equal (org-glance-test:external-line id) (org-glance-test:external-pending graph)))))))
+
+(ert-deftest org-glance-test:external-mixed-missing-current ()
+  "Hold a WRITE while a current child is missing and never fold its parent."
+  (org-glance-test:with-graph graph
+    (let ((id "incomplete"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* Parent"))
+      (org-glance-test:edit-blob graph id "* Parent" "* Child")
+      (let* ((path (org-glance-graph:content-path graph id))
+             (bytes (f-read-bytes path))
+             (before (org-glance-test:count-records graph)))
+        (delete-file path)
+        (org-glance-test:external-write graph id)
+        (should-error (org-glance-graph:refresh-external graph))
+        (should (= before (org-glance-test:count-records graph)))
+        (should (equal (org-glance-test:external-line id) (org-glance-test:external-pending graph)))
+        (f-write-bytes bytes path)
+        (should (= 1 (org-glance-graph:refresh-external graph)))
+        (should (equal "Child" (org-glance-test:field graph id title)))))))
+
+(ert-deftest org-glance-test:external-mixed-retries-context-error ()
+  "Retry a valid new legacy WRITE when parsing context fails."
+  (org-glance-test:with-graph graph
+    (let ((id "unknown"))
+      (org-glance-test:write (org-glance-graph:content-path graph id)
+                             (org-glance-test:org-with-id "* Healthy" id))
+      (org-glance-test:external-write graph id)
+      (cl-letf (((symbol-function 'org-glance-config--org-context)
+                 (lambda (&rest _) (error "Synthetic configuration failure"))))
+        (should-error (org-glance-graph:refresh-external graph)))
+      (should (equal (org-glance-test:external-line id) (org-glance-test:external-pending graph)))
+      (should (= 1 (org-glance-graph:refresh-external graph)))
+      (should (equal "Healthy" (org-glance-test:field graph id title))))))
+
+(ert-deftest org-glance-test:external-mixed-malformed-legacy ()
+  "Spend a malformed legacy hint even when metadata already exists."
+  (org-glance-test:with-graph graph
+    (let* ((id "legacy")
+           (path (org-glance-graph:content-path graph id)))
+      (org-glance-test:write path (org-glance-test:org-with-id "* Original" id))
+      (org-glance-test:external-write graph id)
+      (should (= 1 (org-glance-graph:refresh-external graph)))
+      (should (org-glance-headline-metadata? (org-glance-cache:headline graph id)))
+      (f-write-text "Missing heading" 'utf-8 path)
+      (org-glance-test--external-mixed-refresh graph id)
+      (should (equal "Missing heading" (f-read-text path 'utf-8)))
+      (should (equal "Original" (org-glance-test:field graph id title))))))
+
+(defun org-glance-test--external-mixed-tips (other)
+  "Keep both immutable children with the second title OTHER."
+  (org-glance-test:with-graph graph
+    (let ((id "fork"))
+      (org-glance-graph:add graph (org-glance-test:headline id "* Parent"))
+      (let* ((dir (org-glance-graph:headline-data-path graph id))
+             (parents (org-glance-version:inventory dir))
+             (tips (cl-loop for title in (list "Left" other)
+                            collect (org-glance-version:id
+                                     (org-glance-version:write-snapshot
+                                      dir id parents "glance"
+                                      (org-glance-test:org-with-id (concat "* " title) id)))))
+             (inventory (org-glance-version:inventory dir)))
+        (org-glance-test--external-mixed-refresh graph id)
+        (should (equal inventory (org-glance-version:inventory dir)))
+        (should-error (org-glance-graph:content-path graph id) :type 'user-error)
+        (let ((variants (org-glance-cache:conflict-headlines graph id)))
+          (should (equal (sort (mapcar (lambda (event) (concat id "/" event)) tips) #'string<)
+                         (mapcar #'org-glance-headline-metadata:id variants)))
+          (should (equal (list "Left" other)
+                         (sort (mapcar #'org-glance-headline-metadata:title variants)
+                               #'string<))))))))
+
+(ert-deftest org-glance-test:external-mixed-identical-tips ()
+  (org-glance-test--external-mixed-tips "Left"))
+
+(ert-deftest org-glance-test:external-mixed-different-tips ()
+  (org-glance-test--external-mixed-tips "Right"))
+
 (ert-deftest org-glance-test:external-refresh-folds-the-edit-in ()
   "An immutable external edit is visible after inventory reconciliation."
   (org-glance-test:with-graph graph

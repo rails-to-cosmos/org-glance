@@ -869,6 +869,19 @@
           (should-not (string-search "Linked" message))
           (should-not accessed))))))
 
+(ert-deftest org-glance-test:malformed-root-diagnostic ()
+  "Omit descendant titles when a family has a malformed root."
+  (org-glance-test:with-graph graph
+    (dolist (root (org-glance-graph:data-paths graph))
+      (org-glance-version:write-snapshot
+       (f-join root "ar" "ticle") "article" nil "glance"
+       (org-glance-test:org-with-id "*\t Root" "article" "** Child")))
+    (let ((message (error-message-string
+                    (should-error (org-glance-cache:reconcile-inventory graph t)
+                                  :type 'user-error))))
+      (should (string-search "article" message))
+      (should-not (string-search "Child" message)))))
+
 (ert-deftest org-glance-test:family-diagnostic-without-title ()
   "Keep the original refusal for a duplicate without a readable title."
   (org-glance-test:with-graph graph

@@ -360,6 +360,10 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
     survey wakes that worker promptly; the worker drains relay entries before
     inventory reconciliation for an existing cache, or after cold recovery.
     Explicit =org-glance-graph:refresh-external= remains available.
+    A verified family with concurrent variants supplies no logical WAL record.
+    A blob without an Org heading leaves its existing WAL record in place.
+    An incomplete family, unavailable current payload or other parse failure leaves the byte cursor pending for retry.
+    A family absent from both roots leaves its admitted events unverified and spends the hint without a WAL record.
     The whole batch — records and tombstones alike — is ONE
     =graph:insert=; the fold's cursor moves only AFTER that append (crash rule: a
     repeated write costs an equal record the latest-per-id fold cannot distinguish, a

@@ -194,6 +194,24 @@ changes from that session, and its log consumer can also verify peer
 notices when an opted-in writer supplies them. The autosync,
 configuration and inventory watchers continue to run.
 
+If the next EXTERNAL batch includes an unchanged relay hint for a Headline
+with two current Snapshots, reconciliation keeps both exact branches in
+SQLite. The compatibility fold appends no logical WAL record for that
+Headline. If another Snapshot's heading starts with an asterisk and a
+nonbreaking space, Org cannot parse it as a heading. A valid child heading
+later in the file does not replace the malformed root. Reconciliation
+preserves its event and exposes recovery. The compatibility fold leaves its previous
+WAL metadata in place. A healthy title update in the same batch still
+appends, and the cursor advances past the bytes the fold surveyed.
+
+A missing current payload or an incomplete family leaves the batch pending.
+Reconciliation keeps the previous committed projection if it cannot prepare
+the family. When the current payload returns, retry folds that Snapshot and
+advances the cursor only after the compatibility append.
+If the whole family is absent from both roots, its previously admitted
+events remain in SQLite as unverified. The fold spends the hint without
+appending a WAL record for it.
+
 ## Paired Linux gate
 
 Leave Glance on its defaults. Select the disposable graph only in org-glance.

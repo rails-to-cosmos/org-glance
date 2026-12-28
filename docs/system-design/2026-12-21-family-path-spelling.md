@@ -48,6 +48,9 @@ It preserves the stored spelling when they match and uses the physical
 spelling when the property is absent. An unrelated ID or an unreadable,
 unsupported or foreign event envelope stops conversion before the legacy
 file is claimed.
+If a malformed root has a valid descendant heading, conversion refuses
+to take the descendant's ID. A retry can still finish removing residue
+that matches an already verified deterministic root.
 
 If an earlier conversion left `data.org` or a pending migration claim
 beside a case-variant immutable History, org-glance checks the exact

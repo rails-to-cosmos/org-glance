@@ -1266,7 +1266,21 @@ A nil LEAF in the result denotes metadata-only recovery."
         (list (cons nil "recovery")))))
 
 (cl-defstruct org-glance-cache--family-plan
-  id inventory admitted fingerprint statements readable-p split-observation split-events)
+  id inventory admitted fingerprint statements readable-p split-observation split-events relay)
+
+(defun org-glance-cache--relay-source (candidates payloads)
+  "Return a compatibility-fold disposition for CANDIDATES and PAYLOADS."
+  (cond
+   ((cl-some (lambda (version)
+               (and (eq 'snapshot (org-glance-version:kind version))
+                    (not (equal "purged" (org-glance-version:source-state version)))
+                    (null (cdr (gethash (org-glance-version:id version) payloads)))))
+             candidates)
+    :retry)
+   ((cdr candidates) :conflict)
+   ((and candidates (eq 'snapshot (org-glance-version:kind (car candidates))))
+    (or (cdr (gethash (org-glance-version:id (car candidates)) payloads)) :no-current))
+   (t :no-current)))
 
 (defun org-glance-cache--observe-family (graph id inventory supplied)
   "Observe GRAPH's exact ID, reusing a SUPPLIED INVENTORY where applicable."
@@ -1287,7 +1301,7 @@ A nil LEAF in the result denotes metadata-only recovery."
          (t (make-org-glance-version-observation)))))))
 
 (cl-defun org-glance-cache--prepare-family
-    (graph id &optional (inventory nil inventory-supplied-p) &key observation event-index)
+    (graph id &optional (inventory nil inventory-supplied-p) &key observation event-index relay)
   "Prepare ID's folded projection in GRAPH from INVENTORY or OBSERVATION.
 When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
   (let* ((observation (or observation
@@ -1411,6 +1425,7 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
      :id id :inventory inventory :admitted admitted :fingerprint fingerprint
      :statements (nreverse statements)
      :split-observation (and split observation) :split-events (and split event-index)
+     :relay (and relay inventory (org-glance-cache--relay-source candidates payloads))
      :readable-p
      (and event-index
           (cl-every (lambda (candidate)
@@ -1459,8 +1474,10 @@ With GRAPH, also recheck both storage authorities."
                     inventory (org-glance-cache--family-plan-admitted plan)
                     :test #'equal))
              (null (cl-set-difference events inventory :test #'equal)))
-        (org-glance-cache--apply-statements
-         db (org-glance-cache--family-plan-statements plan))
+        (progn
+          (org-glance-cache--apply-statements
+           db (org-glance-cache--family-plan-statements plan))
+          t)
       (when (or split-events (org-glance-cache--split-inventory-p (caar previous)))
         (user-error "Incomplete split family history for headline %s" id))
       (let ((proof (org-glance-cache--inventory-proof inventory)))
@@ -1471,7 +1488,8 @@ With GRAPH, also recheck both storage authorities."
           (sqlite-execute
            db "INSERT INTO headline_family(logical_id,state,current_version_id,family_fingerprint,reconciled_epoch,verified,revived) VALUES(?,?,?,?,?,0,0)"
            (vector id "empty" nil
-                   (org-glance-cache--family-plan-fingerprint plan) proof)))))))
+                   (org-glance-cache--family-plan-fingerprint plan) proof)))
+        nil))))
 
 (cl-defun org-glance-cache--project-family
     (db graph id &optional (inventory nil inventory-supplied-p))
@@ -2928,19 +2946,43 @@ FROM headline_family WHERE logical_id=?"
           (when (org-glance-cache--progress-point-p (cl-incf done) total)
             (report)))))))
 
-(cl-defun org-glance-cache:reconcile-families (graph ids)
-  "Reconcile immutable family IDS into GRAPH's private projection."
+(defun org-glance-cache--relay-family-absent-p (graph id)
+  "Return non-nil if ID has no storage location in either GRAPH root."
+  (cl-every (lambda (root)
+              (and (not (file-attributes (org-glance-graph--family-path root id)))
+                   (not (org-glance-graph--authority-family root id t))))
+            (org-glance-graph:data-paths graph)))
+
+(cl-defun org-glance-cache:reconcile-families (graph ids &key relay)
+  "Reconcile immutable family IDS into GRAPH's private projection.
+With RELAY, return applied family dispositions and require a complete fold."
   (org-glance-graph--with-source-context
     (let* ((unique (delete-dups (copy-sequence ids)))
            (families (mapcar (org-glance-cache--counted
                               "preparation" unique
-                              (apply-partially #'org-glance-cache--prepare-family graph))
-                             unique)))
+                              (lambda (id)
+                                (if relay
+                                    (org-glance-cache--prepare-family
+                                     graph id nil :relay t
+                                     :observation (org-glance-cache--observe-family graph id nil nil))
+                                  (org-glance-cache--prepare-family graph id))))
+                             unique))
+           (dispositions (and relay (make-hash-table :test #'equal))))
       (org-glance-cache--with-write-transaction (db graph)
         (dolist (family families)
-          (org-glance-cache--apply-family db family))
+          (let ((id (org-glance-cache--family-plan-id family))
+                (disposition (org-glance-cache--family-plan-relay family)))
+            (when (eq disposition :retry)
+              (user-error "Current Snapshot for headline %s is unreadable; retry reconciliation" id))
+            (unless (or (org-glance-cache--apply-family db family) (not relay))
+              (if (and (null (org-glance-cache--family-plan-inventory family))
+                       (org-glance-cache--relay-family-absent-p graph id))
+                  (setq disposition :no-current)
+                (user-error "Incomplete family history for headline %s; retry reconciliation" id)))
+            (when disposition (puthash id disposition dispositions))))
         (dolist (family families)
-          (org-glance-cache--check-plan-source family graph))))))
+          (org-glance-cache--check-plan-source family graph)))
+      dispositions)))
 
 (cl-defun org-glance-cache:reconcile-inventory (graph &optional complete)
   "Reconcile GRAPH's family inventory in a staged generation.

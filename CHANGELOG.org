@@ -5,6 +5,13 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.2.0.20261228.0
+
+** Fixed
+
+- =org-glance-graph:refresh-external= folds healthy notifications alongside malformed headings and concurrent Headline variants.
+- =org-glance-graph:refresh-external= retries missing current Snapshots without folding an ancestor into the metadata WAL.
+
 * 1.73.1.0.20261224.2
 
 ** Fixed
