@@ -281,10 +281,21 @@ already open. On publication, Emacs checks the selected graph’s open
 Material editors and reloads clean ones. Drafts and pending saves stay
 intact. Subsequent polls refresh only the IDs they consume.
 
-If another connection commits during staging, the worker discards the
-stage, checks the live schema again and captures fresh segment bytes.
-It makes up to three attempts. The [pilot tests](../../test/test-change-log.el)
-exercise a concurrent cursor commit and a new notice during staging.
+Suppose Glance saves “Book night train” while the pilot worker stages
+“Book train”. Before publishing, both a cold start and a warm refresh
+recheck the source inventory and the History that supports the captured
+notices. A failed proof or a concurrent SQLite commit discards the stage
+and leaves the live rows and offsets in place. The worker checks the live
+schema again and captures fresh segment bytes and source evidence.
+After a successful retry, the committed row shows “Book night train” and
+the committed cursor covers its notice. A clean open editor reloads the
+new title, and an editor with unsaved edits keeps its draft.
+
+The worker shares one budget of three attempts with any requested epoch
+rebuild. If all attempts race, the worker reports failure and holds polling
+until a scheduled retry succeeds. Cancellation and unrelated errors exit
+the current refresh immediately. The [pilot tests](../../test/test-change-log.el)
+exercise cold and warm saves during staging, exhaustion and the epoch budget.
 
 A fresh source census can recover a missed best-effort append.
 If SQLite committed before a reader

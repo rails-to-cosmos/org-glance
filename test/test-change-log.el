@@ -301,6 +301,105 @@
       (should (= 42 (org-glance-change-log-test--offset graph t)))
       (should (org-glance-cache:headline graph "concurrent")))))
 
+(defun org-glance-change-log-test--race-publication (mode)
+  "Race an immutable save against the pilot census as specified by MODE."
+  (org-glance-test:with-graph graph
+    (let* ((org-glance-change-log-pilot-directory dir)
+           (id "concurrent")
+           (family (org-glance-graph:headline-data-path graph id))
+           (file (org-glance-change-log-test--peer-file graph))
+           (check (symbol-function 'org-glance-cache--directory-proof-current-p))
+           (exhaust (memq mode '(exhaust epoch standalone)))
+           (stop (memq mode '(file-error user-error cancel)))
+           (epoch "12345678-2222-4333-8444-555566667777")
+           (attempts 0)
+           event previous publishing)
+      (cl-labels
+          ((save ()
+             (setq event (org-glance-version:id
+                          (org-glance-version:write-snapshot
+                           family id (and event (list event)) "peer"
+                           (org-glance-test:org-with-id (format "* Revision %d" attempts) id))))
+             (f-append-bytes (org-glance-change-log:encode "put" id event) file))
+           (live ()
+             (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+               (list (org-glance-cache:log-cursor
+                      db (concat "portable/" org-glance-change-log-test--peer))
+                     (when (sqlite-select db "SELECT name FROM sqlite_master WHERE name='headline_family'")
+                       (caar (sqlite-select db "SELECT current_version_id FROM headline_family WHERE logical_id=?"
+                                            (vector id))))))))
+        (make-directory (file-name-directory file) t)
+        (save)
+        (if (eq mode 'history)
+            (progn
+              (org-glance-cache:close-readers graph)
+              (delete-file (org-glance-cache:path graph))
+              (setq previous '(nil nil)))
+          (org-glance-cache:refresh-batch dir)
+          (setq previous (live))
+          (should (equal previous (list (file-attribute-size (file-attributes file)) event)))
+          (save))
+        (when (eq mode 'epoch)
+          (org-glance-test:epoch-request (org-glance-graph--cache-epoch-path graph) epoch))
+        (let ((org-glance-cache--recovery-publication-hook
+               (lambda ()
+                 (cl-incf attempts)
+                 (should (<= attempts org-glance-cache--publication-attempts))
+                 (should (equal previous (live)))
+                 (pcase mode
+                   ((or 'file-error 'user-error) (signal mode '("Publication unavailable")))
+                   ('cancel (signal 'quit nil))
+                   ('history (setq publishing (= attempts 1)))
+                   (_ (when (or (= attempts 1) exhaust) (save)))))))
+          (cl-letf (((symbol-function 'org-glance-cache--directory-proof-current-p)
+                     (lambda (proof)
+                       (prog1 (funcall check proof)
+                         (when publishing (setq publishing nil) (save))))))
+            (cond
+             (exhaust
+              (should-error (if (eq mode 'standalone)
+                                (org-glance-cache:rebuild graph)
+                              (org-glance-cache:refresh-batch dir))
+                            :type 'org-glance-cache-rebuild-raced)
+              (should (= attempts org-glance-cache--publication-attempts)))
+             ((eq mode 'cancel)
+              (should (eq 'cancelled (condition-case nil
+                                         (org-glance-cache:refresh-batch dir)
+                                       (quit 'cancelled)))))
+             (stop (should-error (org-glance-cache:refresh-batch dir) :type mode))
+             (t
+              (org-glance-cache:refresh-batch dir)
+              (should (= attempts 2))))))
+        (when stop (should (= attempts 1)))
+        (when (or exhaust stop)
+          (should (equal previous (live)))
+          (org-glance-cache:refresh-batch dir))
+        (when (eq mode 'epoch)
+          (should (equal (list (list epoch)) (org-glance-test:epoch-receipt graph))))
+        (should (equal (live) (list (file-attribute-size (file-attributes file)) event)))))))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-history ()
+  (org-glance-change-log-test--race-publication 'history))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-inventory ()
+  (org-glance-change-log-test--race-publication 'inventory))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-exhaustion ()
+  (org-glance-change-log-test--race-publication 'exhaust))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-hard-error ()
+  (dolist (condition '(file-error user-error))
+    (org-glance-change-log-test--race-publication condition)))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-cancel ()
+  (org-glance-change-log-test--race-publication 'cancel))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-epoch-budget ()
+  (org-glance-change-log-test--race-publication 'epoch))
+
+(ert-deftest org-glance-change-log-wire-pilot-publication-standalone-budget ()
+  (org-glance-change-log-test--race-publication 'standalone))
+
 (ert-deftest org-glance-change-log-wire-pilot-retry-after-failure ()
   "Hold notices through worker failure and cancellation until a successful retry."
   (org-glance-test:with-graph graph

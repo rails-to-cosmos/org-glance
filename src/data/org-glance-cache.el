@@ -521,6 +521,9 @@ Resolve an old moved put during BOOTSTRAP."
          current-p)))
    t))
 
+(define-error 'org-glance-cache-bootstrap-raced
+  "org-glance: bootstrap History changed before publication")
+
 (defun org-glance-cache--seed-log-segments (graph segments)
   "Commit verified prefixes of SEGMENTS in GRAPH's staged database."
   (org-glance-graph--with-source-context
@@ -551,7 +554,7 @@ Resolve an old moved put during BOOTSTRAP."
               (lambda ()
                 (when prior (funcall prior))
                 (unless (cl-every #'funcall checks)
-                  (error "org-glance: bootstrap History changed before publication"))))))))
+                  (signal 'org-glance-cache-bootstrap-raced nil))))))))
 
 (defun org-glance-cache:bootstrap-log-cache (graph capture)
   "Reconstruct GRAPH's cold cache and atomically seed its segment offsets.
@@ -2143,6 +2146,14 @@ Preserve admitted evidence; reconstruct pre-configuration projections."
 (defconst org-glance-cache--publication-attempts 3
   "Maximum attempts to publish a stable cache generation.")
 
+(defun org-glance-cache--batch-retries-p (graph condition)
+  "Return non-nil if GRAPH's batch coordinator retries CONDITION."
+  (and (eq graph org-glance-cache--batch-refresh)
+       (or (eq condition 'org-glance-cache-generation-changed)
+           (and (memq condition '(org-glance-cache-rebuild-raced
+                                  org-glance-cache-bootstrap-raced))
+                (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))))
+
 (defun org-glance-cache--applied-rebuild-epoch (graph)
   "Return GRAPH's last applied request from its private database."
   (let ((path (org-glance-cache:path graph)))
@@ -2190,9 +2201,9 @@ Retain admitted evidence and leave the prior generation intact on failure."
                        attempt org-glance-cache--publication-attempts requested applied
                        (error-message-string err))
               (unless (and (< attempt org-glance-cache--publication-attempts)
-                           (or (eq (car err) 'org-glance-cache-rebuild-raced)
-                               (and (eq (car err) 'org-glance-cache-generation-changed)
-                                    (not (eq graph org-glance-cache--batch-refresh)))))
+                           (memq (car err) '(org-glance-cache-rebuild-raced
+                                             org-glance-cache-generation-changed))
+                           (not (org-glance-cache--batch-retries-p graph (car err))))
                 (signal (car err) (cdr err)))))))
 
 (defun org-glance-cache--rebuild-to-epoch (graph requested applied)
@@ -3356,7 +3367,7 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
       (org-glance-graph:refresh-external graph)))))
 
 (cl-defun org-glance-cache:refresh-batch (directory)
-  "Reconcile DIRECTORY in batch, restaging after a concurrent commit."
+  "Reconcile DIRECTORY in batch, restaging on eligible publication races."
   (let* ((org-glance-graph-after-open-functions nil)
          (org-glance-graph-required-open-functions nil)
          (graph (org-glance-graph directory))
@@ -3366,11 +3377,14 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
              (when (> attempt 1) (org-glance-config:refresh graph))
              (condition-case err
                  (cl-return (org-glance-cache--refresh-once graph))
-               (org-glance-cache-generation-changed
-                (when (= attempt org-glance-cache--publication-attempts)
+               ((org-glance-cache-generation-changed org-glance-cache-rebuild-raced
+                 org-glance-cache-bootstrap-raced)
+                (unless (and (< attempt org-glance-cache--publication-attempts)
+                             (org-glance-cache--batch-retries-p graph (car err)))
                   (signal (car err) (cdr err)))
-                (message "org-glance: cache reconcile: concurrent commit, retrying (%d/%d)"
-                         (1+ attempt) org-glance-cache--publication-attempts))))))
+                (message "org-glance: cache reconcile: retrying (%d/%d) after %s"
+                         (1+ attempt) org-glance-cache--publication-attempts
+                         (error-message-string err)))))))
 
 (defconst org-glance-cache--worker-failure-format
   "org-glance: cache reconciliation failed: %s\n")

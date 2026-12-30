@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.3.0.20261230.0
+
+** Fixed
+
+- =org-glance-cache-status= reports bounded retries when a concurrent save invalidates a change-log pilot refresh before publication.
+
 * 1.73.2.0.20261228.0
 
 ** Fixed

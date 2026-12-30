@@ -1317,6 +1317,7 @@ three saves per fixture. Baseline:
 - Pilot recovery reloads clean open Material editors when the worker consumes notices before the timer can deliver them (=org-glance-change-log-wire-pilot-worker-refreshes-editors=).
 - A competing SQLite commit invalidates the stage and forces a fresh capture while preserving the other writer’s cursor (=org-glance-change-log-wire-pilot-generation-race=).
 - Each batch refresh allows three attempts for generation conflicts and propagates unrelated errors immediately (=cache-refresh-generation-retry-limit=).
+- The pilot uses that same budget for publication-time source proof races and pending epoch rebuilds (=org-glance-change-log-wire-pilot-publication-exhaustion= and =org-glance-change-log-wire-pilot-publication-epoch-budget=).
 - At both one and 100 families, ten idle polls across two settled segments listed 30 directories and read 20 file attribute sets with no segment reads or SQL.
 - An ordinary Material save still observes the family twice, while the pilot adds one write and one file attribute lookup in the measured fixture.
 - The default-path comparison used the verified bootstrap and title builds on macOS arm64 with Emacs 31.2, three paired processes and five requested samples using =tools/bench.py= with =OG_BENCH_QUICK=1= and =OG_BENCH_SIZES=100=.

@@ -1899,10 +1899,11 @@
         (should-error (org-glance-cache:refresh-batch (org-glance-graph:directory graph))
                       :type 'org-glance-cache-generation-changed)
         (should (= attempts org-glance-cache--publication-attempts))
-        (setq attempts 0 condition 'file-error)
-        (should-error (org-glance-cache:refresh-batch (org-glance-graph:directory graph))
-                      :type 'file-error)
-        (should (= attempts 1))))))
+        (dolist (failure '(file-error org-glance-cache-rebuild-raced))
+          (setq attempts 0 condition failure)
+          (should-error (org-glance-cache:refresh-batch (org-glance-graph:directory graph))
+                        :type failure)
+          (should (= attempts 1)))))))
 
 (ert-deftest org-glance-test:cache-refresh-worker-reports-concise-errors ()
   "The batch entry point reports one concise error and exits unsuccessfully."
