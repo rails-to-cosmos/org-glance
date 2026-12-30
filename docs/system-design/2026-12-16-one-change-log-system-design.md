@@ -258,10 +258,15 @@ because each save publishes its own local changes. Startup still
 checks prior incarnations. An explicit org-glance cache replacement
 retires its writer incarnations so their earlier notices can replay.
 A torn tail or missing payload holds its segment while other segments
-can advance.
+can advance. If a replacement leaves the saved offset past the end or
+between records, fast polling skips that file stamp after the first read.
+A changed stamp or cache recovery permits another read at the saved offset.
 
-Emacs bypasses legacy external notification polling and periodic inventory
-reconciliation for the selected graph. The local org-glance metadata WAL
+Emacs bypasses legacy external notification polling for the selected graph.
+The inventory timer queues the existing batch worker when the refresh is due.
+The default interval is 60 seconds after a successful pilot verification.
+Failure and cancellation share the existing cooldown.
+The local org-glance metadata WAL
 continues to record its own commits. The exercised directions are Glance's
 managed `set-title` and the existing Material save path. To restore
 defaults, set `org-glance-change-log-pilot-directory` to `nil` and restart Emacs.
@@ -298,6 +303,11 @@ the current refresh immediately. The [pilot tests](../../test/test-change-log.el
 exercise cold and warm saves during staging, exhaustion and the epoch budget.
 
 A fresh source census can recover a missed best-effort append.
+If Glance saves “Book night train” and its notice never arrives, the next
+due census reads the Snapshot from History and publishes the new title.
+The same recovery works when the peer segment disappears or is replaced.
+The worker retains already committed offsets and leaves segment bytes
+alone. A restored append can resume at its accepted record boundary.
 If SQLite committed before a reader
 exited, the next reader starts at the saved byte position. When SQLite
 had not committed, retry starts at the previous position.

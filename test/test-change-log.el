@@ -246,6 +246,7 @@
     (let* ((dir (file-truename root))
            (org-glance-change-log-pilot-directory dir)
            (org-glance-cache--refresh-synchronously nil)
+           (org-glance-graph:list (make-hash-table :test #'equal))
            (org-glance-cache--change-log-timer nil)
            (org-glance-cache--recovery-publication-hook
             (lambda () (ert-fail "Foreground publication")))
@@ -264,6 +265,8 @@
                          (lambda (_) (ert-fail "Polled before verification"))))
                 (org-glance-cache--change-log-tick (org-glance-graph:directory graph)))
               (org-glance-test:await-cache-worker graph)
+              (org-glance-cache--inventory-tick)
+              (should-not (gethash graph org-glance-cache--refresh-processes))
               (should (timerp org-glance-cache--change-log-timer))
               (should (org-glance-cache:headline graph id))
               (should (equal (file-attribute-size (file-attributes file))
@@ -583,6 +586,131 @@
             (should (equal generation (sqlite-select db "PRAGMA data_version")))
             (should (= tick (buffer-chars-modified-tick)))))))))
 
+(defun org-glance-change-log-test--safety-tick (graph)
+  "Run the due inventory callback for GRAPH and wait for its worker."
+  (puthash graph (- (float-time) org-glance-cache-refresh-interval)
+           org-glance-cache--refresh-requested-at)
+  (cl-letf (((symbol-function 'org-glance-graph--external-pending-p)
+             (lambda (_) (ert-fail "Pilot probed the legacy relay"))))
+    (org-glance-cache--inventory-tick))
+  (org-glance-test:await-cache-worker graph)
+  (org-glance-cache--inventory-tick)
+  (should-not (gethash graph org-glance-cache--refresh-processes)))
+
+(defun org-glance-change-log-test--recover-segment (mode)
+  "Recover unannounced immutable rows after the peer log changes in MODE."
+  (let ((org-glance-graph:list (make-hash-table :test #'equal)))
+    (org-glance-change-log-test--pilot (graph t)
+      (let ((file (org-glance-change-log-test--peer-file graph)))
+        (cl-labels
+            ((publish (id)
+               (let ((event (org-glance-version:write-snapshot
+                             (org-glance-graph:headline-data-path graph id) id nil "peer"
+                             (org-glance-test:org-with-id (concat "* " id) id))))
+                 (org-glance-change-log:encode "put" id (org-glance-version:id event)))))
+          (let* ((old (publish "first"))
+                 (held (length old)))
+            (make-directory (file-name-directory file) t)
+            (f-write-bytes old file)
+            (org-glance-cache--poll-change-log graph)
+            (should (= held (org-glance-change-log-test--offset graph)))
+            (let ((next (publish "later")))
+              (should (= held (length next)))
+              (pcase mode
+                ('missing (delete-file file))
+                ('short (f-write-bytes (substring next 0 -1) file))
+                ('replaced (f-write-bytes next file))
+                ('regrown
+                 (f-write-bytes (substring old 0 -1) file)
+                 (org-glance-cache--poll-change-log graph)
+                 (f-write-bytes (concat (publish "different") next) file)
+                 (should (eq 'invalid-offset
+                             (plist-get (org-glance-change-log:scan (f-read-bytes file) held)
+                                        :blocked))))))
+            (org-glance-cache--poll-change-log graph)
+            (should-not (org-glance-cache:headline graph "later"))
+            (let ((before (org-glance-change-log:capture root)))
+              (org-glance-change-log-test--safety-tick graph)
+              (should (equal "later" (org-glance-headline-metadata:title
+                                      (org-glance-cache:headline graph "later"))))
+              (should (org-glance-cache:headline graph "first"))
+              (should (= held (org-glance-change-log-test--offset graph)))
+              (should (equal before (org-glance-change-log:capture root))))
+            (f-write-bytes (concat old (publish "restored")) file)
+            (org-glance-cache--poll-change-log graph)
+            (should (org-glance-cache:headline graph "restored"))
+            (should (= (file-attribute-size (file-attributes file))
+                       (org-glance-change-log-test--offset graph)))))))))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-missing ()
+  (org-glance-change-log-test--recover-segment 'missing))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-short ()
+  (org-glance-change-log-test--recover-segment 'short))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-replaced ()
+  (org-glance-change-log-test--recover-segment 'replaced))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-regrown ()
+  (org-glance-change-log-test--recover-segment 'regrown))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-missed ()
+  "Recover an untouched family without a segment or an editor notification."
+  (let ((org-glance-graph:list (make-hash-table :test #'equal)))
+    (org-glance-change-log-test--pilot (graph t)
+      (org-glance-version:write-snapshot
+       (org-glance-graph:headline-data-path graph "quiet") "quiet" nil "peer"
+       (org-glance-test:org-with-id "* Unannounced" "quiet"))
+      (should-not (org-glance-change-log:capture root))
+      (org-glance-change-log-test--safety-tick graph)
+      (should (equal "Unannounced" (org-glance-headline-metadata:title
+                                    (org-glance-cache:headline graph "quiet"))))
+      (org-glance-change-log-test--safety-tick graph)
+      (should-not (org-glance-change-log:capture root)))))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-invalid-offset ()
+  "Leave damaged segment bytes alone between consecutive fast polls."
+  (org-glance-change-log-test--pilot (graph t)
+    (let* ((id "cursor")
+           (event (org-glance-version:write-snapshot
+                   (org-glance-graph:headline-data-path graph id) id nil "peer"
+                   (org-glance-test:org-with-id "* First" id)))
+           (put (org-glance-change-log:encode "put" id (org-glance-version:id event)))
+           (file (org-glance-change-log-test--peer-file graph))
+           (read (symbol-function 'org-glance-change-log:read-segment)))
+      (make-directory (file-name-directory file) t)
+      (f-write-bytes put file)
+      (org-glance-cache--poll-change-log graph)
+      (dolist (bytes (list (substring put 0 -1) (concat " " put)))
+        (f-write-bytes bytes file)
+        (org-glance-cache--poll-change-log graph)
+        (let ((reads 0))
+          (cl-letf (((symbol-function 'org-glance-change-log:read-segment)
+                     (lambda (&rest args) (cl-incf reads) (apply read args))))
+            (dotimes (_ 3) (org-glance-cache--poll-change-log graph)))
+          (should (zerop reads)))
+        (should (= (length put) (org-glance-change-log-test--offset graph))))
+      (f-write-bytes (concat put put) file)
+      (org-glance-cache--poll-change-log graph)
+      (should (= (* 2 (length put)) (org-glance-change-log-test--offset graph))))))
+
+(ert-deftest org-glance-change-log-wire-pilot-safety-throttle ()
+  "Honor recent failure and cancellation before queuing a routine census."
+  (let ((org-glance-graph:list (make-hash-table :test #'equal)))
+    (org-glance-change-log-test--pilot (graph t)
+      (org-glance-cache--inventory-tick)
+      (should-not (gethash graph org-glance-cache--refresh-processes))
+      (dolist (table (list org-glance-cache--refresh-failed-at
+                           org-glance-cache--refresh-cancelled-at))
+        (puthash graph (- (float-time) org-glance-cache-refresh-interval)
+                 org-glance-cache--refresh-requested-at)
+        (puthash graph (float-time) table)
+        (org-glance-cache--inventory-tick)
+        (should-not (gethash graph org-glance-cache--refresh-processes))
+        (remhash graph table))
+      (org-glance-cache--inventory-tick)
+      (org-glance-test:await-cache-worker graph))))
+
 (ert-deftest org-glance-change-log-wire-pilot-worker-refreshes-editors ()
   "Reload clean editors after worker recovery and preserve local drafts."
   (org-glance-change-log-test--pilot (graph t)
@@ -599,8 +727,9 @@
               (org-glance-version:write-snapshot
                dir id (list (org-glance-version:id leaf)) "peer"
                (org-glance-test:org-with-id "* After" id))))
-          (org-glance-cache:refresh-async graph t)
-          (org-glance-test:await-cache-worker graph)
+          (let ((org-glance-graph:list (make-hash-table :test #'equal)))
+            (puthash (org-glance-graph:directory graph) graph org-glance-graph:list)
+            (org-glance-change-log-test--safety-tick graph))
           (should (buffer-modified-p))
           (should (equal text (buffer-string)))))
       (should (string-match-p "After" (buffer-string)))

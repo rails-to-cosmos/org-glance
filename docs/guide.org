@@ -418,6 +418,8 @@ If another process commits during reconciliation, the worker discards the
 stale result and starts from the new generation, up to three attempts.
 The change-log pilot uses the same budget when a concurrent save invalidates
 the source proof or an outstanding cache rebuild request races publication.
+The pilot also runs a source census on the normal refresh interval.
+The census recovers edits whose notices go missing or whose segments are replaced.
 Repeated conflicts can mean that another Emacs daemon is refreshing the
 same graph. Check that all sessions use the same release and delivery mode.
 

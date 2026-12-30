@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.73.3.0.20261230.1
+
+** Fixed
+
+- The =org-glance-change-log-pilot-directory= background census recovers missed notices and replaced segments while preserving committed offsets.
+
 * 1.73.3.0.20261230.0
 
 ** Fixed

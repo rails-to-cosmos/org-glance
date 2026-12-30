@@ -84,6 +84,11 @@
              (t 'malformed)))
         (json-error 'malformed)))))
 
+(defun org-glance-change-log--offset-valid-p (raw offset)
+  "Return non-nil if OFFSET is a record boundary in unibyte RAW."
+  (and (<= 0 offset (length raw))
+       (or (zerop offset) (= (aref raw (1- offset)) ?\n))))
+
 (defun org-glance-change-log:scan (raw offset)
   "Scan unibyte segment RAW from byte OFFSET.
 Return a plist with :offset, :records and :blocked.  Each record starts
@@ -95,8 +100,7 @@ with its ending byte offset.  Stop at the first unreadable record."
     (cond
      ((> size org-glance-change-log:segment-limit)
       (setq blocked 'segment-too-large))
-     ((or (< offset 0) (> offset size)
-          (and (> offset 0) (/= (aref raw (1- offset)) ?\n)))
+     ((not (org-glance-change-log--offset-valid-p raw offset))
       (setq blocked 'invalid-offset))
      (t
       (while (and (< offset size) (not blocked))

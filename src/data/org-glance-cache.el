@@ -1954,7 +1954,7 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
 
 (defvar org-glance-cache--change-log-settled
   (make-hash-table :test #'eq :weakness 'key)
-  "Fully consumed pilot segment identities by graph.")
+  "Pilot segment stamps that need changed bytes before another fast poll.")
 
 (defun org-glance-cache--reset-change-log-state (graph)
   "Discard settled identities and retire GRAPH's writers after a cache reset."
@@ -3280,7 +3280,7 @@ Return the number of families folded."
 
 (defvar org-glance-cache--refresh-requested-at
   (make-hash-table :test #'eq :weakness 'key)
-  "Time of the latest queued cache refresh for each live graph.")
+  "Time of each graph's latest routine request or successful pilot verification.")
 
 (defvar org-glance-cache--refresh-cancelled-at
   (make-hash-table :test #'eq :weakness 'key)
@@ -3448,12 +3448,15 @@ Check TICKET for cancellation and report progress every STEP families."
       (remhash graph org-glance-cache--refresh-failed-at)
       (remhash graph org-glance-cache--refresh-cancelled-at)
       (org-glance-config:refresh graph)
-      (let ((stamp (org-glance-cache--refresh-stamp graph)))
+      (let ((stamp (org-glance-cache--refresh-stamp graph))
+            (pilot (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
+        (when pilot
+          (puthash graph (float-time) org-glance-cache--refresh-requested-at))
         (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
           (puthash graph stamp org-glance-cache--refresh-observations)
           (remhash graph org-glance-cache--inventory-directory-proofs)
           (remhash graph org-glance-cache--change-log-settled)
-          (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+          (if pilot
               (org-glance-cache--notify-change-log graph :structural)
             (org-glance-graph--notify-commit graph :structural))))
       (message "org-glance: cache reconciliation process complete"))
@@ -3621,7 +3624,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
               (let* ((bytes (org-glance-change-log:read-segment file stamp ancestors))
                      (end (org-glance-cache:consume-log-segment
                            graph key bytes (lambda (id) (cl-pushnew id changed :test #'equal)))))
-                (when (= (or end 0) (length bytes))
+                (when (or (= (or end 0) (length bytes))
+                          (not (org-glance-change-log--offset-valid-p bytes (or end 0))))
                   (puthash key stamp held)))))))
       (when changed
         (org-glance-cache--notify-change-log graph changed)))))
@@ -3642,7 +3646,9 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
   (let ((root (org-glance-graph:directory graph)))
     (when (org-glance-change-log:pilot-p root)
       (if org-glance-cache--refresh-synchronously
-          (org-glance-cache--verify-change-log graph)
+          (progn
+            (org-glance-cache--verify-change-log graph)
+            (puthash graph (float-time) org-glance-cache--refresh-requested-at))
         (org-glance-cache:refresh-async graph t))
       (when (timerp org-glance-cache--change-log-timer)
         (cancel-timer org-glance-cache--change-log-timer))
@@ -3669,11 +3675,12 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
    (lambda (_directory graph)
      (condition-case err
          (when (and (not (memq graph org-glance-cache--schema-repairs))
-                    (file-directory-p (org-glance-graph:directory graph))
-                    (not (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
-           (org-glance-config:refresh graph)
-           (org-glance-cache:refresh-async
-            graph (org-glance-graph--external-pending-p graph)))
+                    (file-directory-p (org-glance-graph:directory graph)))
+           (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+               (org-glance-cache:refresh-async graph)
+             (org-glance-config:refresh graph)
+             (org-glance-cache:refresh-async
+              graph (org-glance-graph--external-pending-p graph))))
        (error (message "org-glance: inventory reconciliation skipped: %S" err))))
    org-glance-graph:list))
 

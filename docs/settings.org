@@ -87,8 +87,10 @@ delivery. Restart Emacs after changing the option.
 
 By default, Glance's managed =set-title= publishes a change-log =put=.
 On the selected pilot graph, org-glance follows the change log and bypasses
-legacy external notification polling and periodic inventory reconciliation.
+legacy external notification polling.
 On open, a batch Emacs verifies the graph and its saved segment positions.
+The inventory timer queues the same worker after
+=org-glance-cache-refresh-interval= to reconcile edits with missing notices.
 You can use committed rows while it runs. The timer begins consuming new
 notices after verification succeeds. Check =M-x org-glance-cache-status=
 for progress and see [[file:guide.org][the guide]] for cancellation and retries.
