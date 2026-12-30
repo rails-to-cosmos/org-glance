@@ -800,5 +800,39 @@
             (should (equal (org-glance-change-log:encode "put" "retry" event)
                            (f-read-bytes (car files))))))))))
 
+(ert-deftest org-glance-change-log-wire-census-preserves-admitted-damage ()
+  "Keep admitted recovery visible, holding the notice until its payload arrives."
+  (org-glance-test:with-graph graph
+    (let* ((id "damage")
+           (family (org-glance-graph:headline-data-path graph id))
+           (snapshot (lambda (title parents)
+                       (org-glance-version:id
+                        (org-glance-version:write-snapshot
+                         family id parents "peer" (org-glance-test:org-with-id title id)))))
+           (child (funcall snapshot "* Later" (list (funcall snapshot "* Earlier" nil))))
+           (file (org-glance-version:data-file family child))
+           (payload (f-read-bytes file))
+           (key "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl")
+           (put (org-glance-change-log:encode "put" id child))
+           (capture (lambda () (list (cons key put)))))
+      (delete-file file)
+      (org-glance-cache:close-readers graph)
+      (delete-file (org-glance-cache:path graph))
+      (dolist (census '(org-glance-cache:bootstrap-log-cache
+                        org-glance-cache:reconcile-log-cache
+                        org-glance-cache:reconcile-log-cache))
+        (funcall census graph capture)
+        (let ((row (org-glance-cache:headline graph id)))
+          (should row)
+          (should (equal "missing" (org-glance-headline-metadata:recovery row))))
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (should (equal 0 (org-glance-cache:log-cursor db key)))))
+      (f-write-bytes payload file)
+      (org-glance-cache:reconcile-log-cache graph capture)
+      (should (equal "Later" (org-glance-headline-metadata:title
+                              (org-glance-cache:headline graph id))))
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (should (equal (length put) (org-glance-cache:log-cursor db key)))))))
+
 (provide 'test-change-log)
 ;;; test-change-log.el ends here

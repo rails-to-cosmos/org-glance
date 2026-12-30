@@ -85,6 +85,7 @@
   (load "test/test-property-index.el")
   (load "test/test-relations.el")
   (load "test/test-migrate.el")
+  (load "test/test-store-import.el")
   (load "test/test-material.el")
   (load "test/test-material-virtual.el")
   (load "test/test-clipboard.el")

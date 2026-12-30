@@ -1179,6 +1179,9 @@ three saves per fixture. Baseline:
     Classification-enabled maintenance retains writer heading overrides only with a prior exact-source receipt and unchanged parsed heading facts.
     Checkpoint recovery verifies exact projected payload bytes under the recorded heading receipt mode.
 
+- =store-import-= acceptance cases verify physical WAL ordering, unread EXTERNAL deletions, exact admitted History, a disputed cursor, read-only preview and interrupted retry with the reserved event identity.
+- =census-preserves-admitted-damage= verifies warm recovery visibility for the identical admitted missing Snapshot while its pending offset waits.
+
 - =storage-adoption-is-idempotent-and-preserves-canonical-bytes= verifies layout 0→1, missing-step refusal, retry and unchanged MANIFEST/event bytes.
 - =storage-refuses-future-canonical-formats= refuses newer store markers, MANIFESTs and event envelopes before canonical publication.
 - =cache-schema-upgrade-preserves-evidence-and-retries-atomically= verifies failed-stage rollback and a successful 11→12 retry with unchanged admitted event envelopes.

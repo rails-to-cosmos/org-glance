@@ -391,6 +391,15 @@ shared user configuration outside the graph is bound by its content hash, so
 it can live at a different path on the machine that loads the checkpoint.
 Checkpoints bind the store and cache versions separately.
 
+** Prepare a stopped legacy store copy
+
+Stop both clients and all writers, including sync jobs. Keep a restorable copy
+of the graph, including both data roots, private cache databases and their
+SQLite WAL files, portable checkpoints, the compatibility WAL and MANIFEST,
+EXTERNAL streams and cursors, and the task journal.
+Run the importer on a second disposable copy.
+See the [[file:system-design/2026-12-16-one-change-log-system-design.md][offline import walkthrough]] for preview, retry and cold verification.
+
 ** Repair commands
 
 Everything derived rebuilds from the org files, so these are safe to run at any time:

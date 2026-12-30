@@ -321,6 +321,117 @@ In the Glance checkout, run the disposable [paired process exercise](https://git
 GLANCE_BIN="$(cabal list-bin exe:glance)" OG_HOME=/path/to/org-glance node test/interop/change-log-title.mjs
 ```
 
+## Prepare an existing store copy
+
+The first migration rehearsal uses org-glance `6c26ccb` and Glance
+`aa42006c` as legacy writers. Use the same supported store formats and cache
+event columns on a stopped copy. Abort on a missing admitted event or disputed
+source and recover the original bytes before proceeding.
+
+1. Stop both clients, editors that can save to the graph, and sync writers.
+   Back up the entire graph, including `.org-glance/local/data`, SQLite
+   databases and their WAL files, portable checkpoints, `meta/MANIFEST`, listed
+   compatibility WAL segments, EXTERNAL generations and cursors, and the
+   completion and operation journals. Verify the backup can be restored.
+   Use a separate working copy with enough free space for both private SQLite
+   files and their WALs in a temporary directory, plus the receipt and each
+   new event in the graph. The importer accepts files in a stopped, local copy.
+2. In the candidate org-glance checkout, preview the working copy. Review
+   every reported headline ID before applying to the same copy.
+
+   ```sh
+   eask exec emacs -Q --batch -L . -L src/data -L src/view \
+     --eval '(setq load-prefer-newer t)' -l org-glance-store-import \
+     -f org-glance-store-import:batch "$COPY"
+   eask exec emacs -Q --batch -L . -L src/data -L src/view \
+     --eval '(setq load-prefer-newer t)' -l org-glance-store-import \
+     -f org-glance-store-import:batch "$COPY" --apply
+   ```
+
+3. Reapply on the stopped copy after an interrupted run. The receipt at
+   `.org-glance/meta/legacy-store-import.json` binds source evidence and the
+   prepared event IDs before any event publication. The importer verifies
+   each already-published envelope and reuses the saved ID for outstanding
+   work. A matching hidden staging directory left by an interrupted event
+   write can stay in place while the importer publishes the reserved event.
+   If an abruptly terminated process left an empty
+   `legacy-store-import.json.lock` directory beside the receipt, confirm both
+   clients and every importer are stopped and remove that empty directory
+   with `rmdir` before retrying. Keep the receipt and any published events.
+   After an out-of-space error, restore free space and retry on the same
+   stopped copy. For a changed or unverified input, restore the backup to a
+   fresh copy and resolve the reported discrepancy first.
+4. Save the verification report and retain both original private databases
+   and their WALs. After evidence import and backup, set the two disposable
+   cache generations aside. Use ordinary org-glance refresh with the pilot
+   directory unset to drain legacy EXTERNAL records, then bootstrap the pilot
+   and Glance at the working copy's canonical path. Private source paths are
+   bound to the old location, so a warm open of a relocated database can hide
+   recovery while the path proof is unresolved. Each new private cache
+   establishes its own offsets.
+5. On separate cold copies, verify each imported deletion has one current
+   Tombstone with the reserved ID. Compare existing event IDs, parents,
+   conflicting Leaves, visible recovery state, current rows, and unknown IDs
+   on both clients. Run normal refresh and catch-up. Before cutover, a failed
+   rehearsal can be rolled back by discarding the working copy and restoring
+   the verified backup.
+
+Use the current graph for rollback after new writes. Stop both clients,
+back up that graph, then disable the Emacs pilot selection and enable Glance
+legacy delivery with `GLANCE_LEGACY_DELIVERY=1` on the updated clients.
+Reconcile from the intact current source and History and check that every
+post-cutover Snapshot and Tombstone remains visible. Keep both compatibility
+frontiers and the updated private evidence during the rollback window.
+Restoring only the pre-import backup would omit later writes.
+The rehearsal with org-glance `6c26ccb` and Glance `aa42006c` preserves
+new edits and deletions under legacy delivery. Both older clients can hide a
+previously admitted missing-payload recovery row on subsequent warm opens.
+Use the updated clients when verifying recovery visibility in rollback.
+
+| Rehearsal | Store and delivery | Check |
+| --- | --- | --- |
+| Legacy baseline | org-glance `6c26ccb` and Glance `aa42006c` populate the stopped fixture | Capture original WAL/EXTERNAL, source, checkpoint and private evidence before changing the copy. |
+| Offline preparation | Updated importer, no clients running | Preview is read-only. Apply publishes each attested legacy-only deletion once, including after an interrupted receipt. |
+| Cold and warm verification | Updated clients on the imported copy, with private caches rebuilt after evidence capture | Retain History and distinguish deletion from unknown. Show admitted missing recovery on warm and cold opens. Hold unresolved offsets. |
+| Legacy delivery rollback | Updated clients on the latest post-write graph, with legacy delivery enabled | Keep new edits and deletions visible. Preserve both frontiers and the private evidence. The older writer pair provides a separate compatibility control for those writes. |
+
+An initial tmpfs trial with 1,008 families took 8.474 seconds for preview and
+15.977 seconds for apply. The sampled logical bytes across the working
+copy and scratch files rose from 12,508,699 to a peak of 20,757,787.
+Budget for the stopped backup, the working copy and temporary copies of
+the SQLite inputs. The measured peak covers the working copy and scratch
+files in this trial. Larger databases or uncheckpointed SQLite WAL files
+need additional space.
+
+Suppose the ordered WAL ends with a deletion of `onlywal` whose source was
+removed by an older writer. Its lower sequence number has no ordering effect.
+The importer rechecks both roots, both available private databases and retained
+checkpoints to rule out an authored file or missing admitted History.
+A pending EXTERNAL deletion can also finish a known legacy WAL family.
+The receipt records the attesting file, its digest and the WAL record ordinal
+or the EXTERNAL byte position. The new `org-glance-legacy-import` Tombstone
+has the assigned publication ID and time and no parents. Both cold readers can
+then tell `onlywal` from an unknown ID. A WAL compaction that already dropped
+the only deletion record leaves no fact to recover from source absence.
+
+An existing Tombstone, readable legacy root or admitted Snapshot with its
+missing payload retains its original identity and source state. An older
+checkpoint adds evidence for events it had already admitted, while later
+source History can still add descendants. A residual authored file for a
+deleted ID, disagreement about its physical owner, or a missing admitted
+envelope stops verification before any publication. A live WAL headline
+requires recoverable source or an attested pending deletion. The EXTERNAL
+cursor requires a decimal byte offset, boundary and matching digests.
+WAL, EXTERNAL cursors,
+checkpoints and the original private caches remain available for independent
+checks and rollback.
+
+A warm Emacs pilot census also retains the recovery row for an already
+admitted missing current Snapshot if the current event, location and
+complete envelope set still match. The pending notice waits for its
+payload. A previously readable source that disappears loses its visible
+projection while the accepted event identities remain private.
+
 ## Measurements
 
 macOS arm64, Emacs 31.2, SQLite 3.54. Median timings cover explicit cache

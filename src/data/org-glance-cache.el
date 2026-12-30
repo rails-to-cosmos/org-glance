@@ -1269,7 +1269,8 @@ A nil LEAF in the result denotes metadata-only recovery."
         (list (cons nil "recovery")))))
 
 (cl-defstruct org-glance-cache--family-plan
-  id inventory admitted fingerprint statements readable-p split-observation split-events relay)
+  id inventory admitted fingerprint statements readable-p missing-current
+  split-observation split-events relay)
 
 (defun org-glance-cache--relay-source (candidates payloads)
   "Return a compatibility-fold disposition for CANDIDATES and PAYLOADS."
@@ -1429,6 +1430,10 @@ When provided, fill EVENT-INDEX with event IDs and decoded envelopes."
      :statements (nreverse statements)
      :split-observation (and split observation) :split-events (and split event-index)
      :relay (and relay inventory (org-glance-cache--relay-source candidates payloads))
+     :missing-current
+     (when (and event-index (equal state "damaged")
+                (equal "missing" (car (gethash current payload-observations))))
+       (cons current (org-glance-version:source-path sole)))
      :readable-p
      (and event-index
           (cl-every (lambda (candidate)
@@ -3102,6 +3107,19 @@ DELETED identifies a verified projection whose sole candidate is a Tombstone."
                                      history :leaves (org-glance-version-observation:leaves observation)))
                           (org-glance-version--observation-current-p observation t))))))))))
 
+(defun org-glance-cache--census-keeps-missing-p (db plan accepted)
+  "Check whether PLAN keeps DB's existing recovery for ACCEPTED History."
+  (when-let* ((missing (org-glance-cache--family-plan-missing-current plan))
+              ((= (hash-table-count accepted)
+                  (length (org-glance-cache--family-plan-admitted plan)))))
+    (sqlite-select
+     db
+     "SELECT 1 FROM headline_family AS f JOIN headline_payload_observation AS p
+      ON p.logical_id=f.logical_id AND p.event_id=f.current_version_id
+      WHERE f.logical_id=? AND f.current_version_id=? AND p.path=? AND p.payload_state='missing'
+      AND f.state='damaged' AND f.verified=1 AND f.reconciled_epoch IS NOT NULL"
+     (vector (org-glance-cache--family-plan-id plan) (car missing) (cdr missing)))))
+
 (defun org-glance-cache--project-census-family (db graph family evidence)
   "Project FAMILY or retain its last accepted EVIDENCE without current proof."
   (pcase-let* ((`(,id . ,inventory) family)
@@ -3117,7 +3135,8 @@ DELETED identifies a verified projection whose sole candidate is a Tombstone."
                        (events (make-hash-table :test #'equal))
                        (plan (org-glance-cache--prepare-family
                               graph id nil :observation observation :event-index events)))
-                  (when (and (org-glance-cache--family-plan-readable-p plan)
+                  (when (and (or (org-glance-cache--family-plan-readable-p plan)
+                                 (org-glance-cache--census-keeps-missing-p db plan accepted))
                              (null (cl-set-exclusive-or
                                     (org-glance-cache--family-plan-inventory plan)
                                     (org-glance-cache--family-plan-admitted plan)

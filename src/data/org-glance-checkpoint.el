@@ -798,6 +798,25 @@ SELECT record FROM org_headline WHERE id IN (SELECT id FROM local) OR EXISTS (
 (defconst org-glance-checkpoint--sources-changed-message
   "org-glance: checkpoint sources changed before publication")
 
+(defun org-glance-checkpoint--read-artifact (graph descriptor)
+  "Decode the exact immutable artifact named by DESCRIPTOR in GRAPH."
+  (let* ((artifact-spec (plist-get descriptor :artifact))
+         (digest (plist-get artifact-spec :sha256))
+         (_ (unless (and (stringp digest)
+                         (string-match-p "\\`[0-9a-f]\\{64\\}\\'" digest))
+              (error "Org-glance: invalid checkpoint artifact identity")))
+         (path (org-glance-checkpoint--object-path graph digest))
+         (object-bytes (org-glance-checkpoint--read-bytes path)))
+    (unless (and (equal "gzip" (plist-get artifact-spec :codec))
+                 (= (length object-bytes) (plist-get artifact-spec :bytes))
+                 (equal digest (secure-hash 'sha256 object-bytes)))
+      (error "org-glance: checkpoint artifact digest mismatch: %s" path))
+    (let ((bytes (org-glance-checkpoint--decompress object-bytes)))
+      (unless (and (= (length bytes) (plist-get artifact-spec :logicalBytes))
+                   (equal (secure-hash 'sha256 bytes) (plist-get artifact-spec :logicalSha256)))
+        (error "Org-glance: checkpoint logical artifact mismatch"))
+      (org-glance-checkpoint--decode bytes))))
+
 ;;;###autoload
 (cl-defun org-glance-checkpoint:hydrate
     (&optional (graph (org-glance-ensure-init))
@@ -810,23 +829,8 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
          (kind (car selection))
          (descriptor (cadr selection))
          (receipt (nth 2 selection))
-         (artifact-spec (plist-get descriptor :artifact))
-         (digest (plist-get artifact-spec :sha256))
-         (path (org-glance-checkpoint--object-path graph digest))
-         (object-bytes (org-glance-checkpoint--read-bytes path)))
-    (unless (and (equal "gzip" (plist-get artifact-spec :codec))
-                 (= (length object-bytes) (plist-get artifact-spec :bytes))
-                 (equal digest (secure-hash 'sha256 object-bytes)))
-      (error "org-glance: checkpoint artifact digest mismatch: %s" path))
-    (let* ((bytes (org-glance-checkpoint--decompress object-bytes))
-           (_ (unless (and
-                       (= (length bytes)
-                          (plist-get artifact-spec :logicalBytes))
-                       (equal (secure-hash 'sha256 bytes)
-                              (plist-get artifact-spec :logicalSha256)))
-                (error "org-glance: checkpoint logical artifact mismatch")))
-           (artifact (org-glance-checkpoint--decode bytes))
-           (_ (org-glance-checkpoint--check-source
+         (artifact (org-glance-checkpoint--read-artifact graph descriptor)))
+    (let* ((_ (org-glance-checkpoint--check-source
                graph (plist-get artifact :tables)
                (plist-get (plist-get descriptor :source) :files)))
            (rows
@@ -842,7 +846,7 @@ Signal when neither an exact nor an append-only-tail checkpoint exists."
                          (error "%s" org-glance-checkpoint--sources-changed-message))))))
               (org-glance-checkpoint--hydrate-staged
                graph artifact
-               (plist-get artifact-spec :rows)))))
+               (plist-get (plist-get descriptor :artifact) :rows)))))
       (org-glance-graph--invalidate-cache graph)
       (when (and (eq kind 'tail) reconcile-tail)
         (org-glance-cache:refresh graph))

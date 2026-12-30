@@ -5,6 +5,16 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.74.0.0.20261230.0
+
+** Added
+
+- =org-glance-store-import:batch= previews and imports attested legacy deletions on stopped store copies while preserving existing History and compatibility files.
+
+** Fixed
+
+- =org-glance-change-log-pilot-directory= warm censuses preserve previously admitted missing-payload recovery for unchanged History.
+
 * 1.73.3.0.20261230.1
 
 ** Fixed
