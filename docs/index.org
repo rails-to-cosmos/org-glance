@@ -10,6 +10,7 @@ until implementation, then rename to =….done.org=. Older proposals use Markdow
 
 [[file:system-design/][System design walkthroughs]] explain how implemented features work.
 
+- [[file:system-design/2026-12-31-ert-suite-discovery.md][Finding ordinary ERT suites]]
 - [[file:system-design/2026-12-31-cache-reconciliation.md][Retrying incomplete families during cache reconciliation]]
 - [[file:system-design/2026-12-23-headline-snapshot-retention-system-design.md][Saving and restoring a retained Snapshot]]
 - [[file:system-design/2026-12-22-cache-rebuild-epoch.md][Applying a graph-wide cache rebuild request]]
@@ -65,6 +66,8 @@ With =straight.el= (also needs recipes for [[https://github.com/rails-to-cosmos/
 * Done
 
 Newest first.
+
+- [[file:proposals/2026-11-08-generalize-ert-suite-discovery.done.org][Discover ERT suites from their filenames]] — new ordinary suites join the test command automatically.
 
 - [[file:proposals/2026-11-20-conflict-resolution-on-open.done.org][Resolve headline conflicts on open]] — exact branch selection, editable resolution and external-publication view refresh.
 
@@ -176,7 +179,6 @@ Each is part of the [[file:proposals/2026-07-06-performance-audit.org][performan
 
 * Proposed — generalization / refactor
 
-- [[file:proposals/2026-11-08-generalize-ert-suite-discovery.proposed.org][Discover ERT suites from their filenames]] — new suites join the gate automatically.
 - [[file:proposals/2026-07-27-generalize-table-action-table.proposed.org][One action table behind the table's keys and handlers]].
 - [[file:proposals/2026-07-27-generalize-table-column-table.proposed.org][One column table behind the spec, the cells and editability]].
 - [[file:proposals/2026-07-27-generalize-view-scaffold.proposed.org][The shared view scaffold, actually shared]].

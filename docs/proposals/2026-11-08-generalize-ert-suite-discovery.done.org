@@ -1,0 +1,32 @@
+#+TITLE: Discover ERT suites from their filenames
+#+DATE: 2026-11-08
+#+STATUS: done
+
+* Outcome — 2026-12-31
+
+The ordinary [[file:../../Eask][Eask command]] loads the shared helper once and discovers top-level =test-*.el= files in filename order.
+The configuration fixture adapter loads before the suites that require it.
+Files ending in =-interop.el= belong to the separate paired test command.
+The [[file:../system-design/2026-12-31-ert-suite-discovery.md][walkthrough]] traces a new suite through discovery and the ordinary test run.
+
+* Verification
+
+Fresh Eask processes registered identical inventories before and after the change, with 1,135 ordinary tests and 76 selected wire tests.
+Loading every matching file would also register the 32 paired-only fixture tests in the ordinary command.
+A temporary new ordinary suite added exactly one name and made the command fail on that test.
+The change replaced 34 manual load lines with six discovery lines.
+Each new ordinary suite now takes one file and saves one registration edit.
+
+* Original pattern
+
+When this proposal was written, the test command listed 29 suites manually and the ordinary inventory contained 760 tests.
+The performance work added both =test/test-bench.el= and its Eask registration.
+Without a registration edit, a new suite could miss the gate silently.
+
+- =Eask:67–96= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/Eask#L67][commit 1dd416f]]) records the original manual inventory.
+- =test/test-bench.el:1= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/test/test-bench.el#L1][commit 1dd416f]]) was the newest registered suite.
+- =test/test-config-env.el:1= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/test/test-config-env.el#L1][commit 1dd416f]]) also matched the convention and defined only its fixture adapter.
+
+* Existing precedent
+
+=tools/bench.py:46–54= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/tools/bench.py#L46][commit 1dd416f]]) discovers benchmark libraries and production compilation sources by filename.

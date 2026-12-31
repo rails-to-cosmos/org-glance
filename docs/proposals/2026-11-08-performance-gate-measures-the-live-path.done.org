@@ -324,7 +324,7 @@ Three read-only reviewers found one untracked follow-up:
 
 | Rank | Proposal | Impact | Safety | LOC now | LOC per suite |
 |------+----------+--------+--------+---------+---------------|
-| 1 | [[file:2026-11-08-generalize-ert-suite-discovery.proposed.org][ERT suite discovery]] | Medium | High | +3/−29 | −1 |
+| 1 | [[file:2026-11-08-generalize-ert-suite-discovery.done.org][ERT suite discovery]] | Medium | High | +3/−29 | −1 |
 
 It removes the unenforced Eask registration step for new suite files. Its first
 step is helper-first filename discovery with an added-suite canary and a

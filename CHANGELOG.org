@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.74.1.0.20261231.1
+
+** Fixed
+
+- =eask run command test= discovers new top-level ERT suites automatically.
+
 * 1.74.1.0.20261231.0
 
 ** Fixed
