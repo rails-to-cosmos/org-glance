@@ -521,6 +521,7 @@ ID and SOURCE-DIGEST identify the source.  Verify PROJECTION when present."
                                                 (writer (system-name)))
   "Seal GRAPH's verified projection as an immutable checkpoint by WRITER."
   (interactive)
+  (org-glance-graph--require-current graph)
   (unless (org-glance-cache--inventory-proof-current-p graph)
     (error "%s" org-glance-cache:checkpoint-inventory-required-message))
   (let* ((configuration (org-glance-config:snapshot graph))
@@ -824,6 +825,7 @@ SELECT record FROM org_headline WHERE id IN (SELECT id FROM local) OR EXISTS (
   "Hydrate GRAPH from its unique compatible portable checkpoint.
 Signal when neither an exact nor an append-only-tail checkpoint exists."
   (interactive)
+  (org-glance-graph--require-current graph)
   (let* ((selection (or (org-glance-checkpoint--select graph)
                         (error "org-glance: no checkpoint matches current sources")))
          (kind (car selection))

@@ -110,6 +110,9 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
 (defvar org-glance-cache--worker-ticket nil
   "Temporary file whose removal requests cancellation of this worker.")
 
+(defvar org-glance-cache--worker-directory nil
+  "Canonical graph directory of the current automatic worker.")
+
 (defconst org-glance-cache--cancel-poll-seconds 0.2
   "Minimum seconds between cancellation checks inside a family loop.")
 
@@ -126,7 +129,10 @@ AND json_extract(%s,'$.id')=headline_projection.logical_id END"
   "Quit the worker when the caller has withdrawn its ticket."
   (when (and org-glance-cache--worker-ticket
              (not (file-exists-p org-glance-cache--worker-ticket)))
-    (signal 'quit nil)))
+    (signal 'quit nil))
+  (when (and org-glance-cache--worker-directory org-glance-session--inherited-id
+             (not (org-glance-session:current-p org-glance-cache--worker-directory)))
+    (signal 'org-glance-session-displaced (list org-glance-cache--worker-directory))))
 
 (defvar org-glance-cache-classify-on-read t
   "When non-nil, classify committed heading receipts using current settings.")
@@ -369,6 +375,7 @@ arguments in the same immediate transaction."
 Return the committed offset, or nil when no offset has been committed.
 Stop at the first unreadable record or unresolved family observation.
 Call COMMITTED with each family ID after its rows and offset commit."
+  (org-glance-graph--require-current graph)
   (org-glance-cache--require-log-segment segment)
   (org-glance-cache--with-db
    graph
@@ -480,7 +487,8 @@ Resolve an old moved put during BOOTSTRAP."
               (unless (and (equal '((1)) (sqlite-select db "SELECT verified FROM headline_family WHERE logical_id=?" (vector id)))
                            (cl-every (lambda (snapshot)
                                        (sqlite-select db "SELECT 1 FROM headline_payload_observation WHERE logical_id=? AND event_id=? AND payload_state IN ('available','purged')" (vector id snapshot)))
-                                     snapshots))
+                                     snapshots)
+                           (org-glance-session:current-p (org-glance-graph:directory graph) :retry t))
                 (throw 'held nil))))
            t))))))
 
@@ -736,9 +744,12 @@ ENUMERATED marks a location obtained from exact directory entries."
   "Call FN against GRAPH's committed cache, migrating an old schema once.
 CONFIGURATION-INDEPENDENT permits maintenance probes without queuing refresh.
 CLASSIFY permits read-time heading classification when enabled."
+  (org-glance-session:read-current-p (org-glance-graph:directory graph))
   (condition-case nil
       (org-glance-cache--read-db-once graph fn configuration-independent classify)
     (org-glance-cache-schema-stale
+     (unless (org-glance-session:current-p (org-glance-graph:directory graph) :retry t)
+       (cl-return-from org-glance-cache--read-db nil))
      (when (memq graph org-glance-cache--schema-repairs)
        (user-error "Cache schema remained incompatible after automatic migration"))
      (message "org-glance: preparing headline index; waiting for reconciliation...")
@@ -1459,6 +1470,12 @@ With GRAPH, also recheck both storage authorities."
                    (org-glance-version--observation-current-p observation t))
         (user-error "Split family source changed for headline %s" id)))))
 
+(cl-defun org-glance-cache--complete-family-inventory-p
+    (&key inventory admitted retained)
+  "Check that INVENTORY admits every event and still contains RETAINED IDs."
+  (and (null (cl-set-exclusive-or inventory admitted :test #'equal))
+       (null (cl-set-difference retained inventory :test #'equal))))
+
 (cl-defun org-glance-cache--apply-family (db plan)
   "Publish prepared family PLAN to DB after checking its retained events."
   (let* ((id (org-glance-cache--family-plan-id plan))
@@ -1478,10 +1495,9 @@ With GRAPH, also recheck both storage authorities."
                                  (equal envelope (gethash event split-events)))
                                rows)))
       (user-error "Split family history changed for headline %s" id))
-    (if (and (null (cl-set-exclusive-or
-                    inventory (org-glance-cache--family-plan-admitted plan)
-                    :test #'equal))
-             (null (cl-set-difference events inventory :test #'equal)))
+    (if (org-glance-cache--complete-family-inventory-p
+         :inventory inventory :admitted (org-glance-cache--family-plan-admitted plan)
+         :retained events)
         (progn
           (org-glance-cache--apply-statements
            db (org-glance-cache--family-plan-statements plan))
@@ -1491,8 +1507,8 @@ With GRAPH, also recheck both storage authorities."
       (let ((proof (org-glance-cache--inventory-proof inventory)))
         (if previous
             (sqlite-execute
-             db "UPDATE headline_family SET reconciled_epoch=?,verified=0 WHERE logical_id=?"
-             (vector proof id))
+             db "UPDATE headline_family SET reconciled_epoch=?,verified=0 WHERE logical_id=? AND (verified<>0 OR reconciled_epoch IS NOT ?)"
+             (vector proof id proof))
           (sqlite-execute
            db "INSERT INTO headline_family(logical_id,state,current_version_id,family_fingerprint,reconciled_epoch,verified,revived) VALUES(?,?,?,?,?,0,0)"
            (vector id "empty" nil
@@ -1807,18 +1823,32 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
                        loaded)))))
     (org-glance-cache--directory-proof-current-p proof)))
 
-(cl-defun org-glance-cache--projection-coherent-p (graph)
-  "Return non-nil when GRAPH's private projection is internally coherent."
-  (= 1
-     (or
-      (org-glance-cache--read-db
+(defun org-glance-cache--projection-repairs (graph)
+  "Return GRAPH's retained IDs, :full for a general fault, or :coherent."
+  (or (org-glance-cache--read-db
        graph
        (lambda (db)
-         (caar
-          (sqlite-select
-           db
-           "SELECT NOT EXISTS (SELECT 1 FROM headline LEFT JOIN headline_family ON headline_family.logical_id=headline.org_id WHERE headline.org_id IS NOT NULL AND headline.id!=headline.org_id AND headline_family.logical_id IS NULL UNION ALL SELECT 1 FROM headline_family WHERE state NOT IN ('deleted','empty') AND (verified!=1 OR NOT EXISTS (SELECT 1 FROM headline_projection WHERE headline_projection.logical_id=headline_family.logical_id AND headline_projection.parser_contract='org-glance:3')))"))) t)
-      0)))
+         (let ((rows
+                (sqlite-select
+                 db
+                 "SELECT NULL FROM headline LEFT JOIN headline_family
+ON headline_family.logical_id=headline.org_id
+WHERE headline.org_id IS NOT NULL AND headline.id!=headline.org_id
+AND headline_family.logical_id IS NULL
+UNION ALL
+SELECT CASE WHEN verified=1 THEN NULL ELSE logical_id END FROM headline_family
+WHERE state NOT IN ('deleted','empty') AND (verified!=1 OR NOT EXISTS (
+SELECT 1 FROM headline_projection WHERE headline_projection.logical_id=headline_family.logical_id
+AND headline_projection.parser_contract='org-glance:3'))")))
+           (cond ((null rows) :coherent)
+                 ((member '(nil) rows) :full)
+                 (t (mapcar #'car rows)))))
+       t)
+      :full))
+
+(defun org-glance-cache--projection-coherent-p (graph)
+  "Return non-nil when GRAPH's private projection is internally coherent."
+  (eq :coherent (org-glance-cache--projection-repairs graph)))
 
 (cl-defun org-glance-cache--directory-proof-current-p (proof)
   "Return non-nil when every directory stamp in PROOF remains current."
@@ -1904,11 +1934,14 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
 (define-error 'org-glance-cache-generation-changed
   "org-glance: live generation changed before publication")
 
-(cl-defun org-glance-cache--publish-on-connection (db stage version hook &optional keep-log-progress log-census)
-  "Publish STAGE on DB if its observed VERSION is unchanged, calling HOOK."
+(cl-defun org-glance-cache--publish-on-connection
+    (db stage version &key hook keep-log-progress log-census verify-owner)
+  "Publish STAGE on DB if its observed VERSION is unchanged.
+Call HOOK before publication and VERIFY-OWNER before writing and committing."
   (org-glance-cache--require-supported-version db)
   (org-glance-cache--validate-stage stage)
   (when hook (funcall hook))
+  (when verify-owner (funcall verify-owner))
   (unless (equal version (caar (sqlite-select db "PRAGMA data_version")))
     (signal 'org-glance-cache-generation-changed nil))
   (when (and (not log-census) org-glance-cache--publication-check)
@@ -1953,7 +1986,8 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
              (error "org-glance: published SQLite foreign-key failure"))
            (when (and (eq log-census 'rebuild) org-glance-cache--publication-check)
              (funcall org-glance-cache--publication-check))
-           (org-glance-cache--check-cancel))))
+           (org-glance-cache--check-cancel)
+           (when verify-owner (funcall verify-owner)))))
     (sqlite-execute db "PRAGMA foreign_keys=ON")
     (sqlite-execute db "DETACH DATABASE cache_stage")))
 
@@ -1970,13 +2004,15 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
 (cl-defun org-glance-cache:publish-staged (live stage &optional hook)
   "Validate STAGE and publish its complete state transactionally into LIVE.
 Call HOOK after validation and before publication when non-nil."
+  (org-glance-session:require-path live)
   (let ((db (sqlite-open live)))
     (unwind-protect
         (progn
           (org-glance-cache--require-supported-version db)
           (org-glance-cache--prepare db)
           (org-glance-cache--publish-on-connection
-           db stage (caar (sqlite-select db "PRAGMA data_version")) hook)
+           db stage (caar (sqlite-select db "PRAGMA data_version"))
+           :hook hook :verify-owner (apply-partially #'org-glance-session:require-path live))
           (maphash (lambda (_ graph)
                      (when (equal (file-truename live)
                                   (file-truename (org-glance-cache:path graph)))
@@ -2022,10 +2058,13 @@ Call HOOK after validation and before publication when non-nil."
 (defvar org-glance-cache--census-keeps-log-progress nil
   "Non-nil while a local census carries its live segment positions.")
 
-(cl-defun org-glance-cache--with-staged-generation (graph thunk &key fresh keep-log-progress log-census)
+(cl-defun org-glance-cache--with-staged-generation
+    (graph thunk &key fresh keep-log-progress log-census publish-if)
   "Build GRAPH's next generation with THUNK, then publish it.
 With FRESH, retain only admitted family recovery evidence from the old cache.
-LOG-CENSUS checks the requested live cache state and copies staged cursors."
+LOG-CENSUS checks the requested live cache state and copies staged cursors.
+When PUBLISH-IF is supplied, publish only if it accepts THUNK's result."
+  (org-glance-graph--require-current graph)
   (if org-glance-cache--staging-path
       (funcall thunk)
     (let* ((org-glance-cache--family-progress-started
@@ -2077,15 +2116,19 @@ LOG-CENSUS checks the requested live cache state and copies staged cursors."
                                          (org-glance-config-file:revision
                                           (org-glance-config-file:read (org-glance-graph:directory graph))))
                             (error "org-glance: configuration changed before publication")))))
-                (org-glance-cache--check-cancel)
-                (org-glance-cache--publish-on-connection
-                 db stage version org-glance-cache--recovery-publication-hook
-                 (and (not log-census) org-glance-cache--census-keeps-log-progress) log-census)
-                (setq published t)
-                (unless (or log-census org-glance-cache--census-keeps-log-progress)
-                  (org-glance-cache--reset-change-log-state graph))
-                (org-glance--with-demoted-errors "org-glance: optional Git proof: %S"
-                  (org-glance-cache--persist-git-proof graph))
+                (when (or (not publish-if) (funcall publish-if result))
+                  (org-glance-cache--check-cancel)
+                  (org-glance-cache--publish-on-connection
+                   db stage version :hook org-glance-cache--recovery-publication-hook
+                   :keep-log-progress (and (not log-census) org-glance-cache--census-keeps-log-progress)
+                   :log-census log-census
+                   :verify-owner (apply-partially #'org-glance-session:require-current
+                                                  (org-glance-graph:directory graph)))
+                  (setq published t)
+                  (unless (or log-census org-glance-cache--census-keeps-log-progress)
+                    (org-glance-cache--reset-change-log-state graph))
+                  (org-glance--with-demoted-errors "org-glance: optional Git proof: %S"
+                    (org-glance-cache--persist-git-proof graph)))
                 result)))
         (when db (sqlite-close db))
         (unless published
@@ -2213,6 +2256,7 @@ Retain admitted evidence and leave the prior generation intact on failure."
 
 (defun org-glance-cache--rebuild-to-epoch (graph requested applied)
   "Rebuild GRAPH from source and stage REQUESTED over prior receipt APPLIED."
+  (org-glance-graph--require-current graph)
   (let ((org-glance-cache--rebuilds (cons graph org-glance-cache--rebuilds)))
     (org-glance-graph--check-storage graph)
     (org-glance-cache--migrate graph)
@@ -2777,16 +2821,14 @@ PRESERVE-HEADING reuses an ordinary row for the same immutable bytes."
 
 (cl-defun org-glance-cache--family-inbound-headlines (db ids)
   "Return current family metadata whose relations target IDS."
-  (delq nil
-        (cl-loop
-         for id in ids
-         append
-         (mapcar
-          (lambda (row) (org-glance-cache--decode-metadata (car row)))
-          (sqlite-select
-           db
-           "SELECT record_payload FROM headline_projection WHERE role='current' AND EXISTS (SELECT 1 FROM json_each(headline_projection.record_payload,'$.relations') WHERE json_extract(json_each.value,'$[0]')=?)"
-           (vector id))))))
+  (when ids
+    (delq nil
+          (mapcar
+           (lambda (row) (org-glance-cache--decode-metadata (car row)))
+           (sqlite-select
+            db
+            "SELECT record_payload FROM headline_projection WHERE role='current' AND EXISTS (SELECT 1 FROM json_each(headline_projection.record_payload,'$.relations') WHERE json_extract(json_each.value,'$[0]') IN (SELECT value FROM json_each(?)))"
+            (vector (json-serialize (vconcat ids))))))))
 
 (defun org-glance-cache--last-metadata-per-id (metadata)
   "Consume METADATA, retaining the last entry per logical ID in input order."
@@ -2825,6 +2867,7 @@ PRESERVE-HEADING keeps same-version compatibility rows with proven OVERRIDES."
 
 (cl-defun org-glance-cache:refresh (graph)
   "Reconcile GRAPH's live headlines through a staged generation."
+  (org-glance-graph--require-current graph)
   (cond
    (org-glance-cache--staging-path
     (org-glance-cache--refresh-in-stage graph))
@@ -2972,6 +3015,7 @@ FROM headline_family WHERE logical_id=?"
 (cl-defun org-glance-cache:reconcile-families (graph ids &key relay)
   "Reconcile immutable family IDS into GRAPH's private projection.
 With RELAY, return applied family dispositions and require a complete fold."
+  (org-glance-graph--require-current graph)
   (org-glance-graph--with-source-context
     (let* ((unique (delete-dups (copy-sequence ids)))
            (families (mapcar (org-glance-cache--counted
@@ -3125,7 +3169,7 @@ DELETED identifies a verified projection whose sole candidate is a Tombstone."
   (pcase-let* ((`(,id . ,inventory) family)
                (accepted (and evidence (gethash id (car evidence)))))
     (if (null accepted)
-        (progn (org-glance-cache--project-family db graph id inventory) t)
+        (org-glance-cache--project-family db graph id inventory)
       (let* ((dir (org-glance-graph--headline-location graph id))
              (split (org-glance-graph--split-location-p dir))
              (ready
@@ -3155,7 +3199,7 @@ DELETED identifies a verified projection whose sole candidate is a Tombstone."
             (user-error "Split family source changed for headline %s" id))
           ;; Retain the immutable evidence. Remove the current inventory proof
           ;; and the compatibility shadow, which may otherwise be exported.
-          (sqlite-execute db "UPDATE headline_family SET reconciled_epoch=NULL WHERE logical_id=?" (vector id))
+          (sqlite-execute db "UPDATE headline_family SET reconciled_epoch=NULL WHERE logical_id=? AND reconciled_epoch IS NOT NULL" (vector id))
           (org-glance-cache--delete db id)
           nil)))))
 
@@ -3299,7 +3343,7 @@ Return the number of families folded."
 
 (defvar org-glance-cache--refresh-requested-at
   (make-hash-table :test #'eq :weakness 'key)
-  "Time of each graph's latest routine request or successful pilot verification.")
+  "Time of each graph's latest routine request or successful worker.")
 
 (defvar org-glance-cache--refresh-cancelled-at
   (make-hash-table :test #'eq :weakness 'key)
@@ -3308,6 +3352,10 @@ Return the number of families folded."
 (defvar org-glance-cache--refresh-failed-at
   (make-hash-table :test #'eq :weakness 'key)
   "Time of the latest failed cache refresh for each live graph.")
+
+(defvar org-glance-cache--refresh-prompt-retries
+  (make-hash-table :test #'eq :weakness 'key)
+  "Graphs owed one prompt pilot retry after a publication race.")
 
 (defcustom org-glance-cache-refresh-interval 60
   "Minimum seconds between automatic cache refresh jobs for one graph."
@@ -3329,7 +3377,76 @@ Return the number of families folded."
      'org-glance-cache:refresh-worker
      (list root org-glance-cache-classify-on-read
            (org-glance-change-log:pilot-p root)
-           org-glance-cache--worker-ticket org-glance-cache-progress-step))))
+           org-glance-cache--worker-ticket org-glance-cache-progress-step
+           (org-glance-session:id root)))))
+
+(defun org-glance-cache--retained-work-p (graph ids)
+  "Return non-nil if retrying GRAPH's retained IDS could change its cache."
+  (org-glance-cache--read-db
+   graph
+   (lambda (db)
+     (let ((log-aware (sqlite-select db "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
+                                     (vector org-glance-cache--log-cursor-table))))
+       (cl-some
+        (lambda (id)
+          (org-glance-cache--check-cancel)
+          (when-let* ((row (car (sqlite-select
+                                db "SELECT reconciled_epoch FROM headline_family WHERE logical_id=? AND verified=0"
+                                (vector id)))))
+            (let* ((observation (org-glance-cache--observe-family graph id nil nil))
+                   (inventory (org-glance-version-observation:inventory observation))
+                   (retained (mapcar #'car (sqlite-select
+                                            db "SELECT event_id FROM headline_event WHERE logical_id=?"
+                                            (vector id)))))
+              (or (org-glance-version-observation:locations observation)
+                  (if (and log-aware retained)
+                      (or (car row) (sqlite-select db "SELECT 1 FROM headline WHERE org_id=? LIMIT 1"
+                                                   (vector id)))
+                    (not (equal (car row) (org-glance-cache--inventory-proof inventory))))
+                  (org-glance-cache--complete-family-inventory-p
+                   :inventory inventory
+                   :admitted (and inventory (mapcar #'org-glance-version:id
+                                                    (org-glance-version-observation:history observation)))
+                   :retained retained)))))
+        ids)))
+   t))
+
+(defun org-glance-cache--retry-retained-families (graph ids)
+  "Recheck GRAPH's retained IDS and publish only a changed projection."
+  (when (org-glance-cache--retained-work-p graph ids)
+    (org-glance-cache--with-staged-generation
+     graph
+     (lambda ()
+       (org-glance-graph--with-source-context
+         (org-glance-cache--with-db
+          graph
+          (lambda (db)
+            (let ((before (caar (sqlite-select db "SELECT total_changes()")))
+                  (evidence (org-glance-cache--census-evidence db))
+                  (observations org-glance-version--observations)
+                  applied)
+              (org-glance-cache--transaction
+               db
+               (lambda ()
+                 (dolist (id ids)
+                   (org-glance-cache--check-cancel)
+                   (when (and (sqlite-select db "SELECT 1 FROM headline_family WHERE logical_id=? AND verified=0"
+                                             (vector id))
+                              (org-glance-cache--project-census-family
+                               db graph (cons id (org-glance-cache--headline-inventory graph id))
+                               evidence))
+                     (push id applied)))
+                 (when applied
+                   (org-glance-cache--project-family-compatibility-changes
+                    db graph (nreverse applied) t (org-glance-cache--heading-overrides-on-db db)))))
+              (setq org-glance-cache--publication-check
+                    (lambda ()
+                      (unless (and (org-glance-cache--source-proof-current-p graph)
+                                   (cl-loop for observed being the hash-values of observations
+                                            always (org-glance-version--observation-current-p observed t)))
+                        (signal 'org-glance-cache-rebuild-raced '("retained family source changed")))))
+              (> (caar (sqlite-select db "SELECT total_changes()")) before))))))
+     :keep-log-progress t :publish-if #'identity)))
 
 (cl-defun org-glance-cache--reconcile-now (graph)
   "Bring GRAPH's cache generation current from authoritative families."
@@ -3338,12 +3455,15 @@ Return the number of families folded."
     (cond
      ((org-glance-cache:apply-rebuild-request graph))
      ((file-exists-p (org-glance-cache:path graph))
-      (progn
-          (org-glance-cache:upgrade graph)
-          (when-let* ((reason (org-glance-cache:needs-reconciliation-p graph)))
-            (if (eq reason 'projection)
-                (org-glance-cache:reconcile-inventory graph t)
-              (org-glance-cache:reconcile-inventory graph)))))
+      (org-glance-cache:upgrade graph)
+      (let ((repairs (org-glance-cache--projection-repairs graph)))
+        (cond
+         ((eq repairs :full) (org-glance-cache:reconcile-inventory graph t))
+         ((not (org-glance-cache--inventory-proof-current-p graph))
+          (prog1 (org-glance-cache:reconcile-inventory graph)
+            (when (consp repairs)
+              (org-glance-cache--retry-retained-families graph repairs))))
+         ((consp repairs) (org-glance-cache--retry-retained-families graph repairs)))))
      (t (org-glance-cache:recover graph)))))
 
 (cl-defun org-glance-cache:needs-reconciliation-p (graph)
@@ -3408,11 +3528,30 @@ Use this maintenance check outside ordinary point reads (invariant 42)."
 (defconst org-glance-cache--worker-failure-format
   "org-glance: cache reconciliation failed: %s\n")
 
+(defconst org-glance-cache--refresh-busy-exit 75
+  "Worker exit status when another local worker owns the graph.")
+
+(defconst org-glance-cache--refresh-raced-exit 76
+  "Pilot worker exit status after exhausting publication race retries.")
+
+(defun org-glance-cache--refresh-admission-path (graph)
+  "Return GRAPH's canonical host-local reconciliation guard path."
+  (expand-file-name "worker.sqlite3"
+                    (org-glance-session:directory (org-glance-graph:directory graph))))
+
+(defun org-glance-cache--refresh-admission-available-p (graph)
+  "Return non-nil if GRAPH has no running background owner on this host."
+  (when-let* ((db (org-glance-session:try-lock (org-glance-cache--refresh-admission-path graph))))
+    (sqlite-close db)
+    t))
+
 (cl-defun org-glance-cache:refresh-worker
-    (directory &optional classify pilot ticket (step org-glance-cache-progress-step))
+    (directory &optional classify pilot ticket (step org-glance-cache-progress-step) session)
   "Reconcile DIRECTORY in batch with CLASSIFY and PILOT.
 Check TICKET for cancellation and report progress every STEP families."
   (let ((org-glance-cache--worker-ticket ticket)
+        (org-glance-cache--worker-directory (directory-file-name (file-truename directory)))
+        (org-glance-session--inherited-id session)
         (org-glance-cache--cancel-checked-at (and ticket (float-time)))
         (org-glance-cache-progress-step step)
         (org-glance-cache-classify-on-read classify)
@@ -3420,12 +3559,24 @@ Check TICKET for cancellation and report progress every STEP families."
     (condition-case err
         (progn
           (org-glance-cache--check-cancel)
-          (org-glance-cache:refresh-batch directory))
+          (if-let* ((owner (org-glance-session:try-lock
+                            (expand-file-name "worker.sqlite3" (org-glance-session:directory directory)))))
+              (unwind-protect
+                  (org-glance-cache:refresh-batch directory)
+                (sqlite-close owner))
+            (kill-emacs org-glance-cache--refresh-busy-exit)))
       (quit (kill-emacs org-glance-cache--cancelled-exit))
+      (org-glance-session-displaced (kill-emacs org-glance-cache--refresh-busy-exit))
       (error
        (princ (format org-glance-cache--worker-failure-format
                       (error-message-string err)))
-       (kill-emacs 1)))))
+       (kill-emacs
+        (if (and pilot
+                 (memq (car err) '(org-glance-cache-generation-changed
+                                   org-glance-cache-rebuild-raced
+                                   org-glance-cache-bootstrap-raced)))
+            org-glance-cache--refresh-raced-exit
+          1))))))
 
 (cl-defun org-glance-cache--show-refresh-failure (buffer)
   "Make BUFFER a visible diagnostic buffer and display it."
@@ -3454,38 +3605,54 @@ Check TICKET for cancellation and report progress every STEP families."
 (cl-defun org-glance-cache--refresh-finished (graph process event)
   "Retire GRAPH's PROCESS and report its terminal EVENT."
   (when (memq (process-status process) '(exit signal failed))
-    (when (eq process (gethash graph org-glance-cache--refresh-processes))
-      (remhash graph org-glance-cache--refresh-processes))
-    (cond
-     ((and (eq (process-status process) 'exit)
-           (= org-glance-cache--cancelled-exit (process-exit-status process)))
-      (remhash graph org-glance-cache--refresh-failed-at)
-      (puthash graph (float-time) org-glance-cache--refresh-cancelled-at)
-      (message "org-glance: cache reconciliation cancelled"))
-     ((and (eq (process-status process) 'exit)
-           (= 0 (process-exit-status process)))
-      (remhash graph org-glance-cache--refresh-failed-at)
-      (remhash graph org-glance-cache--refresh-cancelled-at)
-      (org-glance-config:refresh graph)
-      (let ((stamp (org-glance-cache--refresh-stamp graph))
-            (pilot (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
-        (when pilot
-          (puthash graph (float-time) org-glance-cache--refresh-requested-at))
-        (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
-          (puthash graph stamp org-glance-cache--refresh-observations)
-          (remhash graph org-glance-cache--inventory-directory-proofs)
-          (remhash graph org-glance-cache--change-log-settled)
-          (if pilot
-              (org-glance-cache--notify-change-log graph :structural)
-            (org-glance-graph--notify-commit graph :structural))))
-      (message "org-glance: cache reconciliation process complete"))
-     (t
-      (let ((buffer (process-buffer process)))
-        (puthash graph (float-time) org-glance-cache--refresh-failed-at)
-        (org-glance-cache--show-refresh-failure buffer)
-        (message "org-glance: cache reconciliation process failed; see %s: %s"
-                 (if (buffer-live-p buffer) (buffer-name buffer) "diagnostics lost")
-                 (string-trim event)))))))
+    (let ((owned (eq process (gethash graph org-glance-cache--refresh-processes))))
+      (when owned (remhash graph org-glance-cache--refresh-processes))
+      (cond
+       ((and (eq (process-status process) 'exit)
+             (or (= org-glance-cache--refresh-busy-exit (process-exit-status process))
+                 (and (= org-glance-cache--cancelled-exit (process-exit-status process))
+                      (process-get process 'handoff))))
+        (when (and owned (process-get process 'prompt-retry))
+          (puthash graph t org-glance-cache--refresh-prompt-retries))
+        (when (and owned (process-get process 'routine))
+          (if-let* ((previous (process-get process 'previous-request)))
+              (puthash graph previous org-glance-cache--refresh-requested-at)
+            (remhash graph org-glance-cache--refresh-requested-at))))
+       ((and (eq (process-status process) 'exit)
+             (= org-glance-cache--cancelled-exit (process-exit-status process)))
+        (remhash graph org-glance-cache--refresh-prompt-retries)
+        (remhash graph org-glance-cache--refresh-failed-at)
+        (puthash graph (float-time) org-glance-cache--refresh-cancelled-at)
+        (message "org-glance: cache reconciliation cancelled"))
+       ((and (eq (process-status process) 'exit)
+             (= 0 (process-exit-status process)))
+        (remhash graph org-glance-cache--refresh-prompt-retries)
+        (remhash graph org-glance-cache--refresh-failed-at)
+        (remhash graph org-glance-cache--refresh-cancelled-at)
+        (org-glance-config:refresh graph)
+        (let ((stamp (org-glance-cache--refresh-stamp graph))
+              (pilot (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
+          (puthash graph (float-time) org-glance-cache--refresh-requested-at)
+          (unless (equal stamp (gethash graph org-glance-cache--refresh-observations))
+            (puthash graph stamp org-glance-cache--refresh-observations)
+            (remhash graph org-glance-cache--inventory-directory-proofs)
+            (remhash graph org-glance-cache--change-log-settled)
+            (if pilot
+                (org-glance-cache--notify-change-log graph :structural)
+              (org-glance-graph--notify-commit graph :structural))))
+        (message "org-glance: cache reconciliation process complete"))
+       (t
+        (let ((buffer (process-buffer process)))
+          (puthash graph (float-time) org-glance-cache--refresh-failed-at)
+          (when (and owned
+                     (eq (process-status process) 'exit)
+                     (= org-glance-cache--refresh-raced-exit (process-exit-status process))
+                     (not (process-get process 'prompt-retry)))
+            (puthash graph t org-glance-cache--refresh-prompt-retries))
+          (org-glance-cache--show-refresh-failure buffer)
+          (message "org-glance: cache reconciliation process failed; see %s: %s"
+                   (if (buffer-live-p buffer) (buffer-name buffer) "diagnostics lost")
+                   (string-trim event))))))))
 
 (defvar-local org-glance-cache--progress-graph nil
   "Graph represented by the current reconciliation buffer.")
@@ -3528,6 +3695,34 @@ The worker rolls back unpublished changes at its next checkpoint."
                 (unless (active-minibuffer-window)
                   (message "%s" line))))))))))
 
+(defun org-glance-cache--refresh-buffer (graph)
+  "Prepare GRAPH's reconciliation progress buffer."
+  (let ((buffer
+         (get-buffer-create
+          (format "*org-glance cache reconciliation:%s*"
+                  (sxhash-equal (org-glance-graph:directory graph))))))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t)) (erase-buffer))
+      (special-mode)
+      (setq-local org-glance-cache--progress-graph graph)
+      (use-local-map (copy-keymap special-mode-map))
+      (local-set-key (kbd "C-c C-k") #'org-glance-cancel-cache-reconciliation))
+    buffer))
+
+(cl-defun org-glance-cache--session-active-p (graph &key cached)
+  "Check GRAPH's automatic ownership and yield its displaced worker.
+CACHED uses the most recent session poll without probing again."
+  (or (org-glance-session:current-p (org-glance-graph:directory graph) :cached cached)
+      (progn
+        (when-let* ((worker (gethash graph org-glance-cache--refresh-processes))
+                    ((processp worker))
+                    ((process-live-p worker))
+                    (ticket (process-get worker 'ticket))
+                    ((file-exists-p ticket)))
+          (process-put worker 'handoff t)
+          (delete-file ticket))
+        nil)))
+
 (cl-defun org-glance-cache:refresh-async (graph &optional initial)
   "Queue GRAPH's cache reconciliation in a batch Emacs when due.
 INITIAL bypasses the normal interval for startup and known stale dependencies."
@@ -3536,64 +3731,68 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
          (and (boundp 'org-glance--reindex-processes)
               (gethash (org-glance-graph:directory graph)
                        org-glance--reindex-processes)))
+        (previous-request (gethash graph org-glance-cache--refresh-requested-at))
+        (prompt-retry
+         (and (gethash graph org-glance-cache--refresh-prompt-retries)
+              (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
         (now (float-time)))
-    (unless (or (eq graph org-glance-cache--batch-refresh)
+    (unless (or (not (org-glance-cache--session-active-p graph))
+                (eq graph org-glance-cache--batch-refresh)
                 (memq graph org-glance-cache--rebuilds)
                 (memq graph org-glance-cache--schema-repairs)
                 (and (processp active) (process-live-p active))
                 ;; The index sentinel retires the worker before queuing its refresh.
                 (processp index-worker)
-                (< (- now
-                      (max (gethash graph org-glance-cache--refresh-failed-at
-                                    most-negative-fixnum)
-                           (gethash graph org-glance-cache--refresh-cancelled-at
-                                    most-negative-fixnum)))
+                (< (- now (gethash graph org-glance-cache--refresh-cancelled-at
+                                   most-negative-fixnum))
                    org-glance-cache-refresh-interval)
+                (and (not (and initial prompt-retry))
+                     (< (- now (gethash graph org-glance-cache--refresh-failed-at
+                                        most-negative-fixnum))
+                        org-glance-cache-refresh-interval))
                 (and (not initial)
                      (< (- now
-                           (gethash graph
-                                    org-glance-cache--refresh-requested-at
-                                    most-negative-fixnum))
+                           (or previous-request most-negative-fixnum))
                         org-glance-cache-refresh-interval)))
-      (unless initial
-        (puthash graph now org-glance-cache--refresh-requested-at))
-      (let ((buffer
-             (get-buffer-create
-              (format "*org-glance cache reconciliation:%s*"
-                      (sxhash-equal (org-glance-graph:directory graph))))))
-        (with-current-buffer buffer
-          (let ((inhibit-read-only t)) (erase-buffer))
-          (special-mode)
-          (setq-local org-glance-cache--progress-graph graph)
-          (use-local-map (copy-keymap special-mode-map))
-          (local-set-key (kbd "C-c C-k") #'org-glance-cancel-cache-reconciliation))
+      (let (buffer)
         (condition-case err
-            (let* ((ticket (make-temp-file "org-glance-reconcile-"))
-                   (org-glance-cache--worker-ticket ticket)
-                   process)
-              (unwind-protect
-                  (setq process
-                        (make-process
-                         :name "org-glance-cache-refresh"
-                         :buffer buffer
-                         :command (org-glance-cache--worker-command graph)
-                         :connection-type 'pipe
-                         :coding 'utf-8-unix
-                         :noquery t
-                         :filter #'org-glance-cache--progress-filter
-                         :sentinel
-                         (lambda (process event)
-                           (when (memq (process-status process) '(exit signal failed))
-                             (delete-file ticket))
-                           (org-glance-cache--refresh-finished
-                            graph process event))))
-                (unless (processp process) (delete-file ticket)))
-              (when (processp process) (process-put process 'ticket ticket))
-              (puthash graph process org-glance-cache--refresh-processes)
-              (message "org-glance: cache reconciliation started; C-c C-k to cancel in %s"
-                       (buffer-name buffer)))
+            (when (org-glance-cache--refresh-admission-available-p graph)
+              (unless initial
+                (puthash graph now org-glance-cache--refresh-requested-at))
+              (setq buffer (org-glance-cache--refresh-buffer graph))
+              (let* ((ticket (make-temp-file "org-glance-reconcile-"))
+                     (org-glance-cache--worker-ticket ticket)
+                     process)
+                (unwind-protect
+                    (setq process
+                          (make-process
+                           :name "org-glance-cache-refresh"
+                           :buffer buffer
+                           :command (org-glance-cache--worker-command graph)
+                           :connection-type 'pipe
+                           :coding 'utf-8-unix
+                           :noquery t
+                           :filter #'org-glance-cache--progress-filter
+                           :sentinel
+                           (lambda (process event)
+                             (when (memq (process-status process) '(exit signal failed))
+                               (delete-file ticket))
+                             (org-glance-cache--refresh-finished
+                              graph process event))))
+                  (unless (processp process) (delete-file ticket)))
+                (when (processp process)
+                  (remhash graph org-glance-cache--refresh-prompt-retries)
+                  (process-put process 'prompt-retry prompt-retry)
+                  (process-put process 'ticket ticket)
+                  (process-put process 'routine (not initial))
+                  (process-put process 'previous-request previous-request))
+                (puthash graph process org-glance-cache--refresh-processes)
+                (message "org-glance: cache reconciliation started; C-c C-k to cancel in %s"
+                         (buffer-name buffer))))
           (error
+           (remhash graph org-glance-cache--refresh-prompt-retries)
            (puthash graph (float-time) org-glance-cache--refresh-failed-at)
+           (unless buffer (setq buffer (org-glance-cache--refresh-buffer graph)))
            (with-current-buffer buffer
              (let ((inhibit-read-only t))
                (insert (format "org-glance: cache reconciliation could not start: %s\n"
@@ -3653,6 +3852,7 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
   "Poll DIRECTORY after verification or retry a failed worker when due."
   (when-let* ((graph (gethash directory org-glance-graph:list))
               ((org-glance-change-log:pilot-p directory))
+              ((org-glance-cache--session-active-p graph :cached t))
               ((not (gethash graph org-glance-cache--refresh-processes))))
     (org-glance--with-demoted-errors "org-glance: change-log poll: %S"
       (if (or (gethash graph org-glance-cache--refresh-failed-at)
@@ -3693,13 +3893,18 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
   (maphash
    (lambda (_directory graph)
      (condition-case err
-         (when (and (not (memq graph org-glance-cache--schema-repairs))
-                    (file-directory-p (org-glance-graph:directory graph)))
-           (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
-               (org-glance-cache:refresh-async graph)
-             (org-glance-config:refresh graph)
-             (org-glance-cache:refresh-async
-              graph (org-glance-graph--external-pending-p graph))))
+         (progn
+           (org-glance-session:sweep (org-glance-graph:directory graph))
+           (when (and (not (memq graph org-glance-cache--schema-repairs))
+                      (file-directory-p (org-glance-graph:directory graph))
+                      (org-glance-cache--session-active-p graph))
+             (when (org-glance-graph:-deferred graph)
+               (org-glance-graph--initialize graph))
+             (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+                 (org-glance-cache:refresh-async graph)
+               (org-glance-config:refresh graph)
+               (org-glance-cache:refresh-async
+                graph (org-glance-graph--external-work-p graph)))))
        (error (message "org-glance: inventory reconciliation skipped: %S" err))))
    org-glance-graph:list))
 
@@ -4061,6 +4266,10 @@ LIVE-ONLY allows verified families with only exact addresses."
   (unless (sqlite-available-p)
     (user-error "Headline search requires SQLite support in Emacs"))
   (let ((live-select (and live-only select)))
+    (unless (org-glance-session:current-p (org-glance-graph:directory graph))
+      (unless (org-glance-cache--empty-projection-current-p graph live-select)
+        (user-error "Headline index needs verification by the newer Emacs session"))
+      (cl-return-from org-glance-cache--resolve-empty-projection nil))
     (unless (and org-glance-cache-classify-on-read
                  (org-glance-cache--empty-projection-current-p graph live-select))
       (message "org-glance: checking headline index; waiting for reconciliation...")
@@ -4558,6 +4767,8 @@ FROM headline_projection LEFT " org-glance-cache--exact-shadow-join
 (add-hook 'org-glance-graph-after-open-functions #'org-glance-cache--refresh-on-open)
 (add-hook 'org-glance-graph-after-open-functions
           #'org-glance-cache--start-inventory-timer)
+
+(add-hook 'org-glance-graph-after-passive-open-functions #'org-glance-cache--start-inventory-timer)
 
 (provide 'org-glance-cache)
 ;;; org-glance-cache.el ends here

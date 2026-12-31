@@ -590,7 +590,7 @@
   "Run the due inventory callback for GRAPH and wait for its worker."
   (puthash graph (- (float-time) org-glance-cache-refresh-interval)
            org-glance-cache--refresh-requested-at)
-  (cl-letf (((symbol-function 'org-glance-graph--external-pending-p)
+  (cl-letf (((symbol-function 'org-glance-graph--external-survey)
              (lambda (_) (ert-fail "Pilot probed the legacy relay"))))
     (org-glance-cache--inventory-tick))
   (org-glance-test:await-cache-worker graph)

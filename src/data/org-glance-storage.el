@@ -8,6 +8,7 @@
 (require 'json)
 (require 'org-glance-core)
 (require 'org-glance-utils)
+(require 'org-glance-session)
 
 (define-error 'org-glance-storage-unsupported
   "Unsupported org-glance storage version" 'user-error)
@@ -112,6 +113,7 @@ An absent marker denotes legacy layout zero; malformed markers refuse access."
 (defun org-glance-storage:migrate (meta-directory)
   "Apply known migrations in META-DIRECTORY under its shared mkdir lock.
 Commit versions atomically after success; repeating a completed step is inert."
+  (org-glance-session:require-path meta-directory)
   (let ((version (org-glance-storage:check meta-directory)))
     (if (= version org-glance-storage:version) version
       (let ((org-glance-storage--migration-lock

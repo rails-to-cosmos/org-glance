@@ -710,6 +710,7 @@ REUSE allows private source parsers to share declaration-free cycles."
   "Offer ROOT's retired settings migration once and return a JSON SNAPSHOT.
 Warn and retain SNAPSHOT on decline or batch startup."
   (if (or (org-glance-config-file:revision snapshot)
+          (not (org-glance-session:current-p root))
           (gethash root org-glance-config--migration-offered)
           (not (org-glance-config--retired-inputs-p root)))
       snapshot

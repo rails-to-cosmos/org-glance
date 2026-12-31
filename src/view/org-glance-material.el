@@ -468,6 +468,7 @@ SEAL encrypts crypt blocks for publication; nil retains editing presentation."
   "Complete pending work and publish the current authored draft."
   (org-glance-graph--with-source-context
     (org-glance-material--ensure)
+    (org-glance-graph--require-current org-glance-material--graph)
     (when buffer-file-name
       (user-error "Material saves require a virtual buffer; use content export"))
     (when org-glance-material--busy (user-error "Material operation already running"))
@@ -625,6 +626,7 @@ An integer, or t/inf/unlimited for all; junk reads as 0, floats truncate.")
         (when-let* ((graph org-glance-material--graph)
                     (id org-glance-material--id)
                     (dir (org-glance-graph:occurrences-path graph id)))
+          (org-glance-graph--require-current graph)
           (f-mkdir-full-path dir)
           (org-glance--atomic-write
            (f-join dir (concat (org-glance-material--occurrence-stamp ts) ".org"))
@@ -1465,6 +1467,7 @@ one child of every captured structural leaf."
     (graph id state &key (require-candidate t))
   "Seed GRAPH's logical editor for ID from captured STATE, protecting drafts.
 REQUIRE-CANDIDATE guards eligibility unless explicitly restoring old content."
+  (org-glance-graph--require-current graph)
   (org-glance-graph:headline-data-path graph id)
   (let ((existing (org-glance-material:buffer graph id)))
     (when existing
@@ -1808,6 +1811,7 @@ any draft whose publication fails."
   "Tombstone headline ID in GRAPH after confirmation; return t when deleted.
 The prompt names referrers and unsaved edits; ID's open buffer is discarded
 and views flagged stale."
+  (org-glance-graph--require-current graph)
   (org-glance-material--require-logical id)
   (let* ((title (org-glance-graph:title-or-id graph id))
          (buf (org-glance-material:buffer graph id))

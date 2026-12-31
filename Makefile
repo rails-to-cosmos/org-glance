@@ -98,7 +98,7 @@ PODMAN ?= podman
 EMACS_VERSION ?= 29.1
 IMAGE ?= org-glance-test:emacs-$(EMACS_VERSION)
 
-.PHONY: podman-build podman-test podman-bench podman-emacs podman-shell podman-clean
+.PHONY: podman-build podman-test podman-sessions podman-bench podman-emacs podman-shell podman-clean
 
 podman-build:
 	$(PODMAN) build --build-arg EMACS_VERSION=$(EMACS_VERSION) -t $(IMAGE) -f Containerfile .
@@ -106,6 +106,18 @@ podman-build:
 # Run the full ERT suite on the pinned Emacs.
 podman-test: podman-build
 	$(PODMAN) run --rm $(IMAGE)
+
+# Exercise the exact checkout offline using the image's pinned dependencies.
+podman-sessions:
+	$(PODMAN) image exists $(IMAGE) || $(MAKE) podman-build
+	$(PODMAN) run --rm --network none -v "$(CURDIR):/candidate:ro" $(IMAGE) sh -ec '\
+	  rm -rf src test; \
+	  cp -R /candidate/src /candidate/test .; \
+	  cp /candidate/org-glance.el /candidate/Eask /candidate/packages.json .; \
+	  rm -f org-glance.elc; \
+	  find src test -name "*.elc" -delete; \
+	  eask recompile; \
+	  python3 test/session-daemons.py'
 
 podman-bench: podman-build
 	$(PODMAN) run --rm -e OG_BENCH_QUICK -e OG_BENCH_LARGE $(IMAGE) eask run command bench

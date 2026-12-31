@@ -484,6 +484,7 @@ Return the verified frontier, planned deletions and publication count."
     (org-glance-storage:check meta)
     (if (not apply)
         (org-glance-store-import--preflight graph (org-glance-store-import--verified-receipt graph path))
+      (org-glance-session:require-current root)
       (condition-case nil
           (make-directory lock)
         (file-already-exists (user-error "Legacy store import is locked at %s" lock)))

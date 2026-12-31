@@ -5,6 +5,16 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.74.1.0.20261231.0
+
+** Fixed
+
+- Background cache reconciliation retries incomplete families without repeatedly projecting healthy families or publishing an unchanged cache.
+- Automatic cache refresh batches inbound relation repair and spaces routine requests from worker completion.
+- Emacs sessions share one active background cache worker per graph and host. The newest live session owns writes and reconciliation, and displaced sessions warn while serving committed reads without discarding drafts.
+- The owning session can run =org-glance-init= on a graph directory that does not yet exist.
+- The =org-glance-change-log-pilot-directory= timer retries a racing reconciliation worker once before normal backoff.
+
 * 1.74.0.0.20261230.0
 
 ** Added

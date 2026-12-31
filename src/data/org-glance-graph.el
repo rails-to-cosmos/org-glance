@@ -13,6 +13,7 @@
 (require 'org-glance-headline)
 (require 'org-glance-version)
 (require 'org-glance-storage)
+(require 'org-glance-session)
 
 (declare-function org-glance-cache:apply-rebuild-request "org-glance-cache" (graph))
 (declare-function org-glance-cache:headline "org-glance-cache")
@@ -90,7 +91,8 @@
   (-paths nil)
   (-meta-cache nil)
   (-config :unread)
-  (-config-error nil))
+  (-config-error nil)
+  (-deferred nil))
 
 (defcustom org-glance-graph-segment-max-bytes (* 256 1024)
   "Soft cap, in bytes, on the open metadata segment before it is sealed.
@@ -310,38 +312,67 @@ heal their own git conflicts here.  Errors are demoted (invariant 9).")
     (when org-glance-graph--checked-storage
       (puthash graph t org-glance-graph--checked-storage))))
 
+(defvar org-glance-graph-after-passive-open-functions nil
+  "Run after opening a session-displaced graph without store bootstrap.")
+
+(defun org-glance-graph--initialize (graph)
+  "Bootstrap GRAPH's writable store and run its usual open hooks."
+  (let ((directory (org-glance-graph:directory graph))
+        (deferred (org-glance-graph:-deferred graph))
+        initialised)
+    (setf (org-glance-graph:-deferred graph) nil)
+    (unwind-protect
+        (progn
+          (f-mkdir-full-path directory)
+          (require 'org-glance-config)
+          (org-glance-config:current graph)
+          (f-mkdir-full-path (org-glance-graph:data-path graph))
+          (f-mkdir-full-path (org-glance-graph:meta-path graph))
+          (f-touch (org-glance-graph:headline-meta-path graph))
+          (org-glance-graph--ensure-gitattributes graph)
+          (org-glance-graph--ensure-gitignore graph)
+          (org-glance-graph--resolve-jsonl-conflicts graph)
+          (org-glance-graph--migrate-maybe graph)
+          (org-glance-graph--reconcile-manifest graph)
+          (org-glance-graph--heal graph)
+          (org-glance-storage:migrate (org-glance-graph:meta-path graph))
+          (puthash directory graph org-glance-graph:list)
+          (run-hook-with-args 'org-glance-graph-required-open-functions graph)
+          (setq initialised t))
+      (unless initialised
+        (if deferred (setf (org-glance-graph:-deferred graph) t)
+          (remhash directory org-glance-graph:list))))
+    (org-glance--with-demoted-errors "org-glance: after-open hook: %S"
+      (run-hook-with-args 'org-glance-graph-after-open-functions graph))))
+
 (cl-defun org-glance-graph (&optional (directory org-glance-directory))
   (cl-check-type directory string)
   (let* ((directory (-> directory (file-truename) (f-full)))
-         (graph (gethash directory org-glance-graph:list)))
-    (org-glance-graph--check-storage
-     (or graph (make-org-glance-graph :directory directory)))
-    (unless graph
-      (setq graph (make-org-glance-graph :directory directory))
-      (f-mkdir-full-path directory)
-      (require 'org-glance-config)
-      (org-glance-config:current graph)
-      (f-mkdir-full-path (org-glance-graph:data-path graph))
-      (f-mkdir-full-path (org-glance-graph:meta-path graph))
-      (f-touch (org-glance-graph:headline-meta-path graph))
-      (org-glance-graph--ensure-gitattributes graph)    ; invariant 8's WAL allowlist
-      (org-glance-graph--ensure-gitignore graph)         ; cache/ is per-machine
-      (org-glance-graph--resolve-jsonl-conflicts graph)  ; heal markers a pre-driver sync left
-      (org-glance-graph--migrate-maybe graph)      ; bootstrap MANIFEST / adopt legacy file
-      (org-glance-graph--reconcile-manifest graph) ; rebuild a git-mangled MANIFEST
-      (org-glance-graph--heal graph)               ; recover seal, derive seq, reap orphans
-      (org-glance-storage:migrate (org-glance-graph:meta-path graph))
-      (puthash directory graph org-glance-graph:list)
-      (let (initialised)
-        (unwind-protect
-            (progn
-              (run-hook-with-args 'org-glance-graph-required-open-functions graph)
-              (setq initialised t))
-          (unless initialised
-            (remhash directory org-glance-graph:list))))
-      (org-glance--with-demoted-errors "org-glance: after-open hook: %S"
-        (run-hook-with-args 'org-glance-graph-after-open-functions graph)))
-    graph))
+         (known (gethash directory org-glance-graph:list))
+         (graph (or known (make-org-glance-graph :directory directory))))
+    (org-glance-graph--check-storage graph)
+    (org-glance-session:with-registration
+     directory
+     (lambda ()
+       (if (org-glance-session:current-p directory)
+           (when (or (not known) (org-glance-graph:-deferred graph))
+             (org-glance-graph--initialize graph))
+         (unless known
+           (setf (org-glance-graph:-deferred graph) t)
+           (puthash directory graph org-glance-graph:list)
+           (run-hook-with-args 'org-glance-graph-after-passive-open-functions graph)))
+       graph))))
+
+(defun org-glance-graph--require-current (graph)
+  "Require ownership of GRAPH and finish deferred store bootstrap."
+  (org-glance-session:require-current (org-glance-graph:directory graph))
+  (when (org-glance-graph:-deferred graph)
+    (org-glance-graph--initialize graph)))
+
+(defun org-glance-graph--check-write-storage (graph)
+  "Require ownership of GRAPH and validate its writable storage formats."
+  (org-glance-graph--require-current graph)
+  (org-glance-graph--check-storage graph))
 
 (cl-defun org-glance-graph:insert (graph meta)
   (declare (indent 1))
@@ -400,7 +431,7 @@ An absent or unparseable MANIFEST reads as none."
 (cl-defun org-glance-graph--write-manifest (graph segments)
   "Atomically write SEGMENTS, basenames oldest first, as GRAPH's MANIFEST.
 This swap commits the live sealed-segment set (invariant 2)."
-  (org-glance-graph--check-storage graph)
+  (org-glance-graph--check-write-storage graph)
   (org-glance--atomic-write
    (org-glance-graph--manifest-path graph)
    (concat (json-serialize (list :version 2 :segments (apply #'vector segments))) "\n")))
@@ -668,7 +699,7 @@ Registering the same CALLBACK for GRAPH more than once has no effect."
 (cl-defun org-glance-graph--append (graph specs)
   "Append SPECS to GRAPH's open segment, then maybe seal and compact.
 SPECS are metadata structs or bare plists; each gets a fresh monotonic `seq'."
-  (org-glance-graph--check-storage graph)
+  (org-glance-graph--check-write-storage graph)
   (org-glance--with-demoted-errors "org-glance: before-append hook: %S"
     (run-hook-with-args 'org-glance-graph-before-append-functions graph specs))
   (let ((open (org-glance-graph--open-segment-path graph))
@@ -778,6 +809,7 @@ Public sidecar API with `org-glance-graph:cache-write' (invariant 23)."
 
 (cl-defun org-glance-graph:cache-write (graph name value)
   "Persist VALUE as GRAPH's derived-cache sidecar NAME; return VALUE."
+  (org-glance-graph--require-current graph)
   (org-glance--write-eld (org-glance-graph:cache-file graph name) value)
   value)
 
@@ -1328,7 +1360,7 @@ REQUIRE-CANDIDATE refuses a source rejected before publication."
   "Publish or complete RECEIPT's exact event and return RECEIPT.
 Errors and quits leave RECEIPT retryable, including after event rename."
   (org-glance-graph--with-source-context
-    (org-glance-graph--check-storage (org-glance-publication:graph receipt))
+    (org-glance-graph--check-write-storage (org-glance-publication:graph receipt))
     (unless (eq 'projection-committed (org-glance-publication:phase receipt))
       (let* ((graph (org-glance-publication:graph receipt))
              (id (org-glance-publication:id receipt))
@@ -1382,7 +1414,7 @@ Errors and quits leave RECEIPT retryable, including after event rename."
   "Persist HEADLINE's contents atomically under GRAPH's store, keyed by its id.
 Return the file path, or nil if HEADLINE has no id."
   (org-glance-graph--with-source-context
-    (org-glance-graph--check-storage graph)
+    (org-glance-graph--check-write-storage graph)
     (cl-check-type graph org-glance-graph)
     (cl-check-type headline org-glance-headline)
     (when-let* ((id (org-glance-headline:id headline)))
@@ -1587,6 +1619,7 @@ SPELLING is DIRECTORY's path-derived family name."
 
 (defun org-glance-graph--publish-cache-epoch (graph reason)
   "Publish GRAPH's next requested rebuild with diagnostic REASON."
+  (org-glance-graph--require-current graph)
   (org-glance-graph--require-resolved-cache-epoch graph)
   (let ((org-id-method 'uuid))
     (org-glance--atomic-write
@@ -1596,7 +1629,7 @@ SPELLING is DIRECTORY's path-derived family name."
 (cl-defun org-glance-graph:migrate-versions (graph)
   "Migrate each legacy headline blob in GRAPH and return the migrated count."
   (org-glance-graph--with-source-context
-    (org-glance-graph--check-storage graph)
+    (org-glance-graph--check-write-storage graph)
     (let ((org-glance-graph--family-components (make-hash-table :test #'equal))
           (roots (org-glance-graph:data-paths graph))
           (count 0))
@@ -1624,6 +1657,7 @@ SPELLING is DIRECTORY's path-derived family name."
 Full headlines also persist their contents (invariant 5)."
   (org-glance-graph--with-source-context
     (cl-check-type graph org-glance-graph)
+    (org-glance-graph--require-current graph)
     (when headlines
       (setq headlines (mapcar (lambda (headline)
                                 (if (org-glance-headline? headline)
@@ -1698,7 +1732,7 @@ The guard `org-glance-graph:delete' shares with the fold (invariant 30)."
 
 (cl-defun org-glance-graph:delete (graph id)
   "Append a tombstone for ID to GRAPH unless ID is absent or already deleted."
-  (org-glance-graph--check-storage graph)
+  (org-glance-graph--check-write-storage graph)
   (cl-check-type graph org-glance-graph)
   (cl-check-type id string)
   (when-let* ((spec (org-glance-graph--tombstone-spec graph id)))
@@ -1912,6 +1946,7 @@ The filenames are the index; STAMP sorts lexically."
 
 (defun org-glance-graph:purge-occurrences (graph id)
   "Delete ID's occurrence snapshots in GRAPH and return whether any were removed."
+  (org-glance-graph--require-current graph)
   (when-let* ((dir (org-glance-graph:occurrences-path graph id)))
     (org-glance-graph--purge-occurrences-in dir)))
 
@@ -1952,6 +1987,7 @@ With IDS, restrict the fold to those headlines."
 Blobs are only read (invariant 5); records append in batches, compacting once
 at the end.  Return the number of headlines re-indexed."
   (org-glance-graph--with-source-context
+    (org-glance-graph--require-current graph)
     (cl-check-type graph org-glance-graph)
     (let* ((org-glance-version--exhaustive-revalidation t)
            (org-glance-graph--family-components (make-hash-table :test #'equal))
@@ -2196,6 +2232,7 @@ Moves the cursor first, then the file (invariant 34); nothing prunes
 Interactively, confirm first.  Nothing else prunes `meta/spent/'.  To re-fold a
 suspect generation instead, move its `.jsonl' alone back into `meta/'."
   (interactive)
+  (org-glance-graph--require-current graph)
   (let* ((dir (org-glance-graph--external-spent-path graph))
          (files (when (f-directory? dir)
                   (directory-files dir nil directory-files-no-dot-files-regexp)))
@@ -2253,11 +2290,16 @@ read only when DRAINED is nil.  Poll and fold share it (invariant 34)."
                       (org-glance-graph--external-tail path cursor)))))
           (org-glance-graph--external-sources graph)))
 
+(defun org-glance-graph--external-tail-text (tail)
+  "Return the unread text in TAIL when it contains bytes."
+  (let ((text (car tail)))
+    (unless (or (null text) (string-empty-p text)) text)))
+
 (cl-defun org-glance-graph--external-took (survey path)
   "Return the offset a fold over SURVEY takes PATH's cursor to, or nil.
 Nil unless SURVEY read PATH whole and found bytes owed."
   (let ((tail (nth 2 (assoc path survey))))
-    (and tail (not (string-empty-p (car tail))) (cadr tail))))
+    (when (org-glance-graph--external-tail-text tail) (cadr tail))))
 
 (cl-defun org-glance-graph--read-external (graph &optional survey)
   "Read GRAPH's pending notification bytes as a plist of ids and new cursors.
@@ -2269,20 +2311,19 @@ holds, per source with bytes, the (PATH OFFSET DIGESTS) its cursor moves to."
         order marks)
     (pcase-dolist (`(,path ,_drained ,tail)
                    (or survey (org-glance-graph--external-survey graph)))
-      (let ((text (car tail)))
-        (when (and text (not (string-empty-p text)))
-          (push (cons path (cdr tail)) marks)
-          (dolist (line (split-string text "\n" t))
-            (condition-case nil
-                (let ((object (json-parse-string line :object-type 'plist)))
-                  (when-let* ((id (plist-get object :id)))
-                    ;; `(eq t ...)': JSON false and null read as :false and :null
-                    (let ((kind (if (eq t (plist-get object :tombstone))
-                                    'tombstone
-                                  'edit)))
-                      (unless (gethash id kinds) (push id order))
-                      (puthash id kind kinds))))
-              (json-error nil))))))
+      (when-let* ((text (org-glance-graph--external-tail-text tail)))
+        (push (cons path (cdr tail)) marks)
+        (dolist (line (split-string text "\n" t))
+          (condition-case nil
+              (let ((object (json-parse-string line :object-type 'plist)))
+                (when-let* ((id (plist-get object :id)))
+                  ;; `(eq t ...)': JSON false and null read as :false and :null
+                  (let ((kind (if (eq t (plist-get object :tombstone))
+                                  'tombstone
+                                'edit)))
+                    (unless (gethash id kinds) (push id order))
+                    (puthash id kind kinds))))
+            (json-error nil)))))
     (list :entries (mapcar (lambda (id) (cons id (gethash id kinds)))
                            (nreverse order))
           :marks (nreverse marks))))
@@ -2291,6 +2332,11 @@ holds, per source with bytes, the (PATH OFFSET DIGESTS) its cursor moves to."
   "Non-nil when any of GRAPH's notification sources is not drained.
 SURVEY defaults to a fresh `--external-survey'."
   (cl-notevery #'cadr (or survey (org-glance-graph--external-survey graph))))
+
+(defun org-glance-graph--external-work-p (graph)
+  "Return non-nil if GRAPH has notification bytes a worker can spend."
+  (cl-some (lambda (source) (and (org-glance-graph--external-tail-text (nth 2 source)) t))
+           (org-glance-graph--external-survey graph)))
 
 (defcustom org-glance-graph-external-max-bytes (* 1024 1024)
   "Size in bytes at which `meta/EXTERNAL.jsonl' rotates to a generation.
@@ -2383,6 +2429,7 @@ resurrecting a tombstoned one (invariant 30); a DELETE appends the tombstone
 still spent.  Records land in one append, cursors move after (invariant 33),
 then the file may rotate.  Return the number of entries refreshed."
   (interactive)
+  (org-glance-graph--require-current graph)
   (when (fboundp 'org-glance-cache:apply-rebuild-request)
     (org-glance-cache:apply-rebuild-request graph))
   (let* ((survey (or survey (org-glance-graph--external-survey graph)))
@@ -2446,6 +2493,7 @@ Recovers writes a past fold spent without ingesting.  Re-folding a known id is a
 no-op; a folded delete whose id was since re-created deletes it again.  Spent
 generations are not reached.  Return the count `refresh-external' folded."
   (interactive)
+  (org-glance-graph--require-current graph)
   (dolist (path (org-glance-graph--external-sources graph))
     (org-glance-graph--external-refold path))
   (let ((n (org-glance-graph:refresh-external graph)))
@@ -2669,7 +2717,7 @@ Retain immutable events and clean obsolete data.  Commit the MANIFEST before
 emptying the open segment (invariant 2).  Leave an already compact store alone.
 Return the live record count."
   (org-glance-graph--with-source-context
-    (org-glance-graph--check-storage graph)
+    (org-glance-graph--check-write-storage graph)
     (cl-check-type graph org-glance-graph)
     (let* ((sealed-names (org-glance-graph--sealed-segments graph))
            (open (org-glance-graph--open-segment-path graph))

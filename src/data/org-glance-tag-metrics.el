@@ -46,31 +46,32 @@
          (directory-files (org-glance-graph:meta-path graph) t regexp))
         #'string<))
 
-(cl-defun org-glance-tag-metrics--read-file (path)
-  "Read one writer-owned metrics segment at PATH, healing divergent snapshots."
-  (org-glance--heal-eld
-   path
-   (lambda (sides)
-     (org-glance-tag-metrics--merge-maps (cl-remove-if-not #'listp sides)))
-   (file-name-nondirectory path)))
+(cl-defun org-glance-tag-metrics--read-file (path &optional passive)
+  "Read one metrics segment at PATH, healing conflicts unless PASSIVE."
+  (let ((merge (lambda (sides)
+                 (org-glance-tag-metrics--merge-maps (cl-remove-if-not #'listp sides)))))
+    (if passive
+        (org-glance--read-eld-with
+         path (lambda (text) (funcall merge (org-glance--read-eld-forms text))))
+      (org-glance--heal-eld path merge (file-name-nondirectory path)))))
 
-(cl-defun org-glance-tag-metrics--read (graph)
-  "Return GRAPH's folded tag-metrics map, an alist TAG-STRING -> plist.
-Writer-owned segments add their disjoint counters.  Migrated singleton
-snapshots first merge by extrema, preserving their shared historical base."
-  (org-glance-tag-metrics--migrate graph)
-  (let* ((legacy (mapcar #'org-glance-tag-metrics--read-file
-                         (org-glance-tag-metrics--files
-                          graph org-glance-tag-metrics--legacy-name-re)))
-         (baseline (org-glance-tag-metrics--merge-maps legacy))
-         (segments (mapcar #'org-glance-tag-metrics--read-file
-                           (org-glance-tag-metrics--files
-                            graph org-glance-tag-metrics--segment-name-re))))
+(cl-defun org-glance-tag-metrics--read (graph &optional passive)
+  "Return GRAPH's folded tag metrics, preserving legacy files when PASSIVE."
+  (let* ((passive (or passive (not (org-glance-session:current-p (org-glance-graph:directory graph)))))
+         (_ (unless passive (org-glance-tag-metrics--migrate graph)))
+         (read (lambda (path) (org-glance-tag-metrics--read-file path passive)))
+         (legacy (org-glance-tag-metrics--files graph org-glance-tag-metrics--legacy-name-re))
+         (original (org-glance-graph:config-file graph "tag-metrics.eld"))
+         (baseline (org-glance-tag-metrics--merge-maps
+                    (mapcar read (if (and passive (f-exists? original)) (cons original legacy) legacy))))
+         (segments (mapcar read (org-glance-tag-metrics--files
+                                graph org-glance-tag-metrics--segment-name-re))))
     (org-glance-tag-metrics--sum-maps
      (if baseline (cons baseline segments) segments))))
 
 (cl-defun org-glance-tag-metrics--write (graph map)
   "Persist MAP in this Emacs process's writer-owned segment for GRAPH."
+  (org-glance-graph--require-current graph)
   (org-glance--write-eld (org-glance-tag-metrics--file graph) map))
 
 (cl-defun org-glance-tag-metrics--merge-plists (a b)
@@ -172,6 +173,9 @@ both stamp `:created' once and `:modified' now."
 (cl-defun org-glance-tag-metrics--ensure-created (graph live-tags)
   "Ensure LIVE-TAGS each have a `:created' in GRAPH's sidecar; return the map.
 Seed a missing one from its headlines' earliest blob mtime, else now."
+  (unless (org-glance-session:current-p (org-glance-graph:directory graph))
+    (cl-return-from org-glance-tag-metrics--ensure-created
+      (org-glance-tag-metrics--read graph t)))
   (let* ((all (org-glance-tag-metrics--read graph))
          (map (org-glance-tag-metrics--read-file
                (org-glance-tag-metrics--file graph)))

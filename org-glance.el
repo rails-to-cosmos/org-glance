@@ -6,7 +6,7 @@
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.74.0.0.20261230.0
+;; Version: 1.74.1.0.20261231.0
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance
@@ -148,12 +148,17 @@ Use `condition-case': `with-demoted-errors' re-raises under `debug-on-error'."
 Open its graph store and warn when legacy metadata awaits `org-glance-migrate'."
   (load-library "org-element.el")  ;; temp fix https://github.com/doomemacs/doomemacs/issues/7347
   (require 'org-glance-config-file)
-  (org-glance-config-file:initialize)
-  (org-glance--load-plugins)
-  (unless (f-exists? directory)
-    (mkdir directory t))
-  (setq org-glance-graph (org-glance-graph directory))
-  (org-glance-migrate-maybe directory))
+  (org-glance-session:with-registration
+   directory
+   (lambda ()
+     (let ((current (org-glance-session:current-p (file-truename directory))))
+       (when (and current (not (file-directory-p directory)))
+         (org-glance-session:require-current directory)
+         (f-mkdir-full-path directory))
+       (org-glance-config-file:initialize directory (not current))
+       (org-glance--load-plugins)
+       (setq org-glance-graph (org-glance-graph directory))
+       (when current (org-glance-migrate-maybe directory))))))
 
 ;; Migration RE-SCANS the org sources: v1's `begin' pointers may be stale.
 
@@ -246,6 +251,7 @@ Idempotent and resumable: a journaled source is skipped.  Only a pass that
 skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
   (interactive)
   (let* ((graph (org-glance-graph directory))
+         (_ (org-glance-graph--require-current graph))
          (done (org-glance-migrate--migrated-sources graph))
          (pending (cl-remove-if (lambda (f) (gethash (f-relative f directory) done))
                                 (org-glance-migrate--source-files directory)))
@@ -311,10 +317,12 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
     count))
 
 (cl-defun org-glance--reindex-batch
-    (directory &optional (worker #'org-glance--reindex-now) classify)
+    (directory &optional (worker #'org-glance--reindex-now) classify session)
   "Run WORKER on DIRECTORY, recording heading receipts with CLASSIFY."
   (let ((org-glance-graph-after-open-functions nil)
-        (org-glance-cache-classify-on-read classify))
+        (org-glance-cache-classify-on-read classify)
+        (org-glance-session--inherited-id session))
+    (org-glance-session:require-current directory)
     (let ((n (funcall worker directory)))
       (princ (format "org-glance: re-indexed %d headline(s).\n" n))
       n)))
@@ -356,6 +364,7 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
   (let* ((graph (org-glance-graph directory))
          (directory (org-glance-graph:directory graph))
          (active (gethash directory org-glance--reindex-processes)))
+    (org-glance-graph--require-current graph)
     (if (and (processp active) (process-live-p active))
         (progn
           (unless (eq worker (process-get active 'org-glance-index-worker))
@@ -377,7 +386,7 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
                    :command
                    (org-glance--batch-worker-command
                     'org-glance--reindex-batch
-                    (list directory worker classify))
+                    (list directory worker classify (org-glance-session:id directory)))
                    :connection-type 'pipe
                    :coding 'utf-8-unix
                    :noquery t

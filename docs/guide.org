@@ -429,8 +429,16 @@ The change-log pilot uses the same budget when a concurrent save invalidates
 the source proof or an outstanding cache rebuild request races publication.
 The pilot also runs a source census on the normal refresh interval.
 The census recovers edits whose notices go missing or whose segments are replaced.
-Repeated conflicts can mean that another Emacs daemon is refreshing the
-same graph. Check that all sessions use the same release and delivery mode.
+Routine background refresh waits for the configured interval after
+completion. New EXTERNAL bytes still wake the worker promptly. A retained,
+incomplete family gets another source check without forcing healthy families
+through projection again.
+Updated Emacs sessions on the same host share one background worker per
+canonical graph path. The newest live Emacs coordinates that graph.
+Older sessions warn, serve committed reads and suspend graph writes and
+reconciliation until ownership returns. Unsaved Material drafts remain in
+their editors and can be saved after ownership returns. Different graphs and
+hosts schedule independently.
 
 Use =C-c C-k= in that buffer to stop its graph's worker. Elsewhere,
 =M-x org-glance-cancel-cache-reconciliation= targets the default graph.

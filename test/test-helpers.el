@@ -35,11 +35,16 @@
   "Call RUN on TEST with private defaults for implicit initialization."
   (with-temp-directory root
     (let ((process-environment (copy-sequence process-environment))
+          (default-directory (expand-file-name default-directory))
+          (abbreviated-home-dir nil)
+          (org-glance-session--leases (make-hash-table :test #'equal))
           (org-glance-directory (expand-file-name "graph" root))
           (org-glance-graph nil))
+      (setenv "HOME" root)
       (setenv "GLANCE_CONFIG_FILE" nil)
       (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
-      (funcall run test))))
+      (unwind-protect (funcall run test)
+        (org-glance-session--release-all)))))
 
 (defun org-glance-test:run-suite (&optional selector)
   "Run batch ERT for optional SELECTOR with isolated application defaults."

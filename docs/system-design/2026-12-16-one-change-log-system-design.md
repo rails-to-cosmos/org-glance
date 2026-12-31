@@ -278,8 +278,7 @@ Glance reloads the committed projection before publishing Main.
 Emacs opens the pilot graph and queues a batch worker for both cold and
 warm caches. The editor can read committed rows while the worker verifies
 History and segment positions. The timer holds new notices until the
-worker succeeds. A failed or cancelled worker can retry after the refresh
-interval. A synchronous startup error releases the graph registration.
+worker succeeds. A synchronous startup error releases the graph registration.
 
 Recovery can advance the cursor past a title update while its editor is
 already open. On publication, Emacs checks the selected graph’s open
@@ -298,9 +297,12 @@ new title, and an editor with unsaved edits keeps its draft.
 
 The worker shares one budget of three attempts with any requested epoch
 rebuild. If all attempts race, the worker reports failure and holds polling
-until a scheduled retry succeeds. Cancellation and unrelated errors exit
-the current refresh immediately. The [pilot tests](../../test/test-change-log.el)
-exercise cold and warm saves during staging, exhaustion and the epoch budget.
+until verification succeeds. The next pilot tick can start one prompt retry.
+If that worker also fails, retries wait for the usual refresh interval.
+Cancellation and unrelated errors go directly to that interval.
+The [pilot tests](../../test/test-change-log.el) exercise cold and warm saves
+during staging and the epoch budget. The [worker tests](../../test/test-cache-coordination.el)
+exercise prompt retry, repeated races and recovery of the held cursor.
 
 A fresh source census can recover a missed best-effort append.
 If Glance saves “Book night train” and its notice never arrives, the next

@@ -1,5 +1,6 @@
 ;;; org-glance-change-log.el --- Shared managed-family notice framing -*- lexical-binding: t; -*-
 
+(require 'org-glance-session)
 (require 'cl-lib)
 (require 'json)
 (require 'org-id)
@@ -148,6 +149,7 @@ Restart Emacs after changing the selection."
 
 (defun org-glance-change-log:append-put (root local id event)
   "Append a scoped ID EVENT notice after its Snapshot committed in ROOT."
+  (org-glance-session:require-current root)
   (let* ((bytes (org-glance-change-log:encode "put" id event))
          (key (cons (file-truename root) local))
          (held (or (gethash key org-glance-change-log--writers)

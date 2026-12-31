@@ -3,6 +3,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'subr-x)
+(require 'org-glance-session)
 
 (define-error 'org-glance-config-error "Invalid Glance configuration")
 (define-error 'org-glance-config-busy "Configuration is locked" 'org-glance-config-error)
@@ -27,19 +28,22 @@
         (and path (not (string-empty-p path)) path))
       (expand-file-name ".org-glance/config.json" root)))
 
-(defun org-glance-config-file:initialize ()
-  "Ensure the shared user configuration exists and return its filename."
-  (let* ((selected (getenv "GLANCE_CONFIG_FILE"))
+(defun org-glance-config-file:initialize (&optional root passive)
+  "Select the shared config for ROOT and create it unless PASSIVE."
+  (let* ((root (or root default-directory))
+         (selected (getenv "GLANCE_CONFIG_FILE"))
          (xdg (getenv "XDG_CONFIG_HOME"))
          (path (expand-file-name
                 (if (and selected (not (string-empty-p selected))) selected
                   (expand-file-name "glance/config.json"
                                     (if (and xdg (file-name-absolute-p xdg)) xdg "~/.config"))))))
+    (unless passive (org-glance-session:require-current root))
     (setenv "GLANCE_CONFIG_FILE" path)
-    (org-glance-config-file--path default-directory t)
-    (let ((current (org-glance-config-file:read default-directory)))
-      (unless (org-glance-config-file:revision current)
-        (org-glance-config-file:write default-directory :expected nil :change #'identity)))
+    (unless passive
+      (org-glance-config-file--path root t)
+      (let ((current (org-glance-config-file:read root)))
+        (unless (org-glance-config-file:revision current)
+          (org-glance-config-file:write root :expected nil :change #'identity))))
     path))
 
 (defconst org-glance-config-file--required-envelope-message
@@ -248,6 +252,7 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
 
 (defun org-glance-config-file:with-lock (root action)
   "Run ACTION under ROOT's shared mkdir lock, refusing an existing owner."
+  (org-glance-session:require-current root)
   (let* ((path (org-glance-config-file--path root t))
          (lock (concat path ".lock"))
          (previous-inhibit-quit inhibit-quit)
@@ -385,6 +390,7 @@ Reuse validated OBSERVED only when its exact byte revision still matches."
   "Prepare CHANGE, then publish under ROOT's lock when EXPECTED still matches.
 CHANGE receives the private observed object and returns a validated candidate.
 A later peer or lock owner may refuse publication after CHANGE has run."
+  (org-glance-session:require-current root)
   (let* ((path (org-glance-config-file--path root nil))
          (lock (concat path ".lock")))
     (when (or (file-exists-p lock) (file-symlink-p lock))
@@ -397,6 +403,7 @@ A later peer or lock owner may refuse publication after CHANGE has run."
         (org-glance-config-file:with-lock
          root
          (lambda ()
+           (org-glance-session:require-current root)
            (let ((target (org-glance-config-file--path root nil)))
              (org-glance-config-file--check-revision target revision)
              (when (cdr prepared)

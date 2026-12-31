@@ -1180,6 +1180,9 @@ three saves per fixture. Baseline:
     Checkpoint recovery verifies exact projected payload bytes under the recorded heading receipt mode.
 
 - =store-import-= acceptance cases verify physical WAL ordering, unread EXTERNAL deletions, exact admitted History, a disputed cursor, read-only preview and interrupted retry with the reserved event identity.
+- The =reconcile-cadence-= tests verify one inbound relation scan per batch, targeted retained-family retry without an unchanged publication, and prompt notification wakeups after a completed background refresh.
+- The =worker-contention-= and =older-session-= tests verify canonical graph ownership, neutral worker exits, passive late opens, warning without lost reads and recovery after owner death.
+- The =session-point-read-= tests require zero lease lookups on unregistered warm reads and at most one lease directory probe per registered read burst.
 - =census-preserves-admitted-damage= verifies warm recovery visibility for the identical admitted missing Snapshot while its pending offset waits.
 
 - =storage-adoption-is-idempotent-and-preserves-canonical-bytes= verifies layout 0→1, missing-step refusal, retry and unchanged MANIFEST/event bytes.
@@ -1321,6 +1324,7 @@ three saves per fixture. Baseline:
 - A competing SQLite commit invalidates the stage and forces a fresh capture while preserving the other writer’s cursor (=org-glance-change-log-wire-pilot-generation-race=).
 - Each batch refresh allows three attempts for generation conflicts and propagates unrelated errors immediately (=cache-refresh-generation-retry-limit=).
 - The pilot uses that same budget for publication-time source proof races and pending epoch rebuilds (=org-glance-change-log-wire-pilot-publication-exhaustion= and =org-glance-change-log-wire-pilot-publication-epoch-budget=).
+- A pilot worker that exhausts those attempts permits one prompt retry while holding notice consumption, then returns to the usual failure interval (=org-glance-test:pilot-exhausted-worker-prompt= and =org-glance-test:pilot-exhausted-worker-bound=).
 - The pilot's regular inventory worker recovers missed notices and changed segments from History while retaining committed offsets and peer bytes (=org-glance-change-log-wire-pilot-safety-missed= and the segment recovery cases beside it).
 - An invalid saved offset suppresses repeated fast reads of the same file stamp until the stamp changes or the committed cache is refreshed (=org-glance-change-log-wire-pilot-safety-invalid-offset=).
 - At both one and 100 families, ten idle polls across two settled segments listed 30 directories and read 20 file attribute sets with no segment reads or SQL.

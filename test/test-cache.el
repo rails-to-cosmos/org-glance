@@ -1758,9 +1758,8 @@
     (with-temp-directory dir
       (let ((graph (make-org-glance-graph :directory dir)))
         (puthash dir graph org-glance-graph:list)
-        (cl-letf (((symbol-function 'org-glance-graph--external-pending-p)
-                   (lambda (_graph) t))
-                  ((symbol-function 'org-glance-cache:refresh-async)
+        (org-glance-test:write (org-glance-graph:external-path graph) "{\"id\":\"new\"}\n")
+        (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
                    (lambda (requested &optional urgent)
                      (push (list requested urgent) requests)))
                   ((symbol-function 'org-glance-graph:refresh-external)
@@ -1809,6 +1808,178 @@
           (should (member current
                           (org-glance--batch-worker-load-paths
                            'org-glance-cache:refresh-async))))))))
+
+(defun org-glance-test--reconcile-cadence (mode)
+  "Finish a real MODE worker and exercise the next two inventory ticks."
+  (let ((org-glance-graph:list (make-hash-table :test #'equal))
+        (org-glance-cache--refresh-requested-at (make-hash-table :test #'eq)))
+    (org-glance-test:with-graph graph
+      (let ((path (org-glance-graph:external-path graph))
+            (org-glance-cache--refresh-synchronously nil)
+            (launches 0))
+        (when (eq mode 'torn)
+          (org-glance-test:write path "{\"id\":\"tor"))
+        (if (eq mode 'startup)
+            (org-glance-cache--refresh-on-open graph)
+          (org-glance-cache:refresh-async graph)
+          (puthash graph (- (float-time) (* 2 org-glance-cache-refresh-interval))
+                   org-glance-cache--refresh-requested-at))
+        (let ((org-glance-graph:list (make-hash-table :test #'equal)))
+          (org-glance-test:await-cache-worker graph))
+        (should-not (gethash graph org-glance-cache--refresh-processes))
+        (cl-letf (((symbol-function 'make-process)
+                   (lambda (&rest _) (cl-incf launches) 'queued-process)))
+          (org-glance-cache--inventory-tick)
+          (should (zerop launches))
+          (write-region "\n{\"id\":\"added\"}\n" nil path t 'silent)
+          (org-glance-cache--inventory-tick)
+          (should (= 1 launches)))))))
+
+(ert-deftest org-glance-test:reconcile-cadence-startup ()
+  (org-glance-test--reconcile-cadence 'startup))
+
+(ert-deftest org-glance-test:reconcile-cadence-long ()
+  (org-glance-test--reconcile-cadence 'long))
+
+(ert-deftest org-glance-test:reconcile-cadence-torn ()
+  (org-glance-test--reconcile-cadence 'torn))
+
+(ert-deftest org-glance-test:reconcile-cadence-inbound-work ()
+  "Resolve every affected source with at most one projection scan per batch."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph
+      (org-glance-test:headline "left" "* Left")
+      (org-glance-test:headline "right" "* Right")
+      (org-glance-test:headline "other" "* Other")
+      (org-glance-test:headline "both" "* Both"
+                                "[[glance:left?kind=blocks][L]] [[glance:right?kind=blocks][R]]")
+      (org-glance-test:headline "one" "* One" "[[glance:right?kind=blocks][R]]"))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute db "DELETE FROM edge")
+      (let ((select (symbol-function 'sqlite-select))
+            (project (symbol-function 'org-glance-cache--project-edges))
+            (scans 0) sources)
+        (cl-letf (((symbol-function 'sqlite-select)
+                   (lambda (connection sql &rest args)
+                     (when (and (string-match-p "headline_projection" sql)
+                                (string-match-p "relations" sql))
+                       (cl-incf scans))
+                     (apply select connection sql args)))
+                  ((symbol-function 'org-glance-cache--project-edges)
+                   (lambda (connection metadata)
+                     (push (org-glance-headline-metadata:id metadata) sources)
+                     (funcall project connection metadata))))
+          (org-glance-cache--project-family-compatibility-changes
+           db graph '("left" "right" "absent" "left")))
+        (should (equal '("both" "left" "one" "right") (sort sources #'string<)))
+        (should (equal '((3)) (sqlite-select db "SELECT count(*) FROM edge")))
+        (should (<= scans 1))))))
+
+(defun org-glance-test--reconcile-unverified (check)
+  "Call CHECK on a second automatic reconciliation with retained evidence."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "healthy" "* Healthy")
+                          (org-glance-test:headline "missing" "* Missing"))
+    (with-temp-directory saved
+      (let ((family (org-glance-graph:headline-data-path graph "missing"))
+            (copy (f-join saved "missing")))
+        (rename-file family copy)
+        (org-glance-cache--reconcile-now graph)
+        (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+          (let ((evidence "SELECT verified,event_id FROM headline_family JOIN headline_event USING(logical_id) WHERE logical_id='missing'"))
+            (let ((held (sqlite-select db evidence)))
+              (should (= 1 (length held)))
+              (should (zerop (caar held)))
+              (funcall check graph db)
+              (should (equal held (sqlite-select db evidence)))
+              (rename-file copy family)
+              (org-glance-cache--reconcile-now graph)
+              (should (equal (list (cons 1 (cdar held))) (sqlite-select db evidence))))))))))
+
+(ert-deftest org-glance-test:reconcile-cadence-unverified-work ()
+  "Retry retained evidence without reprojecting healthy families."
+  (org-glance-test--reconcile-unverified
+   (lambda (graph _db)
+     (let ((project (symbol-function 'org-glance-cache--project-census-family))
+           projected)
+       (cl-letf (((symbol-function 'org-glance-cache--project-census-family)
+                  (lambda (db owner family evidence)
+                    (push (car family) projected)
+                    (funcall project db owner family evidence))))
+         (org-glance-cache--reconcile-now graph))
+       (should-not (member "healthy" projected))))))
+
+(ert-deftest org-glance-test:reconcile-cadence-unverified-publication ()
+  "A second session sees no publication for unchanged missing evidence."
+  (org-glance-test--reconcile-unverified
+   (lambda (graph db)
+     (let ((before (sqlite-select db "PRAGMA data_version")))
+       (org-glance-cache--reconcile-now graph)
+       (should (equal before (sqlite-select db "PRAGMA data_version")))))))
+
+(ert-deftest org-glance-test:reconcile-cadence-unverified-cursor ()
+  "Keep settled evidence and earlier pilot positions stable together."
+  (org-glance-test--reconcile-unverified
+   (lambda (graph db)
+     (let ((segment "portable/8f9769d9-e0b2-6b62-6790-111abca2f2a1/00000000.jsonl"))
+       (org-glance-cache:with-log-cursor db segment :next 0 :publish #'ignore)
+       (org-glance-cache--reconcile-now graph)
+       (let ((before (sqlite-select db "PRAGMA data_version")))
+         (org-glance-cache--reconcile-now graph)
+         (should (equal before (sqlite-select db "PRAGMA data_version")))
+         (should (equal 0 (org-glance-cache:log-cursor db segment))))))))
+
+(ert-deftest org-glance-test:reconcile-cadence-unverified-rejection ()
+  "Recheck invalid evidence without republishing until its envelope heals."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "item" "* Item"))
+    (let* ((dir (org-glance-graph:headline-data-path graph "item"))
+           (parent (org-glance-version:id (car (org-glance-version:current dir "item"))))
+           (event "peer")
+           (contents (org-glance-test:org-with-id "* Recovered" "item"))
+           (created "2026-12-31T00:00:00Z"))
+      (org-glance-test--write-family-event
+       dir event (list :version 2 :event "leaves-rejected" :headline "item" :id event
+                       :targets ["other"] :observedLeaves (vector parent)
+                       :contentSha256 nil :created created :producer "glance"))
+      (org-glance-cache--reconcile-now graph)
+      (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+        (let ((evidence "SELECT verified,count(*) FROM headline_family JOIN headline_event USING(logical_id) WHERE logical_id='item' GROUP BY verified")
+              (before (sqlite-select db "PRAGMA data_version")))
+          (should (equal '((0 1)) (sqlite-select db evidence)))
+          (org-glance-cache--reconcile-now graph)
+          (should (equal '((0 1)) (sqlite-select db evidence)))
+          (should (equal before (sqlite-select db "PRAGMA data_version")))
+          (org-glance-test--write-family-event
+           dir event (list :version 2 :event "snapshot-published" :headline "item" :id event
+                           :parents (vector parent) :contentSha256 (secure-hash 'sha256 contents)
+                           :created created :producer "glance")
+           contents)
+          (org-glance-cache--reconcile-now graph)
+          (should (equal '((1 2)) (sqlite-select db evidence))))))))
+
+(ert-deftest org-glance-test:reconcile-cadence-retained-cancellation ()
+  "Stop checking retained families after the worker ticket disappears."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "one" "* One")
+                          (org-glance-test:headline "two" "* Two"))
+    (dolist (id '("one" "two"))
+      (delete-directory (org-glance-graph:headline-data-path graph id) t))
+    (org-glance-cache--reconcile-now graph)
+    (let ((org-glance-cache--worker-ticket (make-temp-file "held-ticket"))
+          (observe (symbol-function 'org-glance-cache--observe-family))
+          (observed 0))
+      (unwind-protect
+          (cl-letf (((symbol-function 'org-glance-cache--observe-family)
+                     (lambda (&rest args)
+                       (prog1 (apply observe args)
+                         (cl-incf observed)
+                         (delete-file org-glance-cache--worker-ticket)))))
+            (should (condition-case nil
+                        (progn (org-glance-cache--reconcile-now graph) nil)
+                      (quit t)))
+            (should (= 1 observed)))
+        (delete-file org-glance-cache--worker-ticket)))))
 
 (ert-deftest org-glance-test:startup-refresh-leaves-first-read-due ()
   "Startup work does not throttle the first post-open inventory request."
@@ -1914,7 +2085,8 @@
                    (lambda (_) (error "broken edge")))
                   ((symbol-function 'kill-emacs)
                    (lambda (status) (setq exit-status status))))
-          (org-glance-cache:refresh-worker "/graph")))
+          (with-temp-directory root
+            (org-glance-cache:refresh-worker root))))
       (should (= 1 exit-status))
       (should (equal (format org-glance-cache--worker-failure-format "broken edge")
                      (buffer-string))))))
@@ -3600,10 +3772,12 @@ body
                  (push (funcall id-fn meta) writes)))
               ((symbol-function 'org-glance-cache--delete)
                (lambda (_db id) (push id writes)))
-              ((symbol-function 'sqlite-select)
-               (lambda (_db _sql args)
-                 (list (list (make-org-glance-headline-metadata :id (car ids) :title (aref args 0))))))
-              ((symbol-function 'org-glance-cache--decode-metadata) #'identity)
+              ((symbol-function 'org-glance-cache--family-inbound-headlines)
+               (lambda (_db changed)
+                 (should (equal ids changed))
+                 (mapcar (lambda (id)
+                           (make-org-glance-headline-metadata :id (car ids) :title id))
+                         changed)))
               ((symbol-function 'org-glance-cache--project-edges)
                (lambda (_db meta)
                  (should (= (length writes) (length ids)))

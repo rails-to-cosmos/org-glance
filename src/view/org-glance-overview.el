@@ -86,6 +86,7 @@ chars of the SHA-1 of its `org-glance-filter:identity'.
 
 (defun org-glance-overview--publish (graph filter receipt text)
   "Publish prepared TEXT and RECEIPT as one immutable GRAPH artifact for FILTER."
+  (org-glance-graph--require-current graph)
   (unless (equal receipt (org-glance-overview--dependency graph filter))
     (user-error "%s during preparation; refresh and retry"
                 org-glance-overview--inputs-changed-prefix))
@@ -475,13 +476,38 @@ the change commits, refresh and return point to the headline."
   (interactive "P")
   (org-glance-overview--set-planning 'deadline arg))
 
+(defun org-glance-overview--render-buffer (graph filter)
+  "Refill the current read-only Overview with GRAPH's FILTER in memory."
+  (when (buffer-modified-p) (user-error "Overview has unsaved edits"))
+  (let ((text (org-glance-overview:render graph filter))
+        (inhibit-read-only t))
+    (when buffer-file-name (set-visited-file-name nil t))
+    (erase-buffer)
+    (insert text)
+    (goto-char (point-min))
+    (set-buffer-modified-p nil)
+    (org-set-regexps-and-options)))
+
 (cl-defun org-glance-overview:visit (graph &optional filter)
   "Open GRAPH's overview for FILTER read-only, serving the cache when fresh."
   (let* ((from-view (and org-glance-view--graph t))   ; re-navigation from within a view?
          (spec (org-glance-filter:normalize-spec filter))
-         (file (org-glance-overview:cached-file graph spec))
-         (existing (get-file-buffer file)))
+         (file (if (org-glance-session:current-p (org-glance-graph:directory graph))
+                   (org-glance-overview:cached-file graph spec)
+                 (and (org-glance-overview:spec-key spec)
+                      (org-glance-overview--admit graph spec))))
+         (existing (and file (get-file-buffer file))))
     (cond
+     ((or (not file) (and existing (buffer-modified-p existing)))
+      (unless (and (not buffer-file-name) org-glance-overview-mode
+                   (eq org-glance-view--graph graph) (equal org-glance-overview--spec spec)
+                   (not (buffer-modified-p)))
+        (switch-to-buffer
+         (generate-new-buffer
+          (format "*org-glance Overview:%s*"
+                  (sxhash-equal (cons (org-glance-graph:directory graph) spec)))))
+        (org-mode))
+      (org-glance-overview--render-buffer graph spec))
      ;; Re-read in place: `find-file' would raise a "changed on disk" prompt.
      ((eq existing (current-buffer))
       (unless (verify-visited-file-modtime existing)
@@ -502,18 +528,21 @@ the change commits, refresh and return point to the headline."
 (cl-defun org-glance-overview:refresh ()
   "Refresh the current Overview from its pending graph changes."
   (interactive)
+  (when (buffer-modified-p) (user-error "Overview has unsaved edits"))
   (let ((id (ignore-errors (org-glance-overview:id-at-point))))
-    (let ((file
-           (if (org-glance-overview:spec-key org-glance-overview--spec)
-               (progn
-                 (org-glance-overview:update org-glance-graph org-glance-overview--spec
-                                             org-glance-view--pending-changes)
-                 (org-glance-overview:cached-file org-glance-graph org-glance-overview--spec))
-             (org-glance-overview:write org-glance-graph org-glance-overview--spec))))
-      (unless (equal file buffer-file-name) (set-visited-file-name file t)))
-    (let ((inhibit-read-only t))
-      (revert-buffer t t t))
-    (org-set-regexps-and-options)
+    (if (org-glance-session:current-p (org-glance-graph:directory org-glance-graph))
+        (let ((file
+               (if (org-glance-overview:spec-key org-glance-overview--spec)
+                   (progn
+                     (org-glance-overview:update org-glance-graph org-glance-overview--spec
+                                                 org-glance-view--pending-changes)
+                     (org-glance-overview:cached-file org-glance-graph org-glance-overview--spec))
+                 (org-glance-overview:write org-glance-graph org-glance-overview--spec))))
+          (unless (equal file buffer-file-name) (set-visited-file-name file t))
+          (let ((inhibit-read-only t))
+            (revert-buffer t t t))
+          (org-set-regexps-and-options))
+      (org-glance-overview--render-buffer org-glance-graph org-glance-overview--spec))
     (when-let* ((region (and id (org-glance-overview--heading-region id))))
       (goto-char (car region))))
   (org-glance-view:mark-fresh))
@@ -606,17 +635,83 @@ the ambient `org-glance-filter-spec'; interactively, read it (empty = none).
                 org-glance-overview--spec buffer-file-name org-glance-graph))
         (not (org-glance-overview:fresh? org-glance-graph buffer-file-name)))))
 
+(defvar org-glance-overview--agenda-stubs nil
+  "Empty temporary files whose visited buffers hold passive Agenda contents.")
+
+(defvar-local org-glance-overview--agenda-source nil
+  "Passive Overview buffer supplying this Agenda.")
+(put 'org-glance-overview--agenda-source 'permanent-local t)
+
+(defun org-glance-overview--remove-agenda-stub (file)
+  "Remove passive Agenda FILE and forget its registration."
+  (ignore-errors (delete-file file))
+  (setq org-glance-overview--agenda-stubs
+        (delete file org-glance-overview--agenda-stubs)))
+
+(defun org-glance-overview--cleanup-agenda-stubs ()
+  "Delete this Emacs process's empty Agenda files."
+  (mapc #'org-glance-overview--remove-agenda-stub
+        (copy-sequence org-glance-overview--agenda-stubs)))
+
+(add-hook 'kill-emacs-hook #'org-glance-overview--cleanup-agenda-stubs)
+
+(defun org-glance-overview--passive-agenda-source (graph filter)
+  "Return a read-only Org buffer supplying GRAPH's FILTER to Agenda."
+  (let* ((text (org-glance-overview:render graph filter))
+         ;; Org requires an existing path, then scans the visiting buffer.
+         (file (make-temp-file "org-glance-agenda-" nil ".org"))
+         buffer ready)
+    (push file org-glance-overview--agenda-stubs)
+    (unwind-protect
+        (progn
+          (setq buffer (find-file-noselect file t))
+          (with-current-buffer buffer
+            (insert text)
+            (org-set-regexps-and-options)
+            (setq-local org-glance-graph graph
+                        buffer-offer-save nil
+                        buffer-auto-save-file-name nil)
+            (org-glance-overview-mode +1)
+            (add-hook 'kill-buffer-hook
+                      (lambda () (org-glance-overview--remove-agenda-stub file)) nil t)
+            (set-buffer-modified-p nil))
+          (setq ready t)
+          buffer)
+      (unless ready
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer (set-buffer-modified-p nil))
+          (kill-buffer buffer))
+        (org-glance-overview--remove-agenda-stub file)))))
+
+(defun org-glance-overview--drop-agenda-source ()
+  "Release the scratch source of the current Agenda."
+  (when (buffer-live-p org-glance-overview--agenda-source)
+    (kill-buffer org-glance-overview--agenda-source))
+  (setq org-glance-overview--agenda-source nil))
+
 ;;;###autoload
 (cl-defun org-glance-agenda ()
   "Show an `org-agenda' over the headlines `org-glance-filter-spec' admits."
   (interactive)
   (org-glance-ensure-init)
-  (let* ((file (org-glance-overview:write org-glance-graph org-glance-filter-spec))
+  (let* ((passive (not (org-glance-session:current-p (org-glance-graph:directory org-glance-graph))))
+         (source (when passive (org-glance-overview--passive-agenda-source
+                                org-glance-graph org-glance-filter-spec)))
+         (file (if source (buffer-file-name source)
+                 (org-glance-overview:write org-glance-graph org-glance-filter-spec)))
          (org-agenda-files (list file))
          (org-agenda-start-on-weekday nil)
-         (org-agenda-overriding-header "org-glance agenda"))
-    (org-agenda-list nil org-glance-overview--agenda-start
-                     org-glance-overview--agenda-days)))
+         (org-agenda-overriding-header "org-glance agenda")
+         complete)
+    (unwind-protect
+        (prog1 (org-agenda-list nil org-glance-overview--agenda-start org-glance-overview--agenda-days)
+          (when (derived-mode-p 'org-agenda-mode)
+            (org-glance-overview--drop-agenda-source)
+            (setq-local org-glance-overview--agenda-source source)
+            (add-hook 'kill-buffer-hook #'org-glance-overview--drop-agenda-source nil t))
+          (setq complete t))
+      (unless complete
+        (when (buffer-live-p source) (kill-buffer source))))))
 
 (provide 'org-glance-overview)
 ;;; org-glance-overview.el ends here

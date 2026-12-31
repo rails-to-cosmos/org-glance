@@ -2,6 +2,7 @@
 
 ;;; org-glance-version.el --- Immutable headline version DAG
 
+(require 'org-glance-session)
 (require 'cl-lib)
 (require 'f)
 (require 'json)
@@ -400,6 +401,7 @@ Capture PARENTS, PRODUCER and CONTENTS' digest in the returned envelope."
 
 (cl-defun org-glance-version--publish (version contents &optional observation digest)
   "Publish VERSION atomically, optionally storing CONTENTS."
+  (org-glance-session:require-path (org-glance-version:directory version))
   (let* ((final (org-glance-version:directory version))
          (parent (f-parent final))
          (observed (or observation
@@ -942,6 +944,7 @@ Refuse publication if CLAIM differs from EXPECTED-DIGEST when supplied."
 EXPECTED-DIGEST restricts migration to one previously observed source.
 EXPECTED-SOURCES pairs observed source directories with their digests.
 Return the last root.  Interrupted claims remain recoverable in HEADLINE-DIR."
+  (org-glance-session:require-path headline-dir)
   (let* ((data (f-join headline-dir "data.org"))
          (root (f-join headline-dir "versions"))
          (claims (org-glance-version--legacy-claims root))
@@ -1014,6 +1017,7 @@ Derive LEAVES from HISTORY when omitted."
   "Archive HEADLINE payloads in DIR outside DEPTH generations below ROOT.
 Add newly published NEW to the earlier OBSERVATION when supplied.
 Verify direct paths and an admitted family before moving exact Snapshot bytes."
+  (org-glance-session:require-current root)
   (when (and (> depth 0)
              (or (not observation)
                  (>= (length (org-glance-version-observation:inventory observation)) depth)))
@@ -1085,6 +1089,7 @@ Verify direct paths and an admitted family before moving exact Snapshot bytes."
 (cl-defun org-glance-version:prune (headline-dir headline depth)
   "Retain DEPTH generations of HEADLINE history and return removed ids.
 Zero keeps all history.  A family with several structural leaves is unchanged."
+  (org-glance-session:require-path headline-dir)
   (when (> depth 0)
     (let* ((observation (org-glance-version:observe headline-dir headline))
            (history (org-glance-version-observation:history observation))

@@ -46,7 +46,8 @@
 (cl-defun org-glance-property-index--flush-if-dirty (graph)
   "Persist GRAPH's index only if a blob was re-parsed since the last flush."
   (let ((key (org-glance-graph:store-path graph)))
-    (when (gethash key org-glance-property-index--dirty)
+    (when (and (gethash key org-glance-property-index--dirty)
+               (org-glance-session:current-p (org-glance-graph:directory graph)))
       (org-glance-property-index--flush graph)
       (remhash key org-glance-property-index--dirty))))
 
@@ -120,12 +121,15 @@ These feed the table's `C-c +' column prompt; nothing is written to disk."
 (cl-defun org-glance-property-index--prune-legacy (graph)
   "Delete GRAPH's sidecar from its legacy config location, on graph open."
   (let ((legacy (org-glance-graph:config-file graph "property-index.eld")))
-    (when (f-exists? legacy) (f-delete legacy))))
+    (when (and (f-exists? legacy)
+               (org-glance-session:current-p (org-glance-graph:directory graph)))
+      (f-delete legacy))))
 (add-hook 'org-glance-graph-after-open-functions
           #'org-glance-property-index--prune-legacy)
 
 (cl-defun org-glance-property-index:clear (graph)
   "Drop GRAPH's property index (in-session memo + on-disk file); rebuilds lazily."
+  (org-glance-graph--require-current graph)
   (let ((key (org-glance-graph:store-path graph)))
     (remhash key org-glance-property-index--cache)
     (remhash key org-glance-property-index--dirty))
