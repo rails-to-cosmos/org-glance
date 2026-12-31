@@ -6,6 +6,7 @@
 (declare-function org-glance-config-migrate:import "org-glance-config-migrate")
 (declare-function org-glance-cache--configuration-current-p "org-glance-cache")
 (declare-function org-glance-cache:refresh-async "org-glance-cache" (graph &optional initial))
+(defvar org-glance-cache--refresh-trigger)
 
 (defvar org-glance-config--migration-offered (make-hash-table :test 'equal)
   "Directories already offered retired settings migration this session.")
@@ -748,7 +749,8 @@ any prior reload failure after scheduling succeeds."
                  (not (equal (org-glance-config--observation-key previous)
                              (org-glance-config--observation-key next)))
                  (not (org-glance-cache--configuration-current-p graph)))
-        (org-glance-cache:refresh-async graph t)))
+        (let ((org-glance-cache--refresh-trigger 'configuration))
+          (org-glance-cache:refresh-async graph t))))
     (when (and validated (eq next (org-glance-graph:-config graph))
                (eq previous-error (org-glance-graph:-config-error graph)))
       (setf (org-glance-graph:-config-error graph) nil))

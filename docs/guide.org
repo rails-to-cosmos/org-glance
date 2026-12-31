@@ -407,6 +407,7 @@ Everything derived rebuilds from the org files, so these are safe to run at any 
 | Command                                    | What it does                                     |
 |--------------------------------------------+--------------------------------------------------|
 | =M-x org-glance-reindex=                     | rebuild derived indexes in a background process |
+| =M-x org-glance-status=                      | follow maintenance and inspect unresolved families |
 | =M-x org-glance-cache-status=               | report cache freshness and reconciliation state |
 | =M-x org-glance-cancel-cache-reconciliation= | stop the active cache reconciliation |
 | =M-x org-glance-rebuild-cache=              | reconstruct the private cache from canonical files |
@@ -417,11 +418,35 @@ Everything derived rebuilds from the org files, so these are safe to run at any 
 current, stale, running or failed reconciliation.  The background coordinator
 performs these checks automatically; ordinary lookups use committed snapshots.
 
+** Follow maintenance
+
+=M-x org-glance-status= shows the graph, local session ownership, active
+jobs, unresolved families and the latest result that changed work or needs
+attention. Open it from the active Glance indicator in the mode line with
+mouse-1. Known phase totals show a bar. Timing estimates appear after useful
+samples. A quiet worker can still be in a long SQLite operation.
+
+| Key | Action |
+|-----+--------|
+| =RET= | Inspect the selected run or family |
+| =h= | Show the family's committed History or recent local runs |
+| =l= | Open the selected run's log |
+| =r= | Retry the selected operation or request a complete family recheck |
+| =c= | Ask the selected worker to stop at a checkpoint |
+| =g= | Reread the report |
+| =q= | Close the report |
+
+The report can open before graph initialization. Its findings come from the
+committed cache. A read-only session can inspect them while the owning Emacs
+handles updates. Use the same keys to follow reindex, rebuild and both legacy
+migrations. A warm check with no work stays available in recent runs.
+
 During background reconciliation, =M-x org-glance-cache-status= reports
-the latest progress. The echo area shows counts as the worker discovers,
-checks and projects families. The =*org-glance cache reconciliation:…*=
-buffer keeps the log. Customize =org-glance-cache-progress-step= to set the
-family interval. Zero keeps phase boundaries and final totals.
+the latest progress. The =*org-glance cache reconciliation:…*= buffer
+keeps that run's log, including counts from discovery, verification and
+projection. Customize =org-glance-cache-progress-step= to set the family
+interval. Zero keeps phase boundaries and final totals.
+Background checks that find no work keep the echo area quiet.
 
 If another process commits during reconciliation, the worker discards the
 stale result and starts from the new generation, up to three attempts.
@@ -447,14 +472,18 @@ the worker to stop. The worker finishes the current operation and discards
 unpublished work at a checkpoint. Already committed changes remain visible.
 Automatic retries wait for =org-glance-cache-refresh-interval= (60 seconds
 by default). These controls apply to background reconciliation, including
-an epoch request. Manual reindex and rebuild commands run separate jobs.
+an epoch request.
+
+Manual reindex and rebuild commands run separate jobs. Use =C-c C-k= in
+their log buffers to stop at the next checkpoint. Reindex retains metadata
+batches that already committed.
 
 =org-glance-rebuild-cache= waits for active reconciliation, then starts a batch
 worker with a fresh private schema.  It scans version families and legacy
 =data.org= roots, regenerates metadata and relations, and replaces the derived
-tables atomically.  It preserves canonical content, unsaved editors and admitted
-recovery evidence.  Progress appears in =*Messages*=; worker failures name their
-diagnostics buffer.  Rebuild requires the canonical files to be present locally.
+tables atomically. It preserves canonical content, unsaved editors and admitted
+recovery evidence. The rebuild log records progress, and worker failures name
+their diagnostics buffer. Rebuild requires the canonical files to be present locally.
 
 ** Request a rebuild on other computers
 
@@ -464,6 +493,11 @@ the same commit as any migration. Each client remembers the last request
 it applied in its own SQLite database. Leave the file in place for offline
 clients. Several requests while a client is offline require one rebuild
 when it returns.
+
+=org-glance-migrate= and =org-glance-migrate-versions= run in the current Emacs.
+=C-g= stops between source files or legacy families and retains completed work.
+If version migration stopped before publishing a rebuild request, follow the
+recovery instructions in its log.
 
 Use =M-x org-glance-rebuild-cache= for local Emacs repairs.
 After a rollback, run =glance cache invalidate DIR= again on the restored

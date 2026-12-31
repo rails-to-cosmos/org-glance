@@ -92,7 +92,7 @@ On open, a batch Emacs verifies the graph and its saved segment positions.
 The inventory timer queues the same worker after
 =org-glance-cache-refresh-interval= to reconcile edits with missing notices.
 You can use committed rows while it runs. The timer begins consuming new
-notices after verification succeeds. Check =M-x org-glance-cache-status=
+notices after verification succeeds. Check =M-x org-glance-status=
 for progress and see [[file:guide.org][the guide]] for cancellation and retries.
 Verification and later title updates refresh clean Material buffers.
 Editors with drafts or pending saves keep their contents and become stale. Start Glance with

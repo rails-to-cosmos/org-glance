@@ -5,6 +5,22 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.75.0.0.20261231.0
+
+** Added
+
+- =M-x org-glance-status= follows maintenance in a live table and a clickable mode-line indicator, with unresolved families, recent results, logs, History, retry and cancellation.
+
+** Changed
+
+- Background reconciliation leaves the echo area quiet when =org-glance-cache-status= has no new work to report.
+- =org-glance-reindex= and =org-glance-rebuild-cache= keep separate progress logs with =C-c C-k= cancellation.
+
+** Fixed
+
+- Closing a reconciliation log leaves its worker running, and =org-glance-cache-status= keeps progress when output arrives in fragments or batches.
+- =org-glance-migrate-versions= reports pending cache invalidation after quitting a migration that changed files.
+
 * 1.74.1.0.20261231.1
 
 ** Fixed

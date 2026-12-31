@@ -11,6 +11,7 @@
 (require 'org-glance-change-log)
 (require 'org-glance-utils)
 (require 'org-glance-headline)
+(require 'org-glance-job)
 (require 'org-glance-version)
 (require 'org-glance-storage)
 (require 'org-glance-session)
@@ -1116,7 +1117,7 @@ CLAIMS are pending legacy migration directories under PATH."
         (cl-pushnew id owners :test #'equal))
       (when total
         (funcall org-glance-version--observation-progress
-                 "reading envelopes for" spelling (cl-incf completed) total)))
+                 "reading envelopes for" spelling (cl-incf completed) total event)))
     (when (and claims (not (member spelling owners)))
       (unless (and (car owners) (null (cdr owners))
                    (cl-every
@@ -1627,29 +1628,44 @@ SPELLING is DIRECTORY's path-derived family name."
      (json-serialize (list :version 1 :epoch (downcase (org-id-uuid)) :reason reason)))))
 
 (cl-defun org-glance-graph:migrate-versions (graph)
-  "Migrate each legacy headline blob in GRAPH and return the migrated count."
+  "Migrate legacy blobs in GRAPH and return the converted family count.
+Preserve earlier conversions on interruption and report pending invalidation."
   (org-glance-graph--with-source-context
     (org-glance-graph--check-write-storage graph)
     (let ((org-glance-graph--family-components (make-hash-table :test #'equal))
           (roots (org-glance-graph:data-paths graph))
-          (count 0))
+          (count 0)
+          (checked 0)
+          published)
       (org-glance-graph--require-resolved-cache-epoch graph)
+      (org-glance-job:report :phase "Checking legacy families" :completed 0 :unit "families")
       (condition-case err
           (progn
             (dolist (data roots)
               (let ((other (if (equal data (car roots)) (cadr roots) (car roots))))
                 (org-glance-graph--map-family-directories
                  (lambda (spelling directory)
-                   (when (org-glance-graph--migrate-family data other spelling directory)
-                     (cl-incf count)))
+                   (let ((inhibit-quit t))
+                     (when (org-glance-graph--migrate-family data other spelling directory)
+                       (cl-incf count)
+                       (org-glance-job:report :counters (list :families count))))
+                   (org-glance-job:sample (cl-incf checked) nil
+                                          :phase "Checking legacy families"
+                                          :unit "families" :family spelling))
                  data)))
             (when (> count 0)
-              (org-glance-graph--publish-cache-epoch graph "migration"))
+              (org-glance-job:report :phase "Publishing rebuild request")
+              (let ((inhibit-quit t))
+                (org-glance-graph--publish-cache-epoch graph "migration")
+                (setq published t)))
+            (org-glance-job:report :counters (list :checked checked :families count))
             count)
-        (error
-         (when (> count 0)
-           (message "Migration changed files.  After recovery, run glance cache invalidate %s"
-                    (org-glance-graph:directory graph)))
+        ((error quit)
+         (when (and (> count 0) (not published))
+           (let ((notice (format "Migration changed files.  After recovery, run glance cache invalidate %s"
+                                 (org-glance-graph:directory graph))))
+             (org-glance-job:note notice)
+             (message "%s" notice)))
          (signal (car err) (cdr err)))))))
 
 (cl-defun org-glance-graph:add (graph &rest headlines)
@@ -1996,11 +2012,15 @@ at the end.  Return the number of headlines re-indexed."
             (make-org-glance-graph--location-snapshot :graph graph :paths locations))
            (org-glance-graph--reindex-location-proof (make-hash-table :test #'equal))
            (metas (org-glance-graph:headlines graph))
-           (reporter (and metas (make-progress-reporter "org-glance: re-indexing... " 0 (length metas))))
+           (total (length metas))
+           (reporter (and metas (make-progress-reporter "org-glance: re-indexing... " 0 total)))
            (org-glance-graph-compact-segment-count most-positive-fixnum)
-           (batch nil) (fill 0) (n 0))
+           (batch nil) (fill 0) (n 0) (committed 0))
+      (org-glance-job:report :phase "Reindexing headlines" :completed 0 :total total :unit "headlines")
       (cl-flet ((flush ()
                   (when batch
+                    (org-glance-job:checkpoint)
+                    (org-glance-job:report :phase "Appending metadata")
                     (let ((org-glance-graph--family-census
                            (when (cl-loop for path being the hash-keys
                                           of org-glance-graph--reindex-location-proof
@@ -2011,6 +2031,8 @@ at the end.  Return the number of headlines re-indexed."
                              org-glance-graph--reindex-locations))
                           (org-glance-graph--reindex-location-proof nil))
                       (org-glance-graph:insert graph (nreverse batch)))
+                    (cl-incf committed fill)
+                    (org-glance-job:report :counters (list :headlines committed))
                     (clrhash locations)
                     (clrhash org-glance-graph--reindex-location-proof)
                     (clrhash org-glance-graph--parsed-blobs)
@@ -2031,7 +2053,11 @@ at the end.  Return the number of headlines re-indexed."
                  (when (= org-glance-graph--reindex-batch (cl-incf fill)) (flush))
                  end
                  do (when reporter (progress-reporter-update reporter i))
+                 (org-glance-job:sample i total :phase "Reindexing headlines" :unit "headlines"
+                                        :family id :counters (list :scanned i))
                  finally (flush)))
+      (org-glance-job:checkpoint)
+      (org-glance-job:report :phase "Compacting metadata")
       (org-glance-graph:compact graph)
       (when reporter (progress-reporter-done reporter))
       n)))

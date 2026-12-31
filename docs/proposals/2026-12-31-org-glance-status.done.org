@@ -1,0 +1,35 @@
+#+title: Follow maintenance in org-glance-status
+
+* Goal
+Open =M-x org-glance-status= to see what the current Emacs is doing for a
+graph, how much work remains in this phase and what needs attention.
+Keep the existing =org-glance-cache-status= query and cancellation commands.
+
+* Delivery and acceptance
+1. Collect structured worker events and bounded recent runs per graph.
+   Preserve human logs, handle incomplete and batched output and retain
+   outcomes across retries, failure, cancellation and quiet no-work scans.
+   Show trigger, worker PID, start, elapsed time, last progress age, phase
+   durations, counts and current family or event when known.
+   A long pause alone never authorizes terminating a worker.
+2. Share reporting with reindex, rebuild and migration.
+   Respect session ownership and existing publication and cancellation
+   boundaries. Keep synchronous operations synchronous.
+3. Show a passive live report through the existing table-view.
+   Keep the selected cell and sort order on refresh.
+   Include graph path, ownership, active and completed phases, recent
+   results and unresolved families with titles, IDs and reasons.
+   Offer inspection, immutable history, explicit retry, log, cancel,
+   refresh and quit. Preserve read-only access for displaced sessions.
+   Link a compact active mode-line indicator to the report.
+   Show a phase bar for counted work and activity for unknown totals.
+   Estimate rate and remaining time only with useful samples.
+   Keep automatic checks quiet and finish with a concise useful result.
+
+* Boundaries and verification
+Keep transient history in memory. Report only known local activity.
+Avoid source scans, graph initialization and writes on display.
+Keep plaintext and raw error details out of progress records.
+Verify fragmented output, concurrent workers, ownership loss, recovery,
+navigation, silent no-ops, migration cleanup and packaged operation.
+Compare against =662d6568= and run the paired release checks.

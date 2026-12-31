@@ -20,6 +20,19 @@ repairs each source's outgoing edges after the changed Headlines are projected.
 A source linking to a target that previously had no row can now resolve that
 edge on the same pass.
 
+The batch worker sends structured progress alongside diagnostic text.
+The parent assembles complete records even when one process read contains
+several lines or only part of a line. Each run keeps its own log buffer.
+Closing that buffer detaches it from the worker. The parent still collects
+progress and can cancel the job through the worker's ticket.
+
+The worker announces the inbound relation lookup, generation validation
+and publication before entering those operations. Checkpoints record the
+most recent heartbeat. A long SQLite call can delay the next heartbeat.
+The parent keeps bounded run and phase history in memory by canonical graph
+directory. A warm check with no publications, projected families or
+applied notices finishes quietly.
+
 A successful background worker sets the next routine check relative to
 completion. The notification check still wakes the worker when there are
 unread EXTERNAL bytes. A spent torn final line alone has no work to wake,

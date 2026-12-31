@@ -1761,11 +1761,11 @@
         (org-glance-test:write (org-glance-graph:external-path graph) "{\"id\":\"new\"}\n")
         (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
                    (lambda (requested &optional urgent)
-                     (push (list requested urgent) requests)))
+                     (push (list requested urgent org-glance-cache--refresh-trigger) requests)))
                   ((symbol-function 'org-glance-graph:refresh-external)
                    (lambda (&rest _) (ert-fail "timer folded on its caller"))))
           (org-glance-cache--inventory-tick)
-          (should (equal (list (list graph t)) requests)))))))
+          (should (equal (list (list graph t 'external)) requests)))))))
 
 (ert-deftest org-glance-test:graph-open-queues-cache-refresh-in-subprocess ()
   "Opening a graph launches reconciliation outside interactive Emacs."
@@ -1955,8 +1955,11 @@
                            :parents (vector parent) :contentSha256 (secure-hash 'sha256 contents)
                            :created created :producer "glance")
            contents)
-          (org-glance-cache--reconcile-now graph)
-          (should (equal '((1 2)) (sqlite-select db evidence))))))))
+          (org-glance-cache:refresh-async graph t)
+          (org-glance-test:await-cache-worker graph)
+          (should (equal '((1 2)) (sqlite-select db evidence)))
+          (let ((job (car (org-glance-job:recent (org-glance-graph:directory graph)))))
+            (should (equal 1 (plist-get (org-glance-job-counters job) :projected)))))))))
 
 (ert-deftest org-glance-test:reconcile-cadence-retained-cancellation ()
   "Stop checking retained families after the worker ticket disappears."
@@ -2004,6 +2007,7 @@
   (org-glance-test:with-graph graph
     (let* ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
            (org-glance-cache--refresh-observations (make-hash-table :test #'eq))
+           (org-glance-cache--refresh-failed-at (make-hash-table :test #'eq))
            (notifications 0)
            (org-glance-graph-after-commit-functions
             (list (lambda (committed changed)
@@ -2015,7 +2019,9 @@
       (cl-letf (((symbol-function 'process-status) (lambda (_process) 'exit))
                 ((symbol-function 'process-exit-status) (lambda (_process) 0)))
         (org-glance-cache--refresh-finished graph process "finished\n")
+        (puthash graph 42 org-glance-cache--refresh-failed-at)
         (org-glance-cache--refresh-finished graph process "finished\n"))
+      (should (equal 42 (gethash graph org-glance-cache--refresh-failed-at)))
       (should (= 1 notifications))
       (should-not (gethash graph org-glance-cache--refresh-processes)))))
 
@@ -2094,7 +2100,8 @@
 (ert-deftest org-glance-test:cache-refresh-launch-failure-displays-diagnostics ()
   "A worker launch failure displays the same diagnostic buffer."
   (org-glance-test:with-graph graph
-    (let ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
+    (let ((root (org-glance-graph:directory graph))
+          (org-glance-cache--refresh-processes (make-hash-table :test #'eq))
           (org-glance-cache--refresh-requested-at (make-hash-table :test #'eq))
           (org-glance-cache--refresh-failed-at (make-hash-table :test #'eq))
           displayed)
@@ -2105,6 +2112,10 @@
                      (lambda (shown &rest _) (setq displayed shown))))
             (org-glance-cache:refresh-async graph t)
             (should (buffer-live-p displayed))
+            (let ((job (car (org-glance-job:recent root))))
+              (should-not (org-glance-job:active root))
+              (should (eq 'failed (org-glance-job-outcome job)))
+              (should (eq displayed (org-glance-job-log job))))
             (with-current-buffer displayed
               (should (s-contains? "cannot exec worker" (buffer-string)))
               (should (eq 'special-mode major-mode))))
@@ -2474,7 +2485,8 @@
 (ert-deftest org-glance-test:cache-reconcile-progress-and-cancel ()
   "Cancel a real worker after discovery and retry the pending request."
   (org-glance-test:with-graph graph
-    (let ((file (f-join dir ".org-glance" "cache-epoch.json"))
+    (let ((root (org-glance-graph:directory graph))
+          (file (f-join dir ".org-glance" "cache-epoch.json"))
           (a "12345678-2222-4333-8444-555566667777")
           (b "12345678-2222-4333-8444-555566667778")
           (org-glance-cache-progress-step 1)
@@ -2503,11 +2515,19 @@
               (should (process-live-p process))
               (should (string-match-p "cache reconcile: .* families"
                                       (process-get process 'progress)))
+              (let ((job (process-get process 'org-glance-job)))
+                (should (memq job (org-glance-job:active-runs root)))
+                (should (eq 'epoch (org-glance-job-trigger job)))
+                (should (= (process-id process) (org-glance-job-pid job)))
+                (should (eq buffer (org-glance-job-log job)))
+                (should (org-glance-job-phase job)))
               (with-current-buffer buffer
                 (should (eq (key-binding (kbd "C-c C-k"))
                             'org-glance-cancel-cache-reconciliation))
                 (call-interactively #'org-glance-cancel-cache-reconciliation))
               (while (process-live-p process) (accept-process-output process 0.1))
+              (should-not (org-glance-job:active root))
+              (should (eq 'cancelled (org-glance-job-outcome (car (org-glance-job:recent root)))))
               (should-not (gethash graph org-glance-cache--refresh-processes))
               (should-not (gethash graph org-glance-cache--refresh-failed-at))
               (should (equal (list (list a)) (org-glance-test:epoch-receipt graph)))
@@ -2518,6 +2538,18 @@
               (let ((org-glance-cache-refresh-interval 0))
                 (org-glance-cache:refresh-async graph t))
               (org-glance-cache--wait-for-refresh graph)
+              (should (equal '(complete cancelled)
+                             (mapcar #'org-glance-job-outcome (org-glance-job:recent root))))
+              (let* ((job (car (org-glance-job:recent root)))
+                     (counters (org-glance-job-counters job)))
+                (should (equal '(1 1 1 0 1)
+                               (mapcar (lambda (key) (plist-get counters key))
+                                       '(:inventoried :projection-attempts :projected
+                                         :unresolved :publications))))
+                (should-not (eq buffer (org-glance-job-log job)))
+                (with-current-buffer buffer
+                  (should-error (call-interactively #'org-glance-cancel-cache-reconciliation)
+                                :type 'user-error)))
               (should (equal (list (list b)) (org-glance-test:epoch-receipt graph))))
           (when (process-live-p process) (delete-process process))
           (when (buffer-live-p buffer) (kill-buffer buffer)))))))
@@ -2536,6 +2568,8 @@
              (buffer (process-buffer worker)))
         (unwind-protect
             (progn
+              (kill-buffer buffer)
+              (should-not (process-buffer worker))
               (cl-letf (((symbol-function 'accept-process-output)
                          (lambda (&rest _) (signal 'quit nil))))
                 (should (condition-case nil
@@ -4281,7 +4315,10 @@ body
           (while (process-live-p process)
             (accept-process-output process 0.1)))
         (when (eq command #'org-glance-reindex)
-          (org-glance-cache--wait-for-refresh graph))
+          (org-glance-cache--wait-for-refresh graph)
+          (let ((jobs (org-glance-job:recent dir)))
+            (should (equal '(index-finished manual) (mapcar #'org-glance-job-trigger jobs)))
+            (should (eq 'reindex (org-glance-job-kind (cadr jobs))))))
         (unless (zerop (process-exit-status process))
           (ert-fail (with-current-buffer (process-buffer process) (buffer-string)))))
       (org-glance-test--check-heading-receipts

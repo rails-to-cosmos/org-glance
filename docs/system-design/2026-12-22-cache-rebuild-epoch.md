@@ -29,8 +29,10 @@ org-glance. The receipt lives in each client's private SQLite generation.
 
 Run `M-x org-glance-migrate-versions` to migrate legacy Headline families
 with org-glance. A successful migration that converted a family publishes a
-new UUID with reason `migration`. If source retirement succeeded and marker
-publication fails, recover the source and use `glance cache invalidate DIR`.
+new UUID with reason `migration`. Each family finishes its publication and
+retirement before accepting a quit. If migration stops after source retirement
+and before marker publication, the log reports the remaining cache invalidation.
+After recovery, run `glance cache invalidate DIR`.
 The same command publishes a fresh epoch for restored files after rollback.
 
 [org-glance-graph.el](../../src/data/org-glance-graph.el) owns the shared marker.
@@ -77,9 +79,11 @@ tests](../../test/test-cache.el#L1794).
 
 Suppose the cache has accepted request A and the background worker is
 projecting families for B. The worker reports counts to its process buffer.
-The parent echoes the latest complete progress line and keeps it available
-to `M-x org-glance-cache-status`. Press `C-c C-k` in the progress buffer
-or `C-g` while a foreground command waits for this worker.
+The parent retains the latest complete progress line for
+`M-x org-glance-cache-status`. It also records structured phases and results
+for the current Emacs session. Closing the log leaves the job running.
+Press `C-c C-k` in the log or `C-g` while a foreground command waits for
+this worker.
 
 The parent removes a temporary file unique to the worker. The worker checks
 for cancellation while it works through a family's events, between families
@@ -90,6 +94,10 @@ already passed its last check can finish. The parent reports cancellation
 separately from failure and defers automatic retries for one refresh interval.
 The [worker tests](../../test/test-cache.el) exercise cancellation, cleanup
 and retry against a private graph.
+
+Manual rebuild uses the same generation checkpoints from its own worker.
+Reindex checks cancellation between Headlines and before appending each WAL
+batch. The caller retains the counts and log of each job after it exits.
 
 ## Refresh cost
 

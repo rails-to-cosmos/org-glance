@@ -234,6 +234,22 @@
              (org-glance-cache:refresh-async independent t)
              (should launched))))))))
 
+(ert-deftest org-glance-test:status-displaced-report ()
+  "Read status after another Emacs takes ownership and refuse a retry."
+  (org-glance-test--with-older-graph graph
+    (org-glance-test--newer-session
+     graph
+     (lambda ()
+       (should-not (org-glance-session:current-p dir :retry t))
+       (should (eq 'read-only (car (org-glance-session:status (org-glance-graph:directory graph)))))
+       (save-window-excursion
+         (org-glance-test:with-open report (org-glance-status dir)
+           (with-current-buffer report
+             (should (derived-mode-p 'table-view-mode))
+             (should (string-search "Read-only" header-line-format))
+             (should-error (call-interactively (key-binding (kbd "r"))) :type 'user-error)
+             (should-not (gethash graph org-glance-cache--refresh-processes)))))))))
+
 (ert-deftest org-glance-test:older-session-explicit-reconciliation ()
   "Reject manual repair while another interactive session has precedence."
   (org-glance-test--with-older-graph graph
@@ -252,7 +268,8 @@
 (ert-deftest org-glance-test:older-session-yields-worker ()
   "Withdraw the older ticket without treating the handoff as user cancellation."
   (org-glance-test--with-older-graph graph
-    (let ((command (symbol-function 'org-glance-cache--worker-command))
+    (let ((root (org-glance-graph:directory graph))
+          (command (symbol-function 'org-glance-cache--worker-command))
           (ready (f-join dir "ready"))
           worker)
       (unwind-protect
@@ -282,6 +299,8 @@
                (should-not (file-exists-p (process-get worker 'ticket)))
                (with-timeout (30 (ert-fail "Owner did not yield"))
                  (while (process-live-p worker) (accept-process-output worker 0.05)))
+               (should-not (org-glance-job:active root))
+               (should (eq 'yielded (org-glance-job-outcome (car (org-glance-job:recent root)))))
                (should-not (gethash graph org-glance-cache--refresh-cancelled-at))
                (should-not (gethash graph org-glance-cache--refresh-failed-at)))))
         (when (and worker (process-live-p worker)) (delete-process worker))))))

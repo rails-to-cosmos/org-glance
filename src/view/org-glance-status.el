@@ -1,0 +1,405 @@
+;;; org-glance-status.el --- Maintenance report -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; Show local jobs and committed diagnostics without opening the graph.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'f)
+(require 'org-glance-job)
+(require 'org-glance-material)
+(require 'org-glance-view)
+
+(declare-function org-glance-reindex "org-glance" (&optional directory))
+(declare-function org-glance-rebuild-cache "org-glance" (&optional directory))
+(declare-function org-glance-migrate "org-glance" (&optional directory))
+(declare-function org-glance-migrate-versions "org-glance" (&optional directory))
+
+(defconst org-glance-status--bar-width 8)
+(defconst org-glance-status--refresh-seconds 1)
+(defconst org-glance-status--sample-seconds 1)
+(defconst org-glance-status--slow-seconds 5)
+
+(defvar org-glance-status--reports (make-hash-table :test #'equal))
+(defvar org-glance-status--timer nil)
+(defvar org-glance-status--mode-line-active nil)
+(defvar-local org-glance-status--graph nil)
+(defvar-local org-glance-status--diagnostics nil)
+(defvar-local org-glance-status--diagnostic-stamp nil)
+(defvar-local org-glance-status--rendered nil)
+
+(defconst org-glance-status--spec
+  '((title . "org-glance status")
+    (columns . (((key . "task") (header . "Task") (type . "text") (sortable . t))
+                ((key . "phase") (header . "Phase / issue") (type . "text") (sortable . t))
+                ((key . "progress") (header . "Progress") (type . "text"))
+                ((key . "timing") (header . "Time / ETA") (type . "text"))
+                ((key . "context") (header . "Context") (type . "text"))))
+    (actions . (((key . "RET") (command . "inspect") (label . "Inspect"))
+                ((key . "r") (command . "retry") (label . "Retry"))
+                ((key . "h") (command . "history") (label . "History"))
+                ((key . "l") (command . "log") (label . "Log"))
+                ((key . "c") (command . "cancel") (label . "Cancel"))
+                ((key . "g") (command . "refresh") (label . "Refresh"))
+                ((key . "q") (command . "quit") (label . "Quit"))))))
+
+(defun org-glance-status--short (value width)
+  "Render VALUE on one line within WIDTH columns."
+  (truncate-string-to-width (replace-regexp-in-string "[[:cntrl:]]+" " " (if (stringp value) value ""))
+                            width nil nil "…"))
+
+(defun org-glance-status--duration (seconds)
+  "Format elapsed SECONDS for the report."
+  (let ((seconds (max 0 (floor seconds))))
+    (if (< seconds 60) (format "%ds" seconds)
+      (format "%dm%02ds" (/ seconds 60) (% seconds 60)))))
+
+(defun org-glance-status--label (value)
+  "Return a human-readable label for VALUE."
+  (if value (capitalize (replace-regexp-in-string "-" " " (symbol-name value))) ""))
+
+(defun org-glance-status--estimate (phase)
+  "Return (RATE . SECONDS-LEFT) for PHASE with usable count samples."
+  (let ((count (plist-get phase :completed))
+        (first (plist-get phase :first-count))
+        (total (plist-get phase :total))
+        (start (plist-get phase :started))
+        (update (plist-get phase :updated)))
+    (when (and (numberp count) (numberp first) (numberp total) (< first count total)
+               start update (>= (- update start) org-glance-status--sample-seconds))
+      (let ((rate (/ (float (- count first)) (- update start))))
+        (cons rate (/ (- total count) rate))))))
+
+(defun org-glance-status--current-estimate (phase age)
+  "Estimate remaining work from PHASE when the latest count's AGE is useful."
+  (when (< age org-glance-status--slow-seconds)
+    (org-glance-status--estimate phase)))
+
+(defun org-glance-status--progress (phase)
+  "Format PHASE's count and progress bar, or indicate ongoing work."
+  (let ((done (plist-get phase :completed)) (total (plist-get phase :total)))
+    (cond
+     ((and (numberp done) (numberp total) (> total 0))
+      (let ((full (min org-glance-status--bar-width
+                       (floor (* org-glance-status--bar-width done) total))))
+        (format "[%s%s] %d/%d" (make-string full ?#)
+                (make-string (- org-glance-status--bar-width full) ?-) done total)))
+     ((numberp total) (format "%d/%d" (or done 0) total))
+     ((and done (> done 0)) (format "%d %s" done (or (plist-get phase :unit) "done")))
+     (t "Working…"))))
+
+(defun org-glance-status--percent (phase)
+  "Return PHASE's percentage when it has a positive total."
+  (let ((done (plist-get phase :completed)) (total (plist-get phase :total)))
+    (when (and (numberp done) (numberp total) (> total 0))
+      (format " %d%%%%" (min 100 (floor (* 100 done) total))))))
+
+(defun org-glance-status--result-count (job)
+  "Describe the main completed work count for JOB."
+  (cl-loop for (key . label) in '((:headlines . "headlines") (:families . "families")
+                                  (:projected . "families") (:legacy . "legacy roots")
+                                  (:notices . "notices") (:sources . "sources"))
+           for count = (plist-get (org-glance-job-counters job) key)
+           when (and (numberp count) (> count 0)) return (format "%d %s" count label)))
+
+(defun org-glance-status--ownership (root)
+  "Describe ROOT's observed session ownership."
+  (pcase (org-glance-session:status root)
+    (`(owner . ,pid) (format "This Emacs (PID %d)" pid))
+    (`(read-only . ,pid)
+     (propertize (format "Read-only · Emacs PID %d owns this graph" pid) 'face 'warning))
+    (_ "No local session registered")))
+
+(defun org-glance-status--row (id task phase progress time context &optional subject)
+  "Build a table row for ID with TASK, PHASE, PROGRESS, TIME and CONTEXT.
+Retain SUBJECT for actions on the row."
+  `((id . ,id) (subject . ,subject)
+    (cells . ((task . ,(org-glance-status--short task 19))
+              (phase . ,(org-glance-status--short phase 24))
+              (progress . ,(org-glance-status--short progress 23))
+              (timing . ,(org-glance-status--short time 15))
+              (context . ,(org-glance-status--short context 19))))))
+
+(defun org-glance-status--job-row (job)
+  "Return JOB's live or completed table row."
+  (let* ((phase (org-glance-job-phase job))
+         (finish (org-glance-job-finished job))
+         (cancelling (org-glance-job-cancel-requested job))
+         (now (or finish (float-time)))
+         (age (- now (org-glance-job-updated job)))
+         (phase-age (- now (or (plist-get phase :updated) (org-glance-job-started job))))
+         (estimate (unless cancelling (org-glance-status--current-estimate phase phase-age))))
+    (org-glance-status--row
+     (format "job:%d" (org-glance-job-id job))
+     (org-glance-status--label (org-glance-job-kind job))
+     (cond (finish (org-glance-status--label (org-glance-job-outcome job)))
+           (cancelling "Cancelling")
+           (t (or (plist-get phase :name) "Starting")))
+     (if finish (org-glance-status--result-count job) (org-glance-status--progress phase))
+     (if estimate (format "%.1f/s · ~%s" (car estimate) (org-glance-status--duration (cdr estimate)))
+       (org-glance-status--duration (- now (org-glance-job-started job))))
+     (cond ((and (not finish) (>= age org-glance-status--slow-seconds))
+            (format "Quiet %s" (org-glance-status--duration age)))
+           ((and (not finish) (plist-get phase :total) (>= phase-age org-glance-status--slow-seconds))
+            (format "Last count %s" (org-glance-status--duration phase-age)))
+           ((plist-get phase :family))
+           ((plist-get phase :item))
+           (t (org-glance-status--label (org-glance-job-trigger job))))
+     job)))
+
+(defun org-glance-status--refill (&optional buffer)
+  "Refresh BUFFER's maintenance table and restore its selected cell."
+  (with-current-buffer (or buffer (current-buffer))
+    (let* ((org-glance-cache--staging-path nil)
+           (graph org-glance-status--graph)
+           (root (org-glance-graph:directory graph))
+           (point (org-glance-view:point-context))
+           (stamp (org-glance-cache--refresh-stamp graph))
+           (active (org-glance-job:active-runs root))
+           (last (org-glance-job:latest-result root)))
+      (unless (and org-glance-status--diagnostics
+                   (not (eq (plist-get org-glance-status--diagnostics :state) 'unavailable))
+                   (equal stamp org-glance-status--diagnostic-stamp))
+        (setq org-glance-status--diagnostics (org-glance-cache:status-problems graph)
+              org-glance-status--diagnostic-stamp stamp))
+      (setq header-line-format (org-glance-status--ownership root))
+      (let* ((issues (plist-get org-glance-status--diagnostics :families))
+             (state (plist-get org-glance-status--diagnostics :state))
+             (rows
+              (append
+               (mapcar #'org-glance-status--job-row active)
+               (cl-loop for issue in issues for (id title reason) = issue
+                        collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
+               (when (plist-get org-glance-status--diagnostics :truncated)
+                 (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
+               (unless (and (eq state 'available) issues)
+                 (list (org-glance-status--row
+                        "cache" "Cache"
+                        (pcase state
+                          ('missing "No committed cache")
+                          ('unsupported "Schema unsupported")
+                          ('unavailable "Diagnostics unavailable")
+                          (_ "No unresolved families"))
+                        nil nil nil)))
+               (when last (list (org-glance-status--job-row last))))))
+        (unless (equal rows org-glance-status--rendered)
+          (setq org-glance-status--rendered rows)
+          (table-view-set-rows (current-buffer) rows)
+          (table-view-apply-sort)
+          (apply #'org-glance-view:restore-point point))))))
+
+(defun org-glance-status--show-text (title lines)
+  "Display LINES in a read-only buffer named TITLE."
+  (let ((buffer (get-buffer-create title)))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (string-join lines "\n") "\n")
+        (goto-char (point-min))
+        (special-mode)))
+    (pop-to-buffer buffer)))
+
+(defun org-glance-status--phase-detail (phase now)
+  "Describe PHASE's duration, work and context as of NOW."
+  (let ((done (plist-get phase :completed))
+        (total (plist-get phase :total))
+        (unit (plist-get phase :unit)))
+    (string-join
+     (delq nil
+           (list (plist-get phase :name)
+                 (org-glance-status--duration (- (or (plist-get phase :finished) now)
+                                                 (plist-get phase :started)))
+                 (when done
+                   (string-join (delq nil (list (if total (format "%d/%d" done total)
+                                                 (number-to-string done))
+                                               unit)) " "))
+                 (plist-get phase :family)
+                 (or (plist-get phase :event) (plist-get phase :item))))
+     " · ")))
+
+(defun org-glance-status--inspect (_id row)
+  "Display the full details for ROW."
+  (let ((subject (alist-get 'subject row))
+        (now (float-time)))
+    (cond
+     ((org-glance-job-p subject)
+      (let* ((end (org-glance-job-finished subject))
+             (live (org-glance-job-phase subject))
+             (phase-age (- now (or (plist-get live :updated) (org-glance-job-started subject))))
+             (cancelling (org-glance-job-cancel-requested subject))
+             (estimate (unless cancelling (org-glance-status--current-estimate live phase-age))))
+        (org-glance-status--show-text
+         "*org-glance run details*"
+         (append
+          (list (org-glance-status--label (org-glance-job-kind subject))
+                (org-glance-job-root subject)
+                (format "Trigger %s · attempt %d · PID %s"
+                        (org-glance-status--label (org-glance-job-trigger subject))
+                        (org-glance-job-attempt subject) (or (org-glance-job-pid subject) "unknown"))
+                (format "%s · started %s · elapsed %s"
+                        (org-glance-status--label
+                         (or (org-glance-job-outcome subject) (if cancelling 'cancelling 'running)))
+                        (format-time-string "%F %T" (org-glance-job-started subject))
+                        (org-glance-status--duration (- (or end now) (org-glance-job-started subject)))))
+          (unless end
+            (list (format "Last heartbeat %s ago"
+                          (org-glance-status--duration (- now (org-glance-job-updated subject))))
+                  (format "Last phase update %s ago"
+                          (org-glance-status--duration phase-age))))
+          (when estimate
+            (list (format "%.1f %s/s · estimated %s left"
+                          (car estimate) (or (plist-get live :unit) "items")
+                          (org-glance-status--duration (cdr estimate)))))
+          (cl-loop for (key value) on (org-glance-job-counters subject) by #'cddr
+                   collect (format "%s  %s" (capitalize (replace-regexp-in-string
+                                                          "-" " " (substring (symbol-name key) 1))) value))
+          (cons "" (cl-loop for phase in (append (reverse (org-glance-job-phases subject))
+                                                (and live (list live)))
+                            collect (org-glance-status--phase-detail phase now)))))))
+     (subject
+      (org-glance-status--show-text "*org-glance family details*"
+                                   (list (nth 1 subject) (car subject) (nth 2 subject))))
+     (t (user-error "Select a maintenance run or family")))))
+
+(defun org-glance-status--history (_id row)
+  "Show committed family History for ROW, or list recent maintenance runs."
+  (let* ((graph org-glance-status--graph)
+         (root (org-glance-graph:directory graph))
+         (subject (alist-get 'subject row)))
+    (if (and subject (not (org-glance-job-p subject)))
+        (let* ((id (car subject))
+               (history (org-glance-cache:status-history graph id)))
+          (unless (eq (plist-get history :state) 'available)
+            (user-error "The committed history is unavailable"))
+          (table-view-display
+           "*org-glance family history*"
+           `((title . ,(format "History · %s" id))
+             (columns . (((key . "event") (header . "Event") (type . "text"))
+                         ((key . "kind") (header . "Kind") (type . "text"))
+                         ((key . "payload") (header . "Payload") (type . "text"))
+                         ((key . "created") (header . "Created") (type . "text"))))
+             (actions . (((key . "RET") (command . "preview") (label . "Preview verified snapshot"))))
+             (rows . ,(cl-loop for (event kind payload created) in (plist-get history :value)
+                               collect `((id . ,event) (cells . ((event . ,event) (kind . ,kind)
+                                                               (payload . ,payload) (created . ,created)))))))
+           (list (cons "preview" (lambda (event _row)
+                                   (unless event (user-error "Select an event"))
+                                   (pop-to-buffer (org-glance-material:preview graph id event)))))))
+      (table-view-display
+       "*org-glance recent maintenance*"
+       (append `((title . "org-glance recent maintenance")
+                 (subtitle . ,root) (rows . ,(mapcar #'org-glance-status--job-row
+                                                    (org-glance-job:recent root))))
+               (cl-remove-if (lambda (entry) (memq (car entry) '(title actions))) org-glance-status--spec)
+               '((actions . (((key . "RET") (command . "inspect") (label . "Inspect"))
+                             ((key . "l") (command . "log") (label . "Log"))))))
+       '(("inspect" . org-glance-status--inspect) ("log" . org-glance-status--log))))))
+
+(defun org-glance-status--log (_id row)
+  "Visit the diagnostics log for ROW or the latest active run."
+  (let* ((root (and org-glance-status--graph (org-glance-graph:directory org-glance-status--graph)))
+         (job (or (alist-get 'subject row) (org-glance-job:active root)
+                  (org-glance-job:latest-result root)))
+         (log (and (org-glance-job-p job) (org-glance-job-log job))))
+    (unless (buffer-live-p log) (user-error "The run's log is unavailable"))
+    (pop-to-buffer log)))
+
+(defun org-glance-status--cancel (_id row)
+  "Request that ROW's worker or the active worker stop at a checkpoint."
+  (let* ((root (org-glance-graph:directory org-glance-status--graph))
+         (job (or (alist-get 'subject row) (org-glance-job:active root))))
+    (unless (and (org-glance-job-p job)
+                 (org-glance-job:request-cancel (org-glance-job-process job)))
+      (user-error "Select an active maintenance worker"))
+    (org-glance-status--refill)
+    (message "org-glance: stopping maintenance at the next checkpoint")))
+
+(defun org-glance-status--retry (_id row)
+  "Retry ROW's maintenance operation or request a complete reconciliation."
+  (let* ((root (org-glance-graph:directory org-glance-status--graph))
+         (subject (alist-get 'subject row))
+         (kind (and (org-glance-job-p subject) (org-glance-job-kind subject))))
+    (pcase kind
+      ('reindex (org-glance-reindex root))
+      ('rebuild (org-glance-rebuild-cache root))
+      ('migration (org-glance-migrate root))
+      ('version-migration (org-glance-migrate-versions root))
+      (_ (unless (processp (org-glance-cache:retry root))
+           (user-error "Reconciliation could not start; check for active maintenance"))))
+    (org-glance-status--refill)))
+
+(defun org-glance-status--refresh (_id _row)
+  "Reread the committed status and refresh the table."
+  (setq org-glance-status--diagnostics nil)
+  (org-glance-status--refill))
+
+(defun org-glance-status--quit (_id _row)
+  "Close the maintenance report window."
+  (quit-window t))
+
+(defun org-glance-status--mode-line ()
+  "Return a clickable indicator for the newest local maintenance run."
+  (let* ((preferred (or org-glance-status--graph org-glance-view--graph org-glance-graph))
+         (job (org-glance-job:latest (and preferred (org-glance-graph:directory preferred)))))
+    (when job
+      (let* ((phase (org-glance-job-phase job))
+             (root (org-glance-job-root job))
+             (map (make-sparse-keymap))
+             (quiet (>= (- (float-time) (org-glance-job-updated job))
+                        org-glance-status--slow-seconds)))
+        (define-key map [mode-line mouse-1] (lambda () (interactive) (org-glance-status root)))
+        (propertize (format " Glance %s %s%s%s "
+                            (org-glance-status--short
+                             (if (org-glance-job-cancel-requested job) "Cancelling"
+                               (or (plist-get phase :name) "Starting")) 18)
+                            (org-glance-status--progress phase) (or (org-glance-status--percent phase) "")
+                            (if quiet " · quiet" ""))
+                    'help-echo "mouse-1: open org-glance status"
+                    'mouse-face 'mode-line-highlight 'local-map map 'keymap map)))))
+
+(defun org-glance-status--tick ()
+  "Refresh visible maintenance tables and their mode-line indicator."
+  (maphash (lambda (root buffer)
+             (cond ((not (buffer-live-p buffer)) (remhash root org-glance-status--reports))
+                   ((get-buffer-window buffer t) (org-glance-status--refill buffer))))
+           org-glance-status--reports)
+  (let ((active (org-glance-job:latest)))
+    (when (or active org-glance-status--mode-line-active) (force-mode-line-update t))
+    (setq org-glance-status--mode-line-active active)))
+
+;;;###autoload
+(defun org-glance-status (&optional directory)
+  "Open the live maintenance report for DIRECTORY without opening its graph."
+  (interactive)
+  (let* ((context (or org-glance-status--graph org-glance-view--graph))
+         (root (f-full (file-truename (or directory
+                                         (and context (org-glance-graph:directory context))
+                                         org-glance-directory))))
+         (graph (or (gethash root org-glance-graph:list) (make-org-glance-graph :directory root)))
+         (buffer (gethash root org-glance-status--reports)))
+    (if (buffer-live-p buffer)
+        (progn (switch-to-buffer buffer) (org-glance-status--refill buffer))
+      (setq buffer
+            (org-glance-view:display-table
+             graph (format "*org-glance status:%s*" (abbreviate-file-name root))
+             (cons (cons 'subtitle root) org-glance-status--spec)
+             '(("inspect" . org-glance-status--inspect) ("history" . org-glance-status--history)
+               ("log" . org-glance-status--log) ("cancel" . org-glance-status--cancel)
+               ("retry" . org-glance-status--retry) ("refresh" . org-glance-status--refresh)
+               ("quit" . org-glance-status--quit))
+             (lambda (target)
+               (with-current-buffer target
+                 (setq org-glance-status--graph graph)
+                 (org-glance-status--refill target)))))
+      (puthash root buffer org-glance-status--reports))
+    buffer))
+
+(add-to-list 'global-mode-string '(:eval (org-glance-status--mode-line)) t)
+(unless (or noninteractive (timerp org-glance-status--timer))
+  (setq org-glance-status--timer
+        (run-with-timer org-glance-status--refresh-seconds org-glance-status--refresh-seconds
+                        #'org-glance-status--tick)))
+
+(provide 'org-glance-status)
+;;; org-glance-status.el ends here

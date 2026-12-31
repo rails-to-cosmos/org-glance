@@ -1221,6 +1221,9 @@ three saves per fixture. Baseline:
 
 - =org-glance-rebuild-cache= uses a fresh schema and a complete canonical census, preserves admitted event recovery evidence, and publishes into the live SQLite file transactionally.
 - =org-glance-cache-status= reports current, stale inventory, inconsistent or unverified live projection, running maintenance or failed reconciliation; ordinary point reads remain passive.
+- =org-glance-status= reads committed diagnostics without initializing the graph, migrating its cache or requesting maintenance.
+- Status diagnostics distinguish absent, incompatible and temporarily unavailable cache snapshots from an available cache with no unresolved families.
+- Status retains recent runs and the latest meaningful result per canonical graph path in Emacs memory.
 - Automatic reconciliation defers while an explicit index worker is active; repeated requests share the same worker and conflicting manual operations refuse overlap.
 - Clean-Git proofs bind the local SQLite file identity and apply only without local data; directory proofs include missing roots, size, device/inode, mtime and ctime.
 - =cache-rebuild-canonical-work-contract= reconstructs three canonical sources with three observations and three parses, removes obsolete tables and retains the live inode and source bytes.

@@ -100,40 +100,47 @@ Reopen prunes a legacy `config/' sidecar; reindex drops `cache/'."
 (ert-deftest org-glance-test:reindex-queues-one-batch-process ()
   "Reindex returns immediately and shares one worker per graph."
   (org-glance-test:with-graph graph
-    (let ((org-glance--reindex-processes (make-hash-table :test #'equal))
+    (let ((root (org-glance-graph:directory graph))
+          (launch (symbol-function 'make-process))
           process-args worker)
       (cl-letf (((symbol-function 'make-process)
                  (lambda (&rest args)
-                   (setq process-args args)
-                   'queued-process))
-                ((symbol-function 'processp)
-                 (lambda (process) (eq process 'queued-process)))
-                ((symbol-function 'process-live-p)
-                 (lambda (process) (eq process 'queued-process)))
-                ((symbol-function 'process-put)
-                 (lambda (_process _property value) (setq worker value)))
-                ((symbol-function 'process-get)
-                 (lambda (_process _property) worker))
+                   (setq process-args (copy-sequence args))
+                   (setf (plist-get args :command)
+                         (append '("sh" "-c" "read -r gate && exec \"$@\"" "sh")
+                                 (plist-get args :command)))
+                   (apply launch args)))
                 ((symbol-function 'org-glance--reindex-now)
-                 (lambda (&rest _)
-                   (ert-fail "reindex occupied the caller"))))
-        (should (eq 'queued-process
-                    (org-glance-reindex
-                     (org-glance-graph:directory graph))))
-        (should-not (org-glance-cache:refresh-async graph t))
-        (should-error (org-glance-rebuild-cache
-                       (org-glance-graph:directory graph)) :type 'user-error)
-        (should (eq 'queued-process
-                    (org-glance-reindex
-                     (org-glance-graph:directory graph))))
-        (should (equal "org-glance-reindex"
-                       (plist-get process-args :name)))
-        (should (member "--batch" (plist-get process-args :command)))
-        (should (member "--quick" (plist-get process-args :command)))
-        (should (cl-find-if
-                 (lambda (arg)
-                   (s-contains? (org-glance-graph:directory graph) arg))
-                 (plist-get process-args :command)))))))
+                 (lambda (&rest _) (ert-fail "reindex occupied the caller"))))
+        (setq worker (org-glance-reindex root)))
+      (unwind-protect
+          (let ((job (org-glance-job:active root))
+                (ticket (process-get worker 'ticket)))
+            (should (process-live-p worker))
+            (should (eq 'reindex (org-glance-job-kind job)))
+            (should (eq 'manual (org-glance-job-trigger job)))
+            (should (eq worker (org-glance-job-process job)))
+            (should-not (org-glance-cache:refresh-async graph t))
+            (should-error (org-glance-rebuild-cache root) :type 'user-error)
+            (should (eq worker (org-glance-reindex root)))
+            (should (equal "org-glance-reindex" (plist-get process-args :name)))
+            (should (member "--batch" (plist-get process-args :command)))
+            (should (member "--quick" (plist-get process-args :command)))
+            (should (cl-find-if (lambda (arg) (s-contains? root arg))
+                                (plist-get process-args :command)))
+            (should (file-exists-p ticket))
+            (with-current-buffer (process-buffer worker)
+              (call-interactively (key-binding (kbd "C-c C-k"))))
+            (should-not (file-exists-p ticket))
+            (kill-buffer (process-buffer worker))
+            (should-not (process-buffer worker))
+            (process-send-string worker "release\n")
+            (with-timeout (30 (ert-fail "Reindex did not cancel"))
+              (while (process-live-p worker) (accept-process-output worker 0.1)))
+            (should (= org-glance-cache--cancelled-exit (process-exit-status worker)))
+            (should-not (org-glance-job:active root))
+            (should (eq 'cancelled (org-glance-job-outcome job))))
+        (when (process-live-p worker) (delete-process worker))))))
 
 (ert-deftest org-glance-test:reindex-batch-disables-open-workers ()
   "The reindex worker opens one graph without launching nested workers."
@@ -191,6 +198,7 @@ Reopen prunes a legacy `config/' sidecar; reindex drops `cache/'."
        (org-glance-test:org-with-id "* Glance" "glance"))
       (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
         (let* ((process (org-glance-rebuild-cache (org-glance-graph:directory graph)))
+               (job (process-get process 'org-glance-job))
                (diagnostics (process-buffer process)))
           (unwind-protect
               (progn
@@ -202,6 +210,16 @@ Reopen prunes a legacy `config/' sidecar; reindex drops `cache/'."
                 (unless (= 0 (process-exit-status process))
                   (ert-fail (with-current-buffer diagnostics (buffer-string))))
                 (should (= 2 (org-glance--reindex-count process)))
+                (should (eq 'rebuild (org-glance-job-kind job)))
+                (should (eq 'complete (org-glance-job-outcome job)))
+                (should (= 2 (plist-get (org-glance-job-counters job) :headlines)))
+                (should (member "Publishing generation"
+                                (mapcar (lambda (phase) (plist-get phase :name))
+                                        (org-glance-job-phases job))))
+                (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                           (lambda (&rest _) (ert-fail "Stale sentinel queued another refresh"))))
+                  (org-glance--reindex-finished
+                   (org-glance-graph:directory graph) graph process "finished\n"))
                 (should (org-glance-cache:headline graph "glance"))
                 (should (eq 'current (org-glance-cache-status
                                      (org-glance-graph:directory graph))))

@@ -152,6 +152,15 @@ Closing the returned connection releases the lock."
       (when-let* ((lease (org-glance-session--lookup root)))
         (org-glance-session--lease-id lease))))
 
+(defun org-glance-session:status (root)
+  "Return ROOT's last observed local lease as (STATE . PID).
+Use only the in-memory registration and winner."
+  (when-let* ((lease (gethash (directory-file-name root) org-glance-session--leases)))
+    (let ((winner (org-glance-session--lease-winner lease)))
+      (if (or (null winner) (equal winner (org-glance-session--lease-id lease)))
+          (cons 'owner (emacs-pid))
+        (cons 'read-only (string-to-number (car (last (split-string winner "-")))))))))
+
 (defun org-glance-session--live-p (lease id)
   "Return non-nil if ID has a live SQLite lease in LEASE's directory."
   (or (and (equal id (org-glance-session--lease-id lease))

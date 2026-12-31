@@ -6,7 +6,7 @@
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.74.1.0.20261231.1
+;; Version: 1.75.0.0.20261231.0
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance
@@ -58,6 +58,7 @@
 (require 'org-glance-headline)
 (require 'org-glance-graph)
 (require 'org-glance-cache)
+(require 'org-glance-job)
 (require 'org-glance-checkpoint)
 (require 'org-glance-tag-metrics)
 (require 'org-glance-property-index)
@@ -67,6 +68,7 @@
 (require 'org-glance-table)
 (require 'org-glance-relations)
 (require 'org-glance-tags)
+(require 'org-glance-status)
 
 (declare-function org-glance--batch-worker-command "org-glance-core")
 
@@ -250,9 +252,17 @@ Ingest the ORG_GLANCE_ID headlines of the non-overview org sources, keeping ids.
 Idempotent and resumable: a journaled source is skipped.  Only a pass that
 skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
   (interactive)
-  (let* ((graph (org-glance-graph directory))
-         (_ (org-glance-graph--require-current graph))
-         (done (org-glance-migrate--migrated-sources graph))
+  (let ((graph (org-glance-graph directory))
+        (interactivep (called-interactively-p 'any)))
+    (org-glance-job:run (org-glance-graph:directory graph) 'migration
+                       (lambda () (org-glance-migrate--run graph directory interactivep)))))
+
+(defun org-glance-migrate--run (graph directory interactivep)
+  "Ingest GRAPH's legacy sources in DIRECTORY and return the headline count.
+INTERACTIVEP enables the echo-area result."
+  (org-glance-graph--require-current graph)
+  (org-glance-job:report :phase "Reading source journal")
+  (let* ((done (org-glance-migrate--migrated-sources graph))
          (pending (cl-remove-if (lambda (f) (gethash (f-relative f directory) done))
                                 (org-glance-migrate--source-files directory)))
          ;; One id->hash snapshot of the store: dedup is an O(1) lookup.
@@ -265,33 +275,42 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
          (reporter (and (> total 0)
                         (make-progress-reporter "org-glance: migrating sources... " 0 total)))
          (count 0)
-         (skipped nil))
+         (skipped 0)
+         (backed-up 0))
+    (org-glance-job:report :phase "Migrating sources" :completed 0 :total total :unit "files")
     (cl-loop for file in pending
              for i from 1
              for relpath = (f-relative file directory)
              ;; Only a skipped file goes unjournaled, so a later run retries it.
-             do (condition-case err
-                    (progn
-                      (unless (org-glance-migrate--overview-file? file)
-                        (cl-incf count (org-glance-migrate--ingest-file graph file seen)))
-                      (org-glance-migrate--record-source graph relpath))
-                  (error
-                   (push file skipped)
-                   (display-warning 'org-glance
-                                    (format "Skipped %s during migration: %s"
-                                            file (error-message-string err))
-                                    :warning)))
+             do (let ((inhibit-quit t))
+                  (condition-case err
+                      (progn
+                        (unless (org-glance-migrate--overview-file? file)
+                          (cl-incf count (org-glance-migrate--ingest-file graph file seen)))
+                        (org-glance-migrate--record-source graph relpath))
+                    (error
+                     (cl-incf skipped)
+                     (let ((text (format "Skipped %s during migration: %s"
+                                         file (error-message-string err))))
+                       (org-glance-job:note text)
+                       (display-warning 'org-glance text :warning))))
+                  (org-glance-job:report :counters (list :sources i :headlines count :skipped skipped))
+                  (org-glance-job:sample i total :phase "Migrating sources" :unit "files"
+                                         :item relpath))
              (when reporter (progress-reporter-update reporter i)))
     (when reporter (progress-reporter-done reporter))
     (let ((legacy (org-glance-legacy-metadata-files directory)))
-      (unless skipped
+      (when (and legacy (zerop skipped))
+        (org-glance-job:report :phase "Backing up legacy metadata")
         (dolist (file legacy)
-          (rename-file file (concat file ".bak") t)))
-      (when (called-interactively-p 'any)
+          (let ((inhibit-quit t))
+            (rename-file file (concat file ".bak") t)
+            (org-glance-job:report :counters (list :backed-up (cl-incf backed-up))))))
+      (when interactivep
         (message "org-glance: migrated %d headline(s)%s; %s %d legacy file(s)."
                  count
-                 (if skipped (format ", skipped %d file(s)" (length skipped)) "")
-                 (if skipped "kept" "backed up")
+                 (if (> skipped 0) (format ", skipped %d file(s)" skipped) "")
+                 (if (> skipped 0) "kept" "backed up")
                  (length legacy))))
     count))
 
@@ -299,6 +318,7 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
   "Reindex DIRECTORY synchronously and return the number of headlines."
   (let* ((graph (org-glance-graph directory))
          (n (org-glance-graph:reindex graph)))
+    (org-glance-job:report :phase "Cleaning derived indexes")
     (org-glance-property-index:clear graph)   ; in-session memo (+ its file)
     ;; Identities change across upgrades, so per-key dirs would accrete forever.
     (dolist (dir (list (org-glance-graph:cache-path graph)
@@ -310,6 +330,7 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
   "Reconstruct DIRECTORY's private cache from canonical files; return its size."
   (let* ((graph (org-glance-graph directory))
          (count (org-glance-cache:rebuild graph)))
+    (org-glance-job:report :phase "Cleaning derived indexes")
     (org-glance--with-demoted-errors "org-glance: auxiliary cache cleanup failed: %S"
       (org-glance-property-index:clear graph)
       (let ((overview (org-glance-overview:cache-path graph)))
@@ -317,47 +338,83 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
     count))
 
 (cl-defun org-glance--reindex-batch
-    (directory &optional (worker #'org-glance--reindex-now) classify session)
-  "Run WORKER on DIRECTORY, recording heading receipts with CLASSIFY."
+    (directory &optional (worker #'org-glance--reindex-now) classify session ticket
+               (step org-glance-cache-progress-step))
+  "Run WORKER on DIRECTORY, recording heading receipts with CLASSIFY.
+Inherit SESSION, check TICKET for cancellation and report every STEP families."
   (let ((org-glance-graph-after-open-functions nil)
         (org-glance-cache-classify-on-read classify)
-        (org-glance-session--inherited-id session))
-    (org-glance-session:require-current directory)
-    (let ((n (funcall worker directory)))
-      (princ (format "org-glance: re-indexed %d headline(s).\n" n))
-      n)))
+        (org-glance-session--inherited-id session)
+        (org-glance-cache--worker-ticket ticket)
+        (org-glance-cache--worker-directory directory)
+        (org-glance-cache--cancel-checked-at (and ticket (float-time)))
+        (org-glance-cache-progress-step step)
+        (org-glance-job--reporter (and ticket #'org-glance-job:write))
+        (org-glance-job--checkpoint-function (and ticket #'org-glance-cache--check-cancel)))
+    (condition-case err
+        (progn
+          (org-glance-job:checkpoint)
+          (org-glance-session:require-current directory)
+          (org-glance-job:report :phase "Opening graph")
+          (let ((n (funcall worker directory)))
+            (org-glance-job:report :counters (list :headlines n))
+            (princ (format "org-glance: re-indexed %d headline(s).\n" n))
+            n))
+      (quit
+       (if ticket (kill-emacs org-glance-cache--cancelled-exit)
+         (signal (car err) (cdr err))))
+      (org-glance-session-displaced
+       (if ticket (kill-emacs org-glance-cache--refresh-busy-exit)
+         (signal (car err) (cdr err)))))))
 
 (defvar org-glance--reindex-processes (make-hash-table :test #'equal)
   "Active reindex subprocess keyed by canonical graph directory.")
 
 (cl-defun org-glance--reindex-count (process)
   "Return the completed headline count reported by PROCESS, or nil."
-  (when-let* ((buffer (process-buffer process))
-              ((buffer-live-p buffer)))
-    (with-current-buffer buffer
-      (save-excursion
-        (goto-char (point-max))
-        (when (re-search-backward
-               "org-glance: re-indexed \\([0-9]+\\) headline" nil t)
-          (string-to-number (match-string 1)))))))
+  (or (when-let* ((job (process-get process 'org-glance-job)))
+        (plist-get (org-glance-job-counters job) :headlines))
+      (when-let* ((buffer (process-buffer process))
+                  ((buffer-live-p buffer)))
+        (with-current-buffer buffer
+          (save-excursion
+            (goto-char (point-max))
+            (when (re-search-backward
+                   "org-glance: re-indexed \\([0-9]+\\) headline" nil t)
+              (string-to-number (match-string 1))))))))
 
 (cl-defun org-glance--reindex-finished (directory graph process event)
   "Retire DIRECTORY's reindex PROCESS and report its terminal EVENT for GRAPH."
   (when (memq (process-status process) '(exit signal failed))
-    (when (eq process (gethash directory org-glance--reindex-processes))
-      (remhash directory org-glance--reindex-processes))
-    (if (and (eq (process-status process) 'exit)
-             (= 0 (process-exit-status process)))
-        (progn
-          (remhash (org-glance-graph:store-path graph)
-                   org-glance-property-index--cache)
+    (org-glance-job:flush process)
+    (when-let* ((ticket (process-get process 'ticket))) (delete-file ticket))
+    (let* ((job (process-get process 'org-glance-job))
+           (kind (if job (org-glance-job-kind job) 'reindex))
+           (status (and (eq (process-status process) 'exit) (process-exit-status process)))
+           (count (or (org-glance--reindex-count process) 0))
+           (outcome (cond ((eq status 0) (if (and (eq kind 'reindex) (= count 0))
+                                             'no-work 'complete))
+                          ((eq status org-glance-cache--cancelled-exit) 'cancelled)
+                          ((eq status org-glance-cache--refresh-busy-exit) 'yielded)
+                          (t 'failed))))
+      (org-glance-job:finish job outcome)
+      (when (eq process (gethash directory org-glance--reindex-processes))
+        (remhash directory org-glance--reindex-processes)
+        (when (or (eq status 0) (and (eq kind 'reindex) (> count 0)))
+          (remhash (org-glance-graph:store-path graph) org-glance-property-index--cache)
           (org-glance-graph--notify-commit graph :structural)
-          (org-glance-cache:refresh-async graph t)
-          (message "org-glance: re-indexed %d headline(s)"
-                   (or (org-glance--reindex-count process) 0)))
-      (message "org-glance: re-index failed; see %s: %s"
-               (buffer-name (process-buffer process))
-               (string-trim event)))))
+          (let ((org-glance-cache--refresh-trigger 'index-finished))
+            (org-glance-cache:refresh-async graph t)))
+        (pcase outcome
+          ((or 'complete 'no-work)
+           (message "org-glance: %s %d headline(s)"
+                    (if (eq kind 'rebuild) "rebuilt the cache for" "re-indexed") count))
+          ('cancelled (message "org-glance: %s cancelled" kind))
+          ('yielded (message "org-glance: %s yielded to the owning session" kind))
+          ('failed
+           (message "org-glance: %s failed; see %s: %s" kind
+                    (if-let* ((log (process-buffer process))) (buffer-name log) "diagnostics lost")
+                    (string-trim event))))))))
 
 (cl-defun org-glance--start-index-worker (directory &key worker)
   "Run WORKER for DIRECTORY in an isolated Emacs, sharing repeated requests."
@@ -371,36 +428,46 @@ skips no source renames each legacy `*.metadata.el' to `*.metadata.el.bak'."
             (user-error "Another index operation is running; wait for it to finish"))
           (message "org-glance: index rebuild already running")
           active)
-      (condition-case err
-          (let* ((buffer
-                  (get-buffer-create
-                   (format " *org-glance-reindex:%s*"
-                           (sxhash-equal directory))))
-                 (_ (with-current-buffer buffer
-                      (let ((inhibit-read-only t)) (erase-buffer))))
-                 (classify org-glance-cache-classify-on-read)
-                 (process
-                  (make-process
-                   :name "org-glance-reindex"
-                   :buffer buffer
-                   :command
-                   (org-glance--batch-worker-command
-                    'org-glance--reindex-batch
-                    (list directory worker classify (org-glance-session:id directory)))
-                   :connection-type 'pipe
-                   :coding 'utf-8-unix
-                   :noquery t
-                   :sentinel
-                   (lambda (process event)
-                     (let ((org-glance-cache-classify-on-read classify))
-                       (org-glance--reindex-finished directory graph process event))))))
-            (puthash directory process org-glance--reindex-processes)
-            (process-put process 'org-glance-index-worker worker)
-            (message "org-glance: index rebuild started")
-            process)
-        (error
-         (user-error "org-glance: re-index could not start: %s"
-                     (error-message-string err)))))))
+      (let* ((kind (if (eq worker #'org-glance--rebuild-cache-now) 'rebuild 'reindex))
+             (buffer (generate-new-buffer (format "*org-glance %s:%s*" kind (sxhash-equal directory))))
+             (classify org-glance-cache-classify-on-read)
+             ticket process)
+        (with-current-buffer buffer
+          (special-mode)
+          (use-local-map (copy-keymap special-mode-map))
+          (local-set-key (kbd "C-c C-k") #'org-glance-job:cancel-log))
+        (condition-case err
+            (unwind-protect
+                (progn
+                  (setq ticket (make-temp-file "org-glance-index-")
+                        process
+                        (make-process
+                         :name "org-glance-reindex"
+                         :buffer buffer
+                         :command
+                         (org-glance--batch-worker-command
+                          'org-glance--reindex-batch
+                          (list directory worker classify (org-glance-session:id directory)
+                                ticket org-glance-cache-progress-step))
+                         :connection-type 'pipe
+                         :coding 'utf-8-unix
+                         :noquery t
+                         :filter #'org-glance-job:filter
+                         :sentinel
+                         (lambda (process event)
+                           (let ((org-glance-cache-classify-on-read classify))
+                             (org-glance--reindex-finished directory graph process event)))))
+                  (process-put process 'ticket ticket)
+                  (process-put process 'org-glance-index-worker worker)
+                  (puthash directory process org-glance--reindex-processes)
+                  (org-glance-job:begin directory kind 'manual process buffer)
+                  (message "org-glance: %s started" kind)
+                  process)
+              (when (and ticket (not process)) (delete-file ticket)))
+          (error
+           (let ((text (format "org-glance: %s could not start: %s" kind (error-message-string err))))
+             (org-glance-job:failed-start directory kind 'manual buffer text)
+             (user-error "%s" text))))))))
 
 (cl-defun org-glance-reindex (&optional (directory org-glance-directory))
   "Re-derive DIRECTORY's metadata and caches in an isolated batch Emacs.
@@ -477,9 +544,14 @@ Never migrate or prompt; `M-x org-glance-migrate' converts."
 (cl-defun org-glance-migrate-versions (&optional (directory org-glance-directory))
   "Migrate DIRECTORY's legacy blobs to immutable roots."
   (interactive)
-  (let ((count (org-glance-graph:migrate-versions (org-glance-graph directory))))
-    (message "org-glance: migrated %d legacy headline version(s)" count)
-    count))
+  (let* ((graph (org-glance-graph directory))
+         (root (org-glance-graph:directory graph)))
+    (org-glance-job:run
+     root 'version-migration
+     (lambda ()
+       (let ((count (org-glance-graph:migrate-versions graph)))
+         (message "org-glance: migrated %d legacy headline version(s)" count)
+         count)))))
 
 (defface org-glance-link-materialize-face
   '((((background dark)) (:inherit default :underline "MediumPurple3"))

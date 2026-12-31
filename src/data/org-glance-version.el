@@ -39,7 +39,7 @@
   "Whether the current family observation read a symlink source.")
 
 (defvar org-glance-version--observation-progress nil
-  "Function called with phase, headline ID and completed and total event counts.")
+  "Report phase, family ID, completed count, total count and current event.")
 
 (defconst org-glance-version--archive-name "data.archive")
 (defconst org-glance-version--purge-name "payload-purged.json")
@@ -744,7 +744,8 @@ Return its exact event locations and exhaustive proof.  Refuse any uncertainty."
                      do (puthash (file-name-nondirectory dir) payload payloads)
                      when total
                      do (funcall org-glance-version--observation-progress
-                                 "reading Snapshots for" headline completed total)
+                                 "reading Snapshots for" headline completed total
+                                 (file-name-nondirectory dir))
                      when (f-exists? meta)
                      for candidate = (org-glance-version--read-candidate dir headline payload)
                      when candidate

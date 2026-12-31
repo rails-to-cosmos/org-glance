@@ -10,6 +10,7 @@ until implementation, then rename to =….done.org=. Older proposals use Markdow
 
 [[file:system-design/][System design walkthroughs]] explain how implemented features work.
 
+- [[file:system-design/2026-12-31-org-glance-status.md][Following maintenance in the status report]]
 - [[file:system-design/2026-12-31-ert-suite-discovery.md][Finding ordinary ERT suites]]
 - [[file:system-design/2026-12-31-cache-reconciliation.md][Retrying incomplete families during cache reconciliation]]
 - [[file:system-design/2026-12-23-headline-snapshot-retention-system-design.md][Saving and restoring a retained Snapshot]]
@@ -66,6 +67,8 @@ With =straight.el= (also needs recipes for [[https://github.com/rails-to-cosmos/
 * Done
 
 Newest first.
+
+- [[file:proposals/2026-12-31-org-glance-status.done.org][Follow maintenance in org-glance-status]] — live progress, committed diagnostics and recovery actions.
 
 - [[file:proposals/2026-11-08-generalize-ert-suite-discovery.done.org][Discover ERT suites from their filenames]] — new ordinary suites join the test command automatically.
 

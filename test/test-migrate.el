@@ -59,6 +59,37 @@
       (should (equal doc (org-glance-graph:get-content graph "Article-case")))
       (should-not (org-glance-graph:get-content graph "article-case")))))
 
+(ert-deftest org-glance-test:status-partial-version-migration ()
+  "Report recovery instructions after quitting between two family conversions."
+  (org-glance-test:with-graph graph
+    (let ((migrate (symbol-function 'org-glance-graph--migrate-family))
+          converted recovery)
+      (dolist (id '("first" "second"))
+        (org-glance-test:write (f-join (org-glance-graph:headline-data-path graph id) "data.org")
+                               (org-glance-test:org-with-id "* Legacy" id)))
+      (cl-letf (((symbol-function 'org-glance-graph--migrate-family)
+                 (lambda (&rest args)
+                   (when converted (signal 'quit nil))
+                   (setq converted (apply migrate args))))
+                ((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (when-let* ((text (and format (apply #'format format args)))
+                               ((string-search "glance cache invalidate" text)))
+                     (setq recovery text)))))
+        (should (condition-case nil (progn (org-glance-migrate-versions dir) nil)
+                  (quit t))))
+      (should converted)
+      (should-not (file-exists-p (org-glance-graph--cache-epoch-path graph)))
+      (should (and recovery (string-search (org-glance-graph:directory graph) recovery)))
+      (should (= 1 (org-glance-migrate-versions dir)))
+      (let* ((root (org-glance-graph:directory graph))
+             (jobs (org-glance-job:recent root)))
+        (should-not (org-glance-job:active root))
+        (should (equal '(complete cancelled) (mapcar #'org-glance-job-outcome jobs)))
+        (dolist (job jobs)
+          (should (eq 'version-migration (org-glance-job-kind job)))
+          (should (= 1 (plist-get (org-glance-job-counters job) :families))))))))
+
 (cl-defun org-glance-test--refuse-root-migration (heading &key child)
   "Refuse a malformed HEADING even when a valid CHILD follows."
   (org-glance-test:with-graph graph
@@ -232,7 +263,36 @@
                            (org-glance-test:org-with-id "* TODO Hello :foo:" "h1" "body"))
     (should (= 1 (org-glance-migrate dir)))
     (should (= 0 (org-glance-migrate dir)))     ; already migrated -> nothing new
+    (should (eq 'no-work (org-glance-job-outcome (car (org-glance-job:recent (f-full (file-truename dir)))))))
     (should (= 1 (length (org-glance-graph:headlines (org-glance-graph dir)))))))
+
+(ert-deftest org-glance-test:status-migration-interrupted ()
+  "Release the synchronous reporter on quit and retry the unjournaled source."
+  (org-glance-test:with-graph graph
+    (dolist (id '("one" "two" "three"))
+      (org-glance-test:write (f-join dir (concat id ".org"))
+                             (org-glance-test:org-with-id "* Note" id)))
+    (let ((root (org-glance-graph:directory graph))
+          (ingest (symbol-function 'org-glance-migrate--ingest-file))
+          (ingested 0)
+          running)
+      (cl-letf (((symbol-function 'org-glance-migrate--ingest-file)
+                 (lambda (&rest args)
+                   (when (= ingested 2)
+                     (setq running (org-glance-job:active root))
+                     (signal 'quit nil))
+                   (prog1 (apply ingest args)
+                     (when (= 2 (cl-incf ingested))
+                       (setq org-glance-job--sample-at (float-time)))))))
+        (should (condition-case nil (progn (org-glance-migrate dir) nil) (quit t))))
+      (should-not (org-glance-job:active root))
+      (should (eq running (car (org-glance-job:recent root))))
+      (should (eq 'cancelled (org-glance-job-outcome running)))
+      (should-not (org-glance-job-process running))
+      (should (= 2 (hash-table-count (org-glance-migrate--migrated-sources graph))))
+      (should (equal 2 (plist-get (org-glance-job-counters running) :headlines)))
+      (should (= 1 (org-glance-migrate dir)))
+      (should (eq 'complete (org-glance-job-outcome (car (org-glance-job:recent root))))))))
 
 (ert-deftest org-glance-test:migrate-progress-survives-restart ()
   "Journaled progress makes a post-restart run ingest only new sources."
@@ -259,6 +319,12 @@ A later clean run ingests only the remainder, then backs the index up."
     (org-glance-test:with-failing-ingest "bad"
       (org-glance-migrate dir))
     (should (f-exists? (f-join dir "tag.metadata.el")))
+    (let ((job (car (org-glance-job:recent (f-full (file-truename dir))))))
+      (should (eq 'partial (org-glance-job-outcome job)))
+      (should (eq 'migration (org-glance-job-kind job)))
+      (should (equal '(2 1 1)
+                     (mapcar (lambda (k) (plist-get (org-glance-job-counters job) k))
+                             '(:sources :skipped :headlines)))))
     (should-not (f-exists? (f-join dir "tag.metadata.el.bak")))
     (should (= 1 (org-glance-migrate dir)))     ; only bad.org ingested on resume
     (should (f-exists? (f-join dir "tag.metadata.el.bak")))
