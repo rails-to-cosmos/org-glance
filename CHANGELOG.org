@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.75.0.0.20270101.0
+
+** Added
+
+- =README.org= displays badges for the minimum Emacs version and the current release.
+
 * 1.75.0.0.20261231.0
 
 ** Added

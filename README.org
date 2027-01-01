@@ -1,6 +1,9 @@
 #+TITLE: org-glance
 #+AUTHOR: Dmitry Akatov
 
+[[https://github.com/rails-to-cosmos/org-glance/blob/master/org-glance.el][https://img.shields.io/badge/Emacs-29.1%2B-7F5AB6.svg]]
+[[https://github.com/rails-to-cosmos/org-glance/blob/master/CHANGELOG.org][https://img.shields.io/badge/version-1.75.0.0.20270101.0-176B62.svg]]
+
 org-glance indexes [[https://orgmode.org/][Org]] headlines for keyboard-driven search and editing in
 Emacs. Org files remain authoritative. You can rebuild indexes and views.
 
