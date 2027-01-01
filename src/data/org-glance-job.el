@@ -26,6 +26,22 @@
 
 (defconst org-glance-job--record-prefix "\036org-glance-job ")
 
+(defconst org-glance-job:doctor-findings
+  '((:families . "Ambiguous or unreadable families")
+    (:envelopes . "Invalid or changed envelopes")
+    (:parents . "Invalid event ancestry")
+    (:payloads . "Invalid or missing payloads")
+    (:unindexed . "Events absent from the committed cache")
+    (:missing . "Committed events absent from source"))
+  "Closed counters for source findings reported by Doctor.")
+
+(defconst org-glance-job:doctor-statistics
+  '((:live . "Live headlines") (:archived . "Archived headlines")
+    (:events . "Committed immutable events") (:relations . "Resolved relations")
+    (:tags . "Distinct collection tags") (:cache-bytes . "Cache and WAL bytes")
+    (:source-bytes . "Inspected source and envelope bytes"))
+  "Closed counters for committed graph statistics reported by Doctor.")
+
 (cl-defstruct org-glance-job
   id root kind trigger process log pid started updated phase phases counters attempt
   cancel-requested finished outcome failed-family check)
@@ -71,6 +87,13 @@
 (defun org-glance-job:recent (root)
   "Return completed jobs for canonical graph ROOT, newest first."
   (gethash root org-glance-job--recent))
+
+(defun org-glance-job:find-run (root kind &optional active-only)
+  "Return ROOT's newest active or completed job of KIND.
+When ACTIVE-ONLY is non-nil, look only at active runs."
+  (or (cl-find kind (org-glance-job:active-runs root) :key #'org-glance-job-kind)
+      (unless active-only
+        (cl-find kind (org-glance-job:recent root) :key #'org-glance-job-kind))))
 
 (defun org-glance-job:latest-result (root)
   "Return ROOT's newest meaningful result, falling back to a quiet check."
@@ -208,14 +231,26 @@ Record PROCESS and its LOG buffer when supplied.  Return the new job."
   "Admit known verification fields from a worker RECORD."
   (let (result)
     (dolist (field '((:state current stale unavailable changed)
+                     (:verification-state current stale unavailable changed)
                      (:cache available missing unsupported unavailable)
                      (:inventory current stale unavailable)
                      (:projection coherent stale unavailable)
+                     (:schema supported legacy unsupported unavailable)
+                     (:integrity ok failed unavailable)
+                     (:foreign-keys ok failed unavailable)
                      (:epoch none applied pending marker-missing invalid unavailable unknown)))
       (when-let* ((key (car field))
                   (raw (plist-get record key))
                   (value (cl-find raw (cdr field) :key #'symbol-name :test #'equal)))
         (setq result (plist-put result key value))))
+    (dolist (group (list (cons :findings org-glance-job:doctor-findings)
+                         (cons :statistics org-glance-job:doctor-statistics)))
+      (when-let* ((raw (plist-get record (car group)))
+                  ((proper-list-p raw))
+                  (counts (cl-loop for (key . _) in (cdr group)
+                                   for value = (plist-get raw key)
+                                   when (natnump value) append (list key value))))
+        (setq result (plist-put result (car group) counts))))
     (when-let* ((generation (plist-get record :generation))
                 ((stringp generation))
                 ((string-match-p (rx string-start (= 64 xdigit) string-end) generation)))
@@ -316,11 +351,25 @@ Return the diagnostic lines for any compatibility consumer."
     (user-error "No maintenance worker is running for this log"))
   (message "org-glance: stopping maintenance at the next checkpoint"))
 
+(defun org-glance-job:release-ticket (ticket)
+  "Release a temporary TICKET after launch failure or worker termination.
+TICKET can be a process whose ticket is withdrawn once."
+  (when (processp ticket)
+    (let ((process ticket))
+      (setq ticket (unless (process-get process 'org-glance-ticket-released)
+                     (process-put process 'org-glance-ticket-released t)
+                     (process-get process 'ticket)))))
+  (when ticket
+    (condition-case err
+        (delete-file ticket)
+      (file-error (message "org-glance: could not remove maintenance ticket: %s"
+                           (error-message-string err))))))
+
 (defun org-glance-job--read-worker-finished (process _event)
   "Retire PROCESS and release its cancellation ticket."
   (when (memq (process-status process) '(exit signal failed))
     (org-glance-job:flush process)
-    (when-let* ((ticket (process-get process 'ticket))) (delete-file ticket))
+    (org-glance-job:release-ticket process)
     (let* ((job (process-get process 'org-glance-job))
            (exit (and (eq (process-status process) 'exit) (process-exit-status process))))
       (org-glance-job:finish
@@ -353,7 +402,7 @@ Return the diagnostic lines for any compatibility consumer."
                   (process-put process 'ticket ticket)
                   (org-glance-job:begin root kind 'manual process log)
                   process)
-              (when (and ticket (not process)) (delete-file ticket)))
+              (unless process (org-glance-job:release-ticket ticket)))
           (error
            (org-glance-job:failed-start root kind 'manual log (error-message-string err))
            (user-error "Org Glance could not start the read-only worker. See its log."))))))

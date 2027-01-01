@@ -52,9 +52,82 @@ With none enabled it reports so and never prompts."
       (should-error (call-interactively #'org-glance-plugin-disable) :type 'user-error))
     (should-not prompted)))
 
+(ert-deftest org-glance-test:status-plugin-health ()
+  "Observe plugin failures, recovery and graph-specific findings passively."
+  (org-glance-test:with-graph graph
+    (let ((root (org-glance-graph:directory graph))
+          (org-glance-plugins '(canary))
+          (org-glance--plugin-load-failures nil)
+          (org-glance-health--plugin-evidence nil)
+          (feature (symbol-function 'featurep))
+          (original-require (symbol-function 'require))
+          (attempts 0)
+          loaded)
+      (cl-letf (((symbol-function 'featurep)
+                 (lambda (name &rest args)
+                   (if (eq name 'org-glance-canary) loaded (apply feature name args))))
+                ((symbol-function 'require)
+                 (lambda (name &rest args)
+                   (if (eq name 'org-glance-canary)
+                       (progn (cl-incf attempts) (if loaded name (error "Canary plugin error")))
+                     (apply original-require name args)))))
+        (should (= 1 (plist-get (org-glance-health:plugins root) :unloaded)))
+        (should-not (org-glance-health:publish-plugin-health 'canary root 'service 'ready))
+        (org-glance--load-plugins)
+        (should (= 1 (plist-get (org-glance-health:plugins root) :failed)))
+        (setq loaded t)
+        (should (= 1 (plist-get (org-glance-health:plugins root) :loaded)))
+        (org-glance-plugin-enable 'canary)
+        (let ((state (org-glance-health:plugins root)))
+          (should (= 1 (plist-get state :loaded)))
+          (should (zerop (plist-get state :failed))))
+        (should (org-glance-health:publish-plugin-health 'canary root 'service 'unavailable))
+        (let ((row (org-glance-health:plugins root)))
+          (should (eq 'unavailable (plist-get row :state)))
+          (should (= 1 (plist-get row :unavailable)))
+          (should (eq 'unknown (plist-get (org-glance-health:attention (list row)) :state))))
+        (should (org-glance-health:publish-plugin-health 'canary root 'service 'ready))
+        (should (org-glance-health:publish-plugin-health 'canary root 'service 'attention 7))
+        (should-not (org-glance-health:publish-plugin-health 'canary root 'private-key 'ready))
+        (should-not (org-glance-health:publish-plugin-health 'canary root 'storage "Private text"))
+        (should-not (org-glance-health:publish-plugin-health 'canary root 'storage 'ready -1))
+        (with-temp-directory peer
+          (should (zerop (plist-get (org-glance-health:plugins peer) :contributions))))
+        (save-window-excursion
+          (org-glance-test:with-open dashboard (org-glance-status root)
+            (with-current-buffer dashboard
+              (call-interactively (key-binding (kbd "g")))
+              (should (table-view--goto-id "health:plugins"))
+              (let ((row (org-glance-health:plugins root)))
+                (should (eq 'attention (plist-get row :state)))
+                (should (= 1 (plist-get row :contributions))))
+              (org-glance-test:with-open share (org-glance-status-report root)
+                (with-current-buffer share
+                  (should (string-match-p "plugins" (buffer-string)))
+                  (should-not (string-match-p "canary" (buffer-string))))))))
+        (should (= 2 attempts))
+        (org-glance-plugin-disable 'canary)
+        (should-not (org-glance-health:publish-plugin-health 'canary root 'service 'attention))
+        (should (zerop (plist-get (org-glance-health:plugins root) :contributions)))))))
+
+(ert-deftest org-glance-test:status-plugin-bounds ()
+  "Bound registration, filtering and retained plugin observations."
+  (with-temp-directory root
+    (let ((org-glance-plugins (make-list (1+ org-glance-health--plugin-limit) 'cache))
+          (org-glance-health--plugin-evidence nil))
+      (should (plist-get (org-glance-health:plugins root) :truncated))
+      (should-not (org-glance-health:publish-plugin-health
+                   'cache root 'service 'ready (1+ org-glance-health--plugin-count-limit)))
+      (dotimes (index (1+ org-glance-health--plugin-evidence-limit))
+        (should (org-glance-health:publish-plugin-health
+                 'cache (f-join root (number-to-string index)) 'service 'ready)))
+      (should (= org-glance-health--plugin-evidence-limit
+                 (length org-glance-health--plugin-evidence)))
+      (should-not (directory-files root nil directory-files-no-dot-files-regexp)))))
+
 (ert-deftest org-glance-test:transient-plugins-description ()
   "The System heading names enabled plugins and marks those that failed to load.
-It is the only place a demoted load failure shows (invariant 9)."
+Report load failures without retrying the plugin (invariant 9)."
   (let ((org-glance-plugins nil))
     (should (string-search org-glance-transient--no-plugins-label
                            (org-glance-transient--plugins-description))))

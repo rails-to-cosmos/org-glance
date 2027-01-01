@@ -3759,7 +3759,9 @@ Inherit SESSION and recheck all families when RETRY is non-nil."
                        (zerop (or (plist-get counters :projected) 0)))
                   'no-work 'complete))
              (t 'failed))))
-      (when (processp process) (org-glance-job:flush process))
+      (when (processp process)
+        (org-glance-job:flush process)
+        (org-glance-job:release-ticket process))
       (org-glance-job:finish job outcome)
       (when (eq process (gethash graph org-glance-cache--refresh-processes))
         (remhash graph org-glance-cache--refresh-processes)
@@ -3933,11 +3935,9 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                          :filter #'org-glance-cache--progress-filter
                          :sentinel
                          (lambda (process event)
-                           (when (memq (process-status process) '(exit signal failed))
-                             (delete-file ticket))
                            (org-glance-cache--refresh-finished
                             graph process event))))
-                (unless (processp process) (delete-file ticket)))
+                (unless (processp process) (org-glance-job:release-ticket ticket)))
               (when (processp process)
                 (remhash graph org-glance-cache--refresh-prompt-retries)
                 (process-put process 'prompt-retry prompt-retry)
@@ -5067,13 +5067,14 @@ Each family is (ID TITLE REASON).  Report availability separately."
           :configuration (plist-get value :configuration) :truncated overflow
           :families (if overflow (butlast families) families))))
 
-(defun org-glance-cache:status-verification (graph)
-  "Read GRAPH's committed verification evidence without opening its store."
+(defun org-glance-cache:status-verification (graph &optional query)
+  "Read GRAPH's committed verification evidence and optional QUERY on it."
   (condition-case nil
       (org-glance-cache--status-read
        graph
        (lambda (db)
-         (list :applied-epoch (org-glance-cache--read-rebuild-receipt db t)
+         (list :extra (when query (funcall query db))
+               :applied-epoch (org-glance-cache--read-rebuild-receipt db t)
                :projection (if (eq :coherent (org-glance-cache--projection-repairs-on-db db))
                                'coherent 'stale)
                :proof (org-glance-cache--inventory-proof-on-db db))))
@@ -5085,7 +5086,8 @@ Each family is (ID TITLE REASON).  Report availability separately."
          (root (org-glance-graph:directory graph))
          (registered (eq (gethash root org-glance-graph:list) graph))
          (owner (org-glance-session:status root))
-         (active (org-glance-job:active root))
+         (active (cl-find-if-not (lambda (job) (memq (org-glance-job-kind job) '(check doctor)))
+                                 (org-glance-job:active-runs root)))
          (inventory (and registered org-glance-cache--inventory-timer
                          (memq org-glance-cache--inventory-timer timer-list) t))
          (pilot (and registered (org-glance-change-log:pilot-p root)))
@@ -5115,6 +5117,7 @@ Each family is (ID TITLE REASON).  Report availability separately."
           :active-trigger (and active (org-glance-job-trigger active))
           :decision (gethash graph org-glance-cache--refresh-decisions)
           :inventory inventory :change-log change-log :pilot pilot :not-before due
+          :expected (and registered (not noninteractive) (not org-glance-cache--refresh-synchronously))
           :requested-at requested :cancelled-at cancelled :failed-at failed)))
 
 (defun org-glance-cache:status-source-check (graph stamp)

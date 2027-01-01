@@ -434,7 +434,9 @@ samples. A quiet worker can still be in a long SQLite operation.
 | =r= | Retry the selected operation or request a complete family recheck |
 | =c= | Ask the selected worker to stop at a checkpoint |
 | =C= | Check committed inventory, projection and rebuild request |
+| =D= | Run the read-only Doctor on SQLite and canonical sources |
 | =R= | Open a redacted Org support report |
+| =G= | List registered graphs and open one with =RET= |
 | =g= | Reread the report |
 | =q= | Close the report |
 
@@ -480,6 +482,21 @@ The check's scope excludes source payload contents and live settings.
 A source edit can supersede an earlier result.
 Inspect findings and review the sources before reconciling a stale result.
 =r= on a check repeats the read-only check.
+
+=M-x org-glance-doctor= also checks the SQLite database, canonical storage
+schema, event envelopes and ancestry, and actual Snapshot bytes in both
+portable and machine-local storage. Use =l= on Doctor findings for locations
+and local evidence. Doctor reports problems for review and leaves recovery
+to the operator. =r= on Doctor findings or Statistics repeats Doctor.
+The Verification row can use a newer Doctor result for its narrower scope.
+Statistics show the last observed committed headline, event, relation and
+tag counts, SQLite size, and bytes of inspected canonical sources.
+
+Health summary counts components needing attention and components with
+incomplete evidence. Plugins shows enabled libraries, observed load failures
+and bounded observations already published by loaded plugins. The graph
+selector uses current in-memory ownership and job evidence plus the last
+rendered dashboard summary for each registered graph.
 
 =M-x org-glance-status-report= opens shareable Org text in a read-only buffer.
 It includes component states, available versions, counts, recent outcomes and

@@ -22,7 +22,8 @@ the entry points.
    facts as Org text and verify committed projection, stored directory
    inventory and rebuild requests through a user-requested read-only worker.
 6. Statistics, plugin contributions and doctor. Add bounded observations
-   and keep exhaustive checks behind an explicit command.
+   and keep exhaustive checks behind an explicit command. Summarize known
+   problems and unknown evidence and provide a registered-graph selector.
 
 * Boundaries and verification
 Use one health observation shape for evidence, state and next action.
@@ -40,3 +41,6 @@ before release.
 - Scheduler and Recent work show observed admission decisions, active triggers and bounded reconciliation outcomes.
 - Verification shows a timestamped read-only check, including stale directory inventory and unavailable committed proof.
 - The support report emits a closed selection of states, versions, counts, outcomes and next actions as Org text.
+- Doctor checks SQLite integrity and foreign keys, storage schema, source event ancestry and payload digests in both data authorities.
+- Statistics and the health summary display recorded evidence, and the graph selector drills into an individual registered graph.
+- Enabled loaded plugins can publish bounded observations, and load failures and sanitized counts appear without invoking providers during status display.

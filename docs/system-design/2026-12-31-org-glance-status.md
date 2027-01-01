@@ -125,6 +125,46 @@ The projection does not include graph paths, identifiers, authored text,
 error messages or log contents. No file or clipboard changes happen when
 the report opens.
 
+## Diagnose damaged sources and switch graphs
+
+Take a disposable copy of a graph with a complete cache. Modify the bytes
+of an immutable Snapshot in place. The directory inventory can still pass
+its check. Press `D` or run `M-x org-glance-doctor`. The worker reads
+SQLite integrity, foreign keys and committed event evidence in one snapshot.
+It checks the storage schema and traverses portable and machine-local
+families. It compares actual payload digests to immutable envelopes and
+checks those envelopes and their ancestry against the committed evidence.
+
+Doctor findings now shows the issue. Press `RET` to see which checks failed.
+Press `l` for the local log with affected sources. For a known-good Snapshot
+available from trusted storage or history, review that exact event before
+restoring its bytes. Repair remains an explicit operation. A failed
+SQLite integrity check calls for reviewing canonical sources before using
+the cache rebuild command. Doctor acquires no graph session lease or writer
+lock. Select its active row and press `c` to cancel.
+
+The Verification row describes the inventory, projection and rebuild
+request from the most recent applicable check, including Doctor's scoped
+result. Doctor findings records the broader result and its time. Statistics
+uses the recorded counts of live and archived headlines, events, resolved
+relations and collection tags. It includes SQLite and WAL bytes plus
+inspected canonical envelope and source bytes. Unavailable counts remain
+explicit. The table refresh reads these recorded values without scanning.
+
+Health summary counts observed problems and incomplete evidence. Open
+Plugins to see locally configured libraries, loading evidence and any
+published observations. A loaded, enabled plugin can call
+`org-glance-health:publish-plugin-health` with its plugin name, graph root,
+one of service, storage, synchronization or configuration, a state of
+ready, attention or unavailable, and an optional bounded count. Status
+holds a bounded set of recent observations and invokes no plugin callbacks.
+The shareable report includes aggregate counts and known states.
+
+With multiple registered graphs, press `G` for a summary of local
+ownership, active jobs and last rendered dashboard evidence. Press
+`RET` on a graph to open its status table. The selector leaves graphs and
+their caches alone until the selected dashboard reads its own diagnostics.
+
 ## Follow an active rebuild
 
 Open `M-x org-glance-status` in the same Emacs that runs a rebuild.

@@ -9,9 +9,15 @@
 (require 'subr-x)
 
 (declare-function org-glance-graph:decode-cache-epoch "org-glance-graph" (text path))
+(declare-function org-glance-plugin-feature "org-glance" (plugin))
 
 (defvar org-glance-cache--configuration-format)
 (defvar org-glance-cache-refresh-interval)
+
+(defvar org-glance-job:doctor-findings)
+(defvar org-glance-job:doctor-statistics)
+(defvar org-glance-plugins)
+(defvar org-glance--plugin-load-failures)
 
 (cl-defun org-glance-health:observation (key state summary &key detail action)
   "Describe health item KEY in STATE with SUMMARY, DETAIL and ACTION."
@@ -143,23 +149,24 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
                       ((or (not checked) (< now checked)) 'unverified)
                       ((>= (- now checked) org-glance-cache-refresh-interval) 'expired)
                       (t 'checked))))
-    (org-glance-health:observation
-     'cache state
-     (pcase state
-       ('missing "No committed cache") ('unsupported "Schema unsupported")
-       ('unavailable "Diagnostics unavailable")
-       ('unverified "Sources unverified") ('expired "Last check expired")
-       (_ (if issues "Unresolved families" "Source check recorded")))
-     :detail (delq nil
-                   (list (when-let* ((schema (plist-get cache :schema)))
-                           (format "Cache schema  %d" schema))
-                         (when checked
-                           (format "Last source check  %s" (format-time-string "%F %T" checked)))
-                         (when (eq committed 'available)
-                           (if issues (format "%d unresolved families shown" (length issues))
-                             "The committed projection shows no unresolved families."))))
-     :action (when (memq state '(unverified expired missing))
-               "Use r to request reconciliation."))))
+    (append (org-glance-health:observation
+             'cache state
+             (pcase state
+               ('missing "No committed cache") ('unsupported "Schema unsupported")
+               ('unavailable "Diagnostics unavailable")
+               ('unverified "Sources unverified") ('expired "Last check expired")
+               (_ (if issues "Unresolved families" "Source check recorded")))
+             :detail (delq nil
+                           (list (when-let* ((schema (plist-get cache :schema)))
+                                   (format "Cache schema  %d" schema))
+                                 (when checked
+                                   (format "Last source check  %s" (format-time-string "%F %T" checked)))
+                                 (when (eq committed 'available)
+                                   (if issues (format "%d unresolved families shown" (length issues))
+                                     "The committed projection shows no unresolved families."))))
+             :action (when (memq state '(unverified expired missing))
+                       "Use r to request reconciliation."))
+            (list :unresolved (length issues)))))
 
 (defun org-glance-health--decision-label (reason)
   "Describe a scheduler decision with REASON."
@@ -212,9 +219,12 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
                                      (:not-before . "Normal retry boundary"))
                for value = (plist-get evidence key) when value collect
                (format "%s  %s" label (format-time-string "%F %T" value))))
-     :action (when (memq state '(cancelled failed retry-due))
-               "Use r to request an explicit retry."))
-     (list :decision decision :context (or (and active (symbol-name active)) reason)))))
+     :action (cond ((memq state '(cancelled failed retry-due))
+                    "Use r to request an explicit retry.")
+                   ((and (eq state 'inactive) (plist-get evidence :expected))
+                    "Inspect the scheduler. An expected automatic timer is inactive.")))
+     (list :decision decision :expected (plist-get evidence :expected)
+           :context (or (and active (symbol-name active)) reason)))))
 
 (defun org-glance-health:trends (evidence)
   "Describe bounded local reconciliation EVIDENCE."
@@ -255,8 +265,8 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
                           (repeated "Repeated trigger")))
      evidence)))
 
-(defun org-glance-health:verification (result checked)
-  "Describe the last read-only verification RESULT and its CHECKED time."
+(defun org-glance-health:verification (result checked &optional doctor)
+  "Describe the last read-only RESULT at CHECKED, optionally from DOCTOR."
   (let ((state (or (plist-get result :state) 'unobserved)))
     (append
      (org-glance-health:observation
@@ -268,6 +278,7 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
         ('failed "Check failed") (_ "No read-only check"))
       :detail (append
                (when checked (list (format "Check finished  %s" (format-time-string "%F %T" checked))))
+               (when doctor (list "Evidence from the last Doctor run"))
                (list "Scope  Committed directory inventory, projection and rebuild request")
                (cl-loop for (key . label) in '((:cache . "Committed cache")
                                               (:inventory . "Source inventory")
@@ -278,8 +289,172 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
       :action (if (eq state 'stale)
                   "Inspect the findings and review the sources before reconciling."
                 "Use C to check the currently committed evidence."))
-     (list :checked-at checked)
+     (list :checked-at checked :source (when doctor 'doctor))
      result)))
+
+(cl-defun org-glance-health:doctor (result checked &key statistics)
+  "Describe Doctor's RESULT recorded at CHECKED, or its STATISTICS."
+  (let* ((state (or (plist-get result :state) 'unobserved))
+         (counts (plist-get result (if statistics :statistics :findings)))
+         (labels (if statistics org-glance-job:doctor-statistics org-glance-job:doctor-findings)))
+    (append
+     (org-glance-health:observation
+      (if statistics 'statistics 'doctor)
+      (if statistics
+          (cond ((eq state 'changed) 'changed)
+                ((not counts) 'unavailable)
+                ((cl-every (lambda (item) (plist-member counts (car item))) labels) 'observed)
+                (t 'partial))
+        state)
+      (if statistics
+          (cond ((eq state 'changed) "Evidence changed")
+                ((and (plist-member counts :live) (plist-member counts :archived))
+                 (format "%d live, %d archived" (plist-get counts :live) (plist-get counts :archived)))
+                (counts "Some counts unavailable")
+                (t "Statistics unavailable"))
+        (pcase state
+          ('running "Doctor running") ('current "Last Doctor check passed")
+          ('stale "Doctor found issues") ('changed "Evidence changed")
+          ('unavailable "Evidence unavailable") ('cancelled "Doctor cancelled")
+          ('failed "Doctor failed") (_ "Doctor has not run")))
+      :detail (append
+               (when checked (list (format "Doctor finished  %s" (format-time-string "%F %T" checked))))
+               (unless statistics
+                 (cl-loop for (key . label) in '((:schema . "Canonical storage schema")
+                                                 (:integrity . "SQLite integrity")
+                                                 (:foreign-keys . "SQLite foreign keys")
+                                                 (:inventory . "Directory inventory")
+                                                 (:projection . "Committed projection")
+                                                 (:epoch . "Rebuild request"))
+                          for value = (plist-get result key) when value collect
+                          (format "%s  %s" label value)))
+               (cl-loop for (key . label) in labels
+                        for value = (plist-get counts key)
+                        when (or value statistics)
+                        collect (format "%s  %s" label (or value "Unavailable"))))
+      :action (if (and (not statistics) (eq state 'stale))
+                  "Press l for the Doctor log. Review source and cache findings before recovery."
+                "Use D for a read-only Doctor run."))
+     (list :checked-at checked)
+     (if statistics counts
+       (cl-loop for (key value) on result by #'cddr
+                unless (eq key :statistics) append (list key value))))))
+
+(defconst org-glance-health--plugin-limit 24
+  "Maximum configured plugin entries inspected per observation.")
+
+(defconst org-glance-health--plugin-evidence-limit 64
+  "Maximum retained plugin observations across graphs.")
+
+(defconst org-glance-health--plugin-count-limit (1- (ash 1 32))
+  "Largest count accepted from a status plugin.")
+
+(defvar org-glance-health--plugin-evidence nil
+  "Bounded recent plugin observations keyed by graph, plugin and category.")
+
+(defun org-glance-health:publish-plugin-health (plugin root key state &optional count)
+  "Record an enabled, loaded PLUGIN's observed STATE and COUNT for ROOT.
+KEY is service, storage, synchronization or configuration.
+STATE is ready, attention or unavailable.  Return non-nil on acceptance."
+  (when (and (symbolp plugin)
+             (memq plugin (bound-and-true-p org-glance-plugins))
+             (fboundp 'org-glance-plugin-feature)
+             (featurep (org-glance-plugin-feature plugin))
+             (stringp root)
+             (not (file-remote-p root))
+             (memq key '(service storage synchronization configuration))
+             (memq state '(ready attention unavailable))
+             (or (null count) (and (natnump count) (<= count org-glance-health--plugin-count-limit))))
+    (let* ((identity (list (directory-file-name (file-truename root)) plugin key))
+           (previous (assoc identity org-glance-health--plugin-evidence)))
+      (setq org-glance-health--plugin-evidence
+            (cons (cons identity (cons state count))
+                  (delq previous org-glance-health--plugin-evidence)))
+      (when-let* ((tail (nthcdr (1- org-glance-health--plugin-evidence-limit)
+                                org-glance-health--plugin-evidence)))
+        (setcdr tail nil)))
+    t))
+
+(defun org-glance-health:plugins (root)
+  "Describe configured plugin loading and published observations for ROOT."
+  (if (not (and (boundp 'org-glance-plugins) (fboundp 'org-glance-plugin-feature)))
+      (org-glance-health:observation 'plugins 'unobserved "Plugins unobserved")
+    (let ((enabled 0) (loaded 0) (failed 0) (unloaded 0) (contributed 0)
+          (attention 0) (unavailable 0) names detail truncated)
+      (cl-loop for plugin in org-glance-plugins for index from 0
+               if (= index org-glance-health--plugin-limit) do (setq truncated t) and return nil
+               else when (and (symbolp plugin) (not (memq plugin names))) do
+               (let* ((failure (alist-get plugin (bound-and-true-p org-glance--plugin-load-failures)))
+                      (state (cond ((eq failure 'failed-provided) 'failed)
+                                   ((featurep (org-glance-plugin-feature plugin)) 'loaded)
+                                   (t (or failure 'unloaded)))))
+                 (push plugin names)
+                 (cl-incf enabled)
+                 (pcase state
+                   ('loaded (cl-incf loaded))
+                   ('unloaded (cl-incf unloaded))
+                   (_ (cl-incf failed)))
+                 (push (format "%s  %s" plugin state) detail)))
+      (dolist (evidence org-glance-health--plugin-evidence)
+        (pcase-let ((`((,directory ,plugin ,key) ,state . ,count) evidence))
+          (when (and (equal (directory-file-name root) directory)
+                     (memq plugin names)
+                     (featurep (org-glance-plugin-feature plugin)))
+            (cl-incf contributed)
+            (pcase state
+              ('attention (cl-incf attention))
+              ('unavailable (cl-incf unavailable)))
+            (push (format "%s %s  %s%s" plugin key state (if count (format " (%d)" count) "")) detail))))
+      (append
+       (org-glance-health:observation
+        'plugins (cond ((or (> failed 0) (> attention 0)) 'attention)
+                       ((or truncated (> unloaded 0) (> unavailable 0)) 'unavailable)
+                       (t 'ready))
+        (cond ((> failed 0) (format "%d failed to load" failed))
+              ((> attention 0) (format "%d plugin findings" attention))
+              ((> unloaded 0) (format "%d not loaded" unloaded))
+              ((> unavailable 0) "Plugin evidence absent")
+              (truncated "Plugin list truncated")
+              ((zerop enabled) "No enabled plugins")
+              (t (format "%d loaded" loaded)))
+        :detail (nreverse detail)
+        :action (when (> failed 0) "Inspect enabled plugins and Emacs Messages."))
+       (list :enabled enabled :loaded loaded :failed failed :unloaded unloaded
+             :contributions contributed :attention attention :unavailable unavailable :truncated truncated)))))
+
+(defconst org-glance-health--attention-states
+  '((cache missing unsupported unavailable)
+    (verification stale failed) (doctor stale failed) (epoch pending marker-missing invalid)
+    (configuration stale fallback rejected changed) (scheduler failed retry-due overdue)
+    (workspace attention) (transactions attention) (synchronization pending blocked)
+    (plugins attention))
+  "Observed states requiring attention in a graph report.")
+
+(defconst org-glance-health--unknown-states
+  '(unobserved unknown unverified expired unavailable changed partial)
+  "States with incomplete or expired evidence.")
+
+(defun org-glance-health:attention (observations)
+  "Summarize attention and unknown evidence from OBSERVATIONS."
+  (let (attention unknown)
+    (dolist (observation observations)
+      (let ((key (plist-get observation :key))
+            (state (plist-get observation :state)))
+        (cond ((or (memq state (alist-get key org-glance-health--attention-states))
+                   (and (eq key 'scheduler) (eq state 'inactive) (plist-get observation :expected))
+                   (and (eq key 'cache) (> (or (plist-get observation :unresolved) 0) 0)))
+               (push key attention))
+              ((memq state org-glance-health--unknown-states)
+               (push key unknown)))))
+    (append
+     (org-glance-health:observation
+      'attention (cond (attention 'attention) (unknown 'unknown) (t 'clear))
+      (format "%d attention, %d unknown" (length attention) (length unknown))
+      :detail (append
+               (when attention (list (format "Review  %s" (mapconcat #'symbol-name (reverse attention) ", "))))
+               (when unknown (list (format "Evidence incomplete  %s"
+                                           (mapconcat #'symbol-name (reverse unknown) ", "))))))
+     (list :attention (length attention) :unknown (length unknown)))))
 
 (cl-defun org-glance-health:workspace (&key material views)
   "Describe in-memory MATERIAL and VIEWS evidence for one workspace."
@@ -372,6 +547,7 @@ SETTINGS-LOCK and SCHEMA-LOCK denote observed lock paths."
     (org-glance-cache . org-glance-cache:path)
     (org-glance-check . org-glance-check:worker)
     (org-glance-config . org-glance-config:current)
+    (org-glance-doctor . org-glance-doctor:worker)
     (org-glance-graph . org-glance-graph:directory)
     (org-glance-health . org-glance-health:runtime)
     (org-glance-job . org-glance-job:active)

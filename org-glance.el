@@ -6,7 +6,7 @@
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.80.0.0.20270101.0
+;; Version: 1.81.0.0.20270101.0
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance
@@ -79,6 +79,9 @@ and is skipped.  A manual `require' works identically.  Available: `llm'."
   :group 'org-glance
   :type '(repeat symbol))
 
+(defvar org-glance--plugin-load-failures nil
+  "Observed failures from the configured plugin loader.")
+
 (cl-defun org-glance-plugin-feature (plugin)
   "Return the library feature PLUGIN names, `org-glance-<plugin>'.
 The plugin naming ABI is spelled here once; every plugin lookup uses it."
@@ -122,6 +125,8 @@ Load errors are LOUD; a library absent from `load-path' is a `user-error'."
     (unless (require feature nil 'noerror)
       (user-error "Install the `%s' package first (e.g. `M-x package-install' or `:ensure t'); it is not on `load-path'"
                   feature)))
+  (setq org-glance--plugin-load-failures
+        (assq-delete-all plugin org-glance--plugin-load-failures))
   (add-to-list 'org-glance-plugins plugin)
   (org-glance--plugins-persist plugin "enabled" "and saved"))
 
@@ -139,10 +144,16 @@ until restart (invariant 26); the next init skips it."
 (cl-defun org-glance--load-plugins ()
   "Require every `org-glance-plugins' entry, each error-demoted (invariant 26).
 Use `condition-case': `with-demoted-errors' re-raises under `debug-on-error'."
+  (setq org-glance--plugin-load-failures nil)
   (dolist (plugin org-glance-plugins)
     (condition-case err
-        (require (org-glance-plugin-feature plugin) nil t)
-      (error (message "org-glance: plugin load failed: %S" err)))))
+        (unless (require (org-glance-plugin-feature plugin) nil t)
+          (push (cons plugin 'missing) org-glance--plugin-load-failures))
+      (error
+       (push (cons plugin (if (featurep (org-glance-plugin-feature plugin))
+                              'failed-provided 'failed))
+             org-glance--plugin-load-failures)
+       (message "org-glance: plugin load failed: %S" err)))))
 
 ;;;###autoload
 (cl-defun org-glance-init (&optional (directory org-glance-directory))
@@ -387,7 +398,7 @@ Inherit SESSION, check TICKET for cancellation and report every STEP families."
   "Retire DIRECTORY's reindex PROCESS and report its terminal EVENT for GRAPH."
   (when (memq (process-status process) '(exit signal failed))
     (org-glance-job:flush process)
-    (when-let* ((ticket (process-get process 'ticket))) (delete-file ticket))
+    (org-glance-job:release-ticket process)
     (let* ((job (process-get process 'org-glance-job))
            (kind (if job (org-glance-job-kind job) 'reindex))
            (status (and (eq (process-status process) 'exit) (process-exit-status process)))
@@ -463,7 +474,7 @@ Inherit SESSION, check TICKET for cancellation and report every STEP families."
                   (org-glance-job:begin directory kind 'manual process buffer)
                   (message "org-glance: %s started" kind)
                   process)
-              (when (and ticket (not process)) (delete-file ticket)))
+              (unless process (org-glance-job:release-ticket ticket)))
           (error
            (let ((text (format "org-glance: %s could not start: %s" kind (error-message-string err))))
              (org-glance-job:failed-start directory kind 'manual buffer text)

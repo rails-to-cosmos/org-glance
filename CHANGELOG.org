@@ -5,6 +5,18 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.81.0.0.20270101.0
+
+** Added
+
+- =M-x org-glance-doctor= and =D= in the status table check committed SQLite integrity, storage schema, immutable event ancestry and source payload digests in a cancellable read-only worker.
+- =M-x org-glance-status= summarizes attention and unknown evidence and shows graph statistics from Doctor and local plugin health.
+- =G= in the status table lists registered graphs and opens the selected graph's dashboard.
+
+** Changed
+
+- =M-x org-glance-status-report= includes redacted Doctor findings, graph statistics and plugin counts.
+
 * 1.80.0.0.20270101.0
 
 ** Added

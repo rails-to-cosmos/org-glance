@@ -1232,6 +1232,13 @@ three saves per fixture. Baseline:
 - =org-glance-status-check= verifies committed projection, stored directory inventory stamps and the rebuild request in a cancellable worker that acquires no graph session lease or writer lock.
 - Verification results bind to their cache and rebuild marker observation and stay historical if the source changes afterward.
 - =org-glance-status-report= projects only closed health states, numeric versions and counts, bounded job outcomes and fixed guidance into a read-only Org text buffer.
+- =org-glance-doctor= reads one committed cache observation and exhaustively checks portable and local canonical event evidence without graph initialization, locking or repair.
+- Doctor checks Snapshot digests against immutable envelopes and compares those envelopes to committed receipts.
+- The dashboard uses Doctor's recorded statistics and separately tracks its narrower verification result.
+- Read-only diagnostic jobs leave writer scheduler and transaction observations intact.
+- A cancellation ticket cleanup error leaves the terminal job outcome and worker retirement intact.
+- Plugin health accepts bounded enum and count observations from enabled loaded plugins and reads them without invoking plugin code.
+- The registered graph selector reads in-memory session, job and last-rendered dashboard evidence.
 - Status retains recent runs and the latest meaningful result per canonical graph path in Emacs memory.
 - Automatic reconciliation defers while an explicit index worker is active; repeated requests share the same worker and conflicting manual operations refuse overlap.
 - Clean-Git proofs bind the local SQLite file identity and apply only without local data; directory proofs include missing roots, size, device/inode, mtime and ctime.

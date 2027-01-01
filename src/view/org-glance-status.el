@@ -8,6 +8,7 @@
 (require 'cl-lib)
 (require 'f)
 (require 'org-glance-check)
+(require 'org-glance-doctor)
 (require 'org-glance-health)
 (require 'org-glance-job)
 (require 'org-glance-material)
@@ -26,20 +27,23 @@
 
 (defconst org-glance-status--health-apis
   '(org-glance-health:runtime org-glance-health:runtime-ready-p
-    org-glance-health:observation org-glance-health:cache org-glance-health:epoch
-    org-glance-health:configuration org-glance-health:scheduler
-    org-glance-health:epoch-file org-glance-health:configuration-file
-    org-glance-health:workspace org-glance-health:transactions org-glance-health:synchronization
-    org-glance-health:trends org-glance-job:status-trends org-glance-job-failed-family
-    org-glance-health:verification org-glance-job-check org-glance-job:start-read-worker
-    org-glance-check:generation org-glance-check:worker
-    org-glance-cache:status-verification org-glance-cache:proof-entry-current-p
-    org-glance-material:status-workspace org-glance-view:status-workspace
-    org-glance-cache:status-delivery org-glance-cache:status-local-operation-p
-    org-glance-config-file:status-lock org-glance-storage:status-lock org-glance-graph:meta-path
-    org-glance-cache:status-scheduler org-glance-cache:status-source-check
-    org-glance-config:status-observation org-glance-config-file:path
-    org-glance-graph:decode-cache-epoch org-glance-graph--cache-epoch-path)
+                              org-glance-health:observation org-glance-health:cache org-glance-health:epoch
+                              org-glance-health:configuration org-glance-health:scheduler
+                              org-glance-health:epoch-file org-glance-health:configuration-file
+                              org-glance-health:workspace org-glance-health:transactions org-glance-health:synchronization
+                              org-glance-health:trends org-glance-job:status-trends org-glance-job-failed-family
+                              org-glance-health:verification org-glance-health:doctor
+                              org-glance-health:plugins org-glance-health:attention
+                              org-glance-job-check org-glance-job:find-run org-glance-job:start-read-worker
+                              org-glance-check:generation org-glance-check:worker org-glance-check:run
+                              org-glance-doctor:worker
+                              org-glance-cache:status-verification org-glance-cache:proof-entry-current-p
+                              org-glance-material:status-workspace org-glance-view:status-workspace
+                              org-glance-cache:status-delivery org-glance-cache:status-local-operation-p
+                              org-glance-config-file:status-lock org-glance-storage:status-lock org-glance-graph:meta-path
+                              org-glance-cache:status-scheduler org-glance-cache:status-source-check
+                              org-glance-config:status-observation org-glance-config-file:path
+                              org-glance-graph:decode-cache-epoch org-glance-graph--cache-epoch-path)
   "Capabilities required by this status view, including its health helpers.")
 
 (defvar org-glance-status--reports (make-hash-table :test #'equal))
@@ -53,6 +57,7 @@
 (defvar-local org-glance-status--configuration-file nil)
 (defvar-local org-glance-status--trend-runs nil)
 (defvar-local org-glance-status--trends nil)
+(defvar-local org-glance-status--check-generation nil)
 (defvar-local org-glance-status--rendered nil)
 
 (defconst org-glance-status--spec
@@ -63,12 +68,14 @@
                 ((key . "timing") (header . "Time / ETA") (type . "text"))
                 ((key . "context") (header . "Context") (type . "text"))))
     (actions . (((key . "RET") (command . "inspect") (label . "Inspect"))
+                ((key . "C") (command . "check") (label . "Check"))
+                ((key . "D") (command . "doctor") (label . "Doctor"))
+                ((key . "R") (command . "report") (label . "Report"))
+                ((key . "G") (command . "graphs") (label . "Graphs"))
                 ((key . "r") (command . "retry") (label . "Retry"))
                 ((key . "h") (command . "history") (label . "History"))
                 ((key . "l") (command . "log") (label . "Log"))
                 ((key . "c") (command . "cancel") (label . "Cancel"))
-                ((key . "C") (command . "check") (label . "Check"))
-                ((key . "R") (command . "report") (label . "Redacted report"))
                 ((key . "g") (command . "refresh") (label . "Refresh"))
                 ((key . "q") (command . "quit") (label . "Quit"))))))
 
@@ -246,14 +253,17 @@ Retain SUBJECT for actions on the row."
       (setq org-glance-status--diagnostics (org-glance-cache:status-problems graph)
             org-glance-status--diagnostic-stamp stamp))
     (let ((issues (plist-get org-glance-status--diagnostics :families)))
-      (append
-       (mapcar #'org-glance-status--job-row active)
-       (org-glance-status--health-rows graph stamp now local)
-       (cl-loop for issue in issues for (id title reason) = issue
-                collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
-       (when (plist-get org-glance-status--diagnostics :truncated)
-         (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
-       (when last (list (org-glance-status--job-row last)))))))
+      (let* ((health (org-glance-status--health-rows graph stamp now local))
+             (attention (org-glance-health:attention (mapcar (lambda (row) (alist-get 'subject row)) health))))
+        (append
+         (mapcar #'org-glance-status--job-row active)
+         (list (org-glance-status--health-row attention "Health summary"))
+         health
+         (cl-loop for issue in issues for (id title reason) = issue
+                  collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
+         (when (plist-get org-glance-status--diagnostics :truncated)
+           (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
+         (when last (list (org-glance-status--job-row last))))))))
 
 (defun org-glance-status--health-rows (graph stamp now local)
   "Return GRAPH's passive observations from STAMP as of NOW.
@@ -266,28 +276,43 @@ LOCAL records whether the current Emacs has active cache maintenance."
          (material (org-glance-material:status-workspace root))
          (delivery (org-glance-cache:status-delivery graph))
          (source-check (org-glance-cache:status-source-check graph stamp))
-         verification)
+         (source-observed-at source-check)
+         verification doctor statistics)
     (setq org-glance-status--epoch-file
           (org-glance-health:epoch-file (org-glance-graph--cache-epoch-path graph)
                                         org-glance-status--epoch-file)
           org-glance-status--configuration-file
           (org-glance-health:configuration-file (org-glance-config-file:path root)
                                                 org-glance-status--configuration-file))
-    (setq verification (org-glance-status--verification root stamp))
-    (when-let* ((state (plist-get verification :state))
-                (checked (plist-get verification :checked-at))
-                ((memq state '(current stale)))
-                ((or (not source-check) (<= source-check checked))))
-      (setq source-check (and (eq state 'current) checked)))
+    (pcase-let* ((`(,check . ,checked) (org-glance-status--read-result root stamp 'check))
+                 (`(,exam . ,examined) (org-glance-status--read-result root stamp 'doctor))
+                 (scoped (when-let* ((state (plist-get exam :verification-state)))
+                           (plist-put (copy-sequence exam) :state
+                                      (if (eq (plist-get exam :state) 'changed) 'changed state)))))
+      (setq verification (if (and scoped examined
+                                  (or (not check) (and checked (<= checked examined))))
+                             (org-glance-health:verification scoped examined t)
+                           (org-glance-health:verification check checked))
+            doctor (org-glance-health:doctor exam examined)
+            statistics (org-glance-health:doctor exam examined :statistics t))
+      (dolist (evidence (list (cons check checked) (cons scoped examined)))
+        (let ((state (plist-get (car evidence) :state))
+              (at (cdr evidence)))
+          (when (and at (memq state '(current stale))
+                     (or (not source-observed-at) (<= source-observed-at at)))
+            (setq source-observed-at at source-check (and (eq state 'current) at))))))
     (list
      (org-glance-status--health-row
       (org-glance-health:cache cache source-check now)
       "Cache")
      (org-glance-status--health-row verification "Verification"
-                                   (when-let* ((checked (plist-get verification :checked-at)))
-                                     (format-time-string "%m-%d %H:%M" checked)))
+                                    (when-let* ((checked (plist-get verification :checked-at)))
+                                      (format-time-string "%m-%d %H:%M" checked)))
+     (org-glance-status--health-row doctor "Doctor findings"
+                                    (when-let* ((checked (plist-get doctor :checked-at)))
+                                      (format-time-string "%m-%d %H:%M" checked)))
      (org-glance-status--health-row (org-glance-health:epoch org-glance-status--epoch-file cache)
-                                   "Rebuild request")
+                                    "Rebuild request")
      (org-glance-status--health-row
       (org-glance-health:configuration (org-glance-config:status-observation graph)
                                        org-glance-status--configuration-file cache)
@@ -315,6 +340,8 @@ LOCAL records whether the current Emacs has active cache maintenance."
                                        (_ "Unregistered"))
                                      :detail (list session))
       "Session" (when owner (format "PID %d" (cdr owner))))
+     (org-glance-status--health-row (org-glance-health:plugins root) "Plugins")
+     (org-glance-status--health-row statistics "Statistics")
      (org-glance-status--health-row (org-glance-status--trends root) "Recent work"))))
 
 (defun org-glance-status--trends (root)
@@ -325,19 +352,26 @@ LOCAL records whether the current Emacs has active cache maintenance."
             org-glance-status--trend-runs runs))
     org-glance-status--trends))
 
-(defun org-glance-status--verification (root stamp)
-  "Describe ROOT's active or latest check against committed STAMP."
-  (let* ((active (cl-find 'check (org-glance-job:active-runs root) :key #'org-glance-job-kind))
-         (job (or active (cl-find 'check (org-glance-job:recent root) :key #'org-glance-job-kind)))
+(defun org-glance-status--generation (stamp)
+  "Return the current report's check generation for committed STAMP."
+  (let ((identity (cons stamp (plist-get org-glance-status--epoch-file :identity))))
+    (unless (equal identity (car org-glance-status--check-generation))
+      (setq org-glance-status--check-generation
+            (cons identity (org-glance-check:generation stamp org-glance-status--epoch-file))))
+    (cdr org-glance-status--check-generation)))
+
+(defun org-glance-status--read-result (root stamp kind)
+  "Return ROOT's active or latest result and time for KIND against STAMP."
+  (let* ((job (org-glance-job:find-run root kind))
          (result (and job (org-glance-job-check job)))
          (checked (and job (org-glance-job-finished job))))
-    (org-glance-health:verification
-     (cond (active (list :state 'running))
-           ((not job) nil)
+    (cons
+     (cond ((not job) nil)
+           ((not checked) (list :state 'running))
            ((not (eq (org-glance-job-outcome job) 'complete))
             (list :state (org-glance-job-outcome job)))
            ((not (equal (plist-get result :generation)
-                        (org-glance-check:generation stamp org-glance-status--epoch-file)))
+                        (org-glance-status--generation stamp)))
             (plist-put (copy-sequence result) :state 'changed))
            (t result))
      checked)))
@@ -460,14 +494,31 @@ LOCAL records whether the current Emacs has active cache maintenance."
                              ((key . "l") (command . "log") (label . "Log"))))))
        '(("inspect" . org-glance-status--inspect) ("log" . org-glance-status--log))))))
 
+(defun org-glance-status--read-kind (subject)
+  "Return the read-only run kind identified by a health SUBJECT."
+  (when (eq (car-safe subject) :key)
+    (pcase (plist-get subject :key)
+      ('verification 'check)
+      ((or 'doctor 'statistics) 'doctor))))
+
+(defun org-glance-status--row-job (root subject &optional active-only)
+  "Return ROOT's job for SUBJECT, limiting to active jobs if ACTIVE-ONLY."
+  (cond ((org-glance-job-p subject) subject)
+        ((org-glance-status--read-kind subject)
+         (org-glance-job:find-run root (or (plist-get subject :source)
+                                          (org-glance-status--read-kind subject))
+                                  active-only))
+        ((not subject)
+         (or (org-glance-job:active root) (unless active-only (org-glance-job:latest-result root))))
+        ((and (not active-only) (eq (car-safe subject) :key))
+         (or (org-glance-job:active root) (org-glance-job:latest-result root)))))
+
 (defun org-glance-status--log (_id row)
   "Visit the diagnostics log for ROW or the latest active run."
   (org-glance-status--require-runtime)
   (let* ((root org-glance-status--root)
          (subject (alist-get 'subject row))
-         (job (cond ((org-glance-job-p subject) subject)
-                    ((or (not subject) (eq (car-safe subject) :key))
-                     (or (org-glance-job:active root) (org-glance-job:latest-result root)))))
+         (job (org-glance-status--row-job root subject))
          (log (and (org-glance-job-p job) (org-glance-job-log job))))
     (unless (buffer-live-p log) (user-error "The run's log is unavailable"))
     (pop-to-buffer log)))
@@ -476,7 +527,7 @@ LOCAL records whether the current Emacs has active cache maintenance."
   "Request that ROW's worker or the active worker stop at a checkpoint."
   (org-glance-status--require-runtime)
   (let* ((root org-glance-status--root)
-         (job (or (alist-get 'subject row) (org-glance-job:active root))))
+         (job (org-glance-status--row-job root (alist-get 'subject row) t)))
     (unless (and (org-glance-job-p job)
                  (org-glance-job:request-cancel (org-glance-job-process job)))
       (user-error "Select an active maintenance worker"))
@@ -488,16 +539,19 @@ LOCAL records whether the current Emacs has active cache maintenance."
   (org-glance-status--require-runtime)
   (let* ((root org-glance-status--root)
          (subject (alist-get 'subject row))
-         (kind (cond ((org-glance-job-p subject) (org-glance-job-kind subject))
-                     ((and (eq (car-safe subject) :key)
-                           (eq (plist-get subject :key) 'verification)) 'check)))
+         (kind (if (org-glance-job-p subject) (org-glance-job-kind subject)
+                 (org-glance-status--read-kind subject)))
          (function (pcase kind
                      ('reindex #'org-glance-reindex)
                      ('rebuild #'org-glance-rebuild-cache)
                      ('migration #'org-glance-migrate)
                      ('version-migration #'org-glance-migrate-versions)
                      ('check #'org-glance-status-check)
+                     ('doctor #'org-glance-doctor)
                      (_ #'org-glance-cache:retry))))
+    (when (and (eq (car-safe subject) :key)
+               (memq (plist-get subject :key) '(attention plugins)))
+      (user-error "Inspect the selected health row for next steps"))
     (unless (fboundp function)
       (user-error "Load org-glance before retrying this operation"))
     (let ((result (funcall function root)))
@@ -539,6 +593,46 @@ LOCAL records whether the current Emacs has active cache maintenance."
   "Start or follow the read-only check of the report's graph."
   (org-glance-status-check org-glance-status--root)
   (org-glance-status--refill))
+
+;;;###autoload
+(defun org-glance-doctor (&optional directory)
+  "Inspect DIRECTORY's actual immutable sources in a read-only worker."
+  (interactive)
+  (org-glance-status--require-runtime)
+  (let* ((root (org-glance-status--current-root directory))
+         (process (org-glance-job:start-read-worker root 'doctor #'org-glance-doctor:worker)))
+    (when (called-interactively-p 'interactive) (org-glance-status root))
+    process))
+
+(defun org-glance-status--doctor (_id _row)
+  "Start or follow Doctor for the report's graph."
+  (org-glance-doctor org-glance-status--root)
+  (org-glance-status--refill))
+
+(defun org-glance-status--graphs (_id _row)
+  "Display registered graphs and their already observed status."
+  (org-glance-status--require-runtime)
+  (table-view-display
+   "*org-glance graphs*"
+   `((title . "Registered Org Glance graphs")
+     (columns . (((key . "graph") (header . "Graph") (type . "text"))
+                 ((key . "owner") (header . "Session") (type . "text"))
+                 ((key . "job") (header . "Active job") (type . "text"))
+                 ((key . "summary") (header . "Last dashboard summary") (type . "text"))))
+     (actions . (((key . "RET") (command . "open") (label . "Open status"))))
+     (rows . ,(cl-loop for root in (sort (hash-table-keys org-glance-graph:list) #'string<)
+                       for buffer = (gethash root org-glance-status--reports)
+                       for rows = (and (buffer-live-p buffer)
+                                       (buffer-local-value 'org-glance-status--rendered buffer))
+                       for summary = (cl-find "health:attention" rows :key (lambda (row) (alist-get 'id row))
+                                              :test #'equal)
+                       for job = (org-glance-job:active root)
+                       collect `((id . ,root) (cells . ((graph . ,(abbreviate-file-name root))
+                                                        (owner . ,(org-glance-status--ownership root))
+                                                        (job . ,(when job (org-glance-status--label (org-glance-job-kind job))))
+                                                        (summary . ,(or (alist-get 'phase (alist-get 'cells summary))
+                                                                        "Unobserved"))))))))
+   (list (cons "open" (lambda (root _row) (org-glance-status root))))))
 
 ;;;###autoload
 (defun org-glance-status-report (&optional directory)
@@ -619,6 +713,7 @@ LOCAL records whether the current Emacs has active cache maintenance."
              '(("inspect" . org-glance-status--inspect) ("history" . org-glance-status--history)
                ("log" . org-glance-status--log) ("cancel" . org-glance-status--cancel)
                ("check" . org-glance-status--check) ("report" . org-glance-status--report)
+               ("doctor" . org-glance-status--doctor) ("graphs" . org-glance-status--graphs)
                ("retry" . org-glance-status--retry) ("refresh" . org-glance-status--refresh)
                ("quit" . org-glance-status--quit)))
             (fill (lambda (target)
