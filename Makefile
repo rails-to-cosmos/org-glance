@@ -88,8 +88,11 @@ bump-version:
 	  *) echo "usage: make major|minor|patch|build|rev"; exit 1 ;; \
 	esac; \
 	new="$$maj.$$min.$$pat.$$bld.$$today.$$rev"; \
-	ORG_GLANCE_NEW_VERSION="$$new" perl -pi -e \
+	export ORG_GLANCE_NEW_VERSION="$$new"; \
+	perl -pi -e \
 	  's/^(;; Version: )[0-9][0-9.]*/$$1.$$ENV{ORG_GLANCE_NEW_VERSION}/e' org-glance.el; \
+	perl -pi -e \
+	  's{(\]\[https://img\.shields\.io/badge/version-)[0-9.]+(?=-176B62\.svg\]\])}{$$1.$$ENV{ORG_GLANCE_NEW_VERSION}}e' README.org; \
 	echo "org-glance: $$cur -> $$new"
 
 # --- Podman: reproducible Emacs on a pinned version --------------------------
