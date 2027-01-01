@@ -40,7 +40,8 @@
                            "\036org-glance-job {\"at\":11,\"phase\":\"scan\",\"completed\":5,"
                            "\"total\":10,\"counters\":{\"visited\":5}}\n"
                            "\036org-glance-job {\"at\":12,\"phase\":\"verify\",\"family\":\"item\","
-                           "\"completed\":3,\"total\":9,\"unit\":\"events\"}\ntail")))
+                           "\"completed\":3,\"total\":9,\"unit\":\"events\"}\n"
+                           "\036org-glance-job {\"failed-family\":\"another\"}\ntail")))
         (unwind-protect
             (progn
               (org-glance-cache--progress-filter worker (substring wire 0 7))
@@ -56,7 +57,9 @@
                 (should (equal "item" (plist-get phase :family)))
                 (should (equal "events" (plist-get phase :unit)))
                 (should (equal '(:visited 5) (org-glance-job-counters job))))
+              (should (equal "another" (org-glance-job-failed-family job)))
               (org-glance-job:record job '(:attempt 2))
+              (should-not (org-glance-job-failed-family job))
               (should (= 2 (org-glance-job-attempt job)))
               (should-not (org-glance-job-counters job))
               (should-not (org-glance-job-phase job)))
@@ -93,7 +96,11 @@
         (let ((job (org-glance-job:active root)))
           (should (eq 'startup (org-glance-job-trigger job)))
           (should (eq 'reconcile (org-glance-job-kind job)))
+          (org-glance-test:check-decision graph :reason 'started :trigger 'startup)
           (org-glance-cache:refresh-async graph t)
+          (org-glance-test:check-decision graph :reason 'worker-active :trigger 'requested)
+          (should (eq 'startup (plist-get (org-glance-cache:status-scheduler graph)
+                                          :active-trigger)))
           (should (equal (list job) (org-glance-job:active-runs root)))
           (org-glance-test:await-cache-worker graph)
           (should (eq job (car (org-glance-job:recent root))))
@@ -299,6 +306,11 @@
       (pcase-dolist (`(,state . ,table) (list (cons 'cancelled org-glance-cache--refresh-cancelled-at)
                                              (cons 'failed org-glance-cache--refresh-failed-at)))
         (puthash graph now table)
+        (let ((org-glance-cache--refresh-trigger 'configuration))
+          (org-glance-cache:refresh-async graph t)
+          (org-glance-test:check-decision
+           graph :reason (if (eq state 'failed) 'failure-backoff 'cancellation-cooldown)
+           :trigger 'configuration))
         (should (eq state (plist-get (org-glance-cache:status-scheduler graph now) :state)))
         (should (eq 'retry-due
                     (plist-get (org-glance-cache:status-scheduler
@@ -311,6 +323,78 @@
       (let ((retry (org-glance-cache:status-scheduler graph now)))
         (should (eq 'failed (plist-get retry :state)))
         (should (= (+ now org-glance-cache-refresh-interval) (plist-get retry :not-before)))))))
+
+(ert-deftest org-glance-test:status-interval ()
+  "Keep a real suppression distinct from elapsed time on the report clock."
+  (org-glance-test:with-graph graph
+    (let* ((now (float-time))
+           (due (+ now org-glance-cache-refresh-interval))
+           (org-glance-cache--inventory-timer (run-with-timer 3600 nil #'ignore)))
+      (unwind-protect
+          (progn
+            (puthash graph now org-glance-cache--refresh-requested-at)
+            (org-glance-cache:refresh-async graph)
+            (org-glance-test:check-decision graph :reason 'interval :trigger 'scheduled)
+            (cl-flet ((state (at) (plist-get (org-glance-cache:status-scheduler graph at) :state)))
+              (should (eq 'waiting (state now)))
+              (should-not (eq 'overdue (state due)))
+              (should (eq 'overdue (state (+ due org-glance-cache-notification-interval 1)))))
+            (save-window-excursion
+              (org-glance-test:with-open report (org-glance-status dir)
+                (with-current-buffer report
+                  (should (table-view--goto-id "health:scheduler"))
+                  (call-interactively (key-binding (kbd "RET")))
+                  (org-glance-test:with-open detail (current-buffer)
+                    (should (string-match-p "routine interval" (buffer-string)))
+                    (should (string-match-p "scheduled" (buffer-string)))))))
+            (should (equal now (gethash graph org-glance-cache--refresh-requested-at))))
+        (cancel-timer org-glance-cache--inventory-timer)))))
+
+(ert-deftest org-glance-test:status-trends ()
+  "Count completed reconciliations and attribute only confirmed failures."
+  (org-glance-test:with-graph graph
+    (let ((root (org-glance-graph:directory graph)))
+      (dotimes (_ 2)
+        (let* ((job (org-glance-job:begin root 'reconcile 'configuration))
+               (org-glance-job--reporter (lambda (record) (org-glance-job:record job record)))
+               (work (org-glance-cache--counted
+                      "Projection" '("good" "broken")
+                      (lambda (id) (when (equal id "broken") (error "Private diagnostic")))
+                      :family #'identity)))
+          (funcall work "good")
+          (should-error (funcall work "broken"))
+          (org-glance-job:finish job 'failed)))
+      (let ((job (org-glance-job:begin root 'reconcile 'scheduled)))
+        (org-glance-job:record job '(:counters (:projected 99)))
+        (org-glance-job:record job '(:phase "Projection" :family "sample" :attempt 2
+                                     :counters (:projected 3)))
+        (org-glance-job:finish job 'failed))
+      (org-glance-job:finish (org-glance-job:begin root 'reconcile 'scheduled) 'no-work)
+      (org-glance-job:finish (org-glance-job:begin root 'rebuild 'manual) 'complete)
+      (dolist (job (org-glance-job:recent root))
+        (setf (org-glance-job-started job) (- (org-glance-job-finished job) 2)))
+      (let ((stats (org-glance-job:status-trends root)))
+        (should (= 4 (plist-get stats :runs)))
+        (should (= 1 (plist-get stats :no-work)))
+        (should (= 3 (plist-get stats :failed)))
+        (should (= 1 (plist-get stats :retried)))
+        (should (= 8 (plist-get stats :elapsed)))
+        (should (equal '((:projected . 3)) (plist-get stats :work)))
+        (should (equal '(("broken" . 2)) (plist-get stats :families)))
+        (should (= 2 (alist-get 'configuration (plist-get stats :triggers)))))
+      (save-window-excursion
+        (org-glance-test:with-open report (org-glance-status root)
+          (with-current-buffer report
+            (let* ((row (org-glance-test--status-observation "health:trends"))
+                   (detail (string-join (plist-get row :detail) "\n")))
+              (should (string-match-p "repeated" (plist-get row :context)))
+              (should (string-match-p "configuration" detail))
+              (should (string-search "broken" detail))
+              (should-not (string-match-p "sample\\|Private diagnostic" detail)))
+            (org-glance-job:finish (org-glance-job:begin root 'reconcile 'scheduled) 'no-work)
+            (org-glance-status--refill)
+            (should (= 5 (plist-get (org-glance-test--status-observation "health:trends")
+                                    :runs)))))))))
 
 (ert-deftest org-glance-test:status-workspace ()
   "Scope drafts and flagged views to one canonical graph without reading text."
@@ -382,12 +466,16 @@
       (let* ((file (org-glance-graph:external-path graph))
              (cursor (org-glance-graph--external-cursor-path file))
              (deny (lambda (&rest _) (ert-fail "Status ran a synchronization poll"))))
-        (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+        (let ((org-glance-cache--batch-refresh graph))
           (should (eq 'unobserved (plist-get (org-glance-cache:status-delivery graph) :state)))
+          (let ((org-glance-cache--schema-repairs (list graph)))
+            (org-glance-cache--inventory-tick)
+            (org-glance-test:check-decision graph :reason 'schema-active :trigger 'scheduled))
           (org-glance-cache--inventory-tick)
           (should (eq 'idle (plist-get (org-glance-cache:status-delivery graph) :state)))
           (org-glance-test:write file "{\"id\":\"private-id\"}\n")
-          (org-glance-cache--inventory-tick))
+          (org-glance-cache--inventory-tick)
+          (org-glance-test:check-decision graph :reason 'batch-active :trigger 'external))
         (let ((seen (org-glance-cache:status-delivery graph)))
           (should (eq 'external (plist-get seen :mode)))
           (should (eq 'pending (plist-get seen :state)))
@@ -636,11 +724,17 @@
       (org-glance-job:finish (org-glance-job:begin root 'reconcile 'index-finished) 'no-work)
       (dotimes (_ org-glance-job--recent-limit)
         (org-glance-job:finish (org-glance-job:begin root 'reconcile 'scheduled) 'no-work))
+      (let ((stats (org-glance-job:status-trends root)))
+        (should (= (1- org-glance-job--recent-limit) (plist-get stats :runs)
+                   (plist-get stats :routine-no-work))))
       (save-window-excursion
         (org-glance-test:with-open report (org-glance-status root)
           (with-current-buffer report
             (should (string-search "Rebuild" (buffer-string)))
             (should (string-search "100" (buffer-string)))
+            (let ((row (org-glance-test--status-observation "health:trends")))
+              (should (eq 'quiet (plist-get row :state)))
+              (should-not (plist-get row :context)))
             (table-view--goto-id "cache")
             (call-interactively (key-binding (kbd "h")))
             (org-glance-test:with-open history (current-buffer)

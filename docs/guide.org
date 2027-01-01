@@ -463,6 +463,12 @@ Before a delivery poll has reported anything, the row shows Delivery
 unobserved. Refreshing the status report leaves synchronization to the
 owning session.
 
+Scheduler details show the last observed admission decision and its trigger.
+While a worker runs, the table shows its active trigger.
+Recent work summarizes the reconciliation runs held in this Emacs.
+It counts quiet routine checks separately from repeated triggers with work
+or failures. Press =h= to see individual runs.
+
 During background reconciliation, =M-x org-glance-cache-status= reports
 the latest progress. The =*org-glance cache reconciliation:…*= buffer
 keeps that run's log, including counts from discovery, verification and

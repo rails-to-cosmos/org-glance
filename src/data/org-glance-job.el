@@ -22,7 +22,7 @@
 
 (cl-defstruct org-glance-job
   id root kind trigger process log pid started updated phase phases counters attempt
-  cancel-requested finished outcome)
+  cancel-requested finished outcome failed-family)
 
 (defvar org-glance-job--next-id 0)
 (defvar org-glance-job--active (make-hash-table :test #'equal))
@@ -71,6 +71,36 @@
   (let ((recent (org-glance-job:recent root)))
     (or (cl-find-if (lambda (job) (not (eq (org-glance-job-outcome job) 'no-work))) recent)
         (car recent))))
+
+(defun org-glance-job:status-trends (root)
+  "Summarize ROOT's retained completed reconciliation runs."
+  (let ((runs 0) (retried 0) (quiet 0) (elapsed 0)
+        outcomes triggers work-triggers families work)
+    (dolist (job (org-glance-job:recent root))
+      (when (eq (org-glance-job-kind job) 'reconcile)
+        (let ((result (org-glance-job-outcome job))
+              (trigger (org-glance-job-trigger job))
+              (family (org-glance-job-failed-family job))
+              (counters (org-glance-job-counters job)))
+          (cl-incf runs)
+          (cl-incf elapsed (max 0 (- (org-glance-job-finished job)
+                                     (org-glance-job-started job))))
+          (cl-incf (alist-get result outcomes 0))
+          (cl-incf (alist-get trigger triggers 0))
+          (when (and (memq result '(complete failed))
+                     (not (memq trigger '(nil scheduled requested))))
+            (cl-incf (alist-get trigger work-triggers 0)))
+          (when (> (org-glance-job-attempt job) 1) (cl-incf retried))
+          (when (and (eq trigger 'scheduled) (eq result 'no-work)) (cl-incf quiet))
+          (when (and family (eq result 'failed))
+            (cl-incf (alist-get family families 0 nil #'equal)))
+          (dolist (key '(:inventoried :verified :projected :unresolved :notices :publications))
+            (when-let* ((value (plist-get counters key))
+                        ((numberp value)))
+              (cl-incf (alist-get key work 0) value))))))
+    (list :runs runs :elapsed elapsed :retried retried :routine-no-work quiet
+          :no-work (alist-get 'no-work outcomes 0) :failed (alist-get 'failed outcomes 0)
+          :outcomes outcomes :triggers triggers :work-triggers work-triggers :families families :work work)))
 
 (defun org-glance-job--detach-log ()
   "Detach the maintenance process when its diagnostics buffer closes."
@@ -138,7 +168,7 @@ Record PROCESS and its LOG buffer when supplied.  Return the new job."
           (phase (org-glance-job-phase job)))
       (when (/= attempt (org-glance-job-attempt job))
         (org-glance-job--close-phase job at)
-        (setf phase nil (org-glance-job-counters job) nil
+        (setf phase nil (org-glance-job-counters job) nil (org-glance-job-failed-family job) nil
               (org-glance-job-attempt job) attempt))
       (when name
         (unless (and (equal name (plist-get phase :name))
@@ -160,21 +190,24 @@ Record PROCESS and its LOG buffer when supplied.  Return the new job."
               (org-glance-job-phase job) phase))
       (when (equal (plist-get record :trigger) "epoch")
         (setf (org-glance-job-trigger job) 'epoch))
+      (when-let* ((failed (plist-get record :failed-family)) ((stringp failed)))
+        (setf (org-glance-job-failed-family job) failed))
       (cl-loop for (key value) on (plist-get record :counters) by #'cddr
                do (setf (plist-get (org-glance-job-counters job) key) value))
       (setf (org-glance-job-updated job) at))))
 
 (cl-defun org-glance-job:report
-    (&key phase completed total unit family event item counters attempt trigger)
+    (&key phase completed total unit family event item counters attempt trigger failed-family)
   "Report known maintenance progress to the current run's reporter.
 PHASE groups COMPLETED and TOTAL in UNIT, optionally scoped to FAMILY.
 EVENT names an immutable event, and ITEM names another source being processed.
-COUNTERS are absolute values for this ATTEMPT.  TRIGGER can refine its cause."
+COUNTERS are absolute values for this ATTEMPT.  TRIGGER can refine its cause.
+FAILED-FAMILY names the family being processed when an operation failed."
   (when org-glance-job--reporter
     (funcall org-glance-job--reporter
              (list :at (float-time) :phase phase :completed completed :total total
                    :unit unit :family family :event event :item item :counters counters
-                   :attempt attempt :trigger trigger))))
+                   :attempt attempt :trigger trigger :failed-family failed-family))))
 
 (defun org-glance-job:checkpoint ()
   "Check whether the current maintenance operation may continue."

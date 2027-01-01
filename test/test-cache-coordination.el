@@ -46,12 +46,14 @@
                         (should (processp process))
                         (with-timeout (30 (ert-fail "Contender blocked on owner"))
                           (while (process-live-p process)
-                            (accept-process-output process 0.05)))))
+                            (accept-process-output process 0.05))))
+                      (org-glance-test:check-decision peer :reason 'worker-yielded :trigger 'scheduled))
                   (setq owner (org-glance-test--hold-worker argv ready))
                   (org-glance-test:with-graph other
                     (org-glance-cache:refresh-async other t)
                     (org-glance-test:await-cache-worker other))
-                  (org-glance-cache:refresh-async peer t))
+                  (org-glance-cache:refresh-async peer t)
+                  (org-glance-test:check-decision peer :reason 'admission-busy :trigger 'requested))
                 (should (process-live-p owner))
                 (should-not (gethash peer org-glance-cache--refresh-processes))
                 (should (org-glance-graph--external-pending-p graph))
@@ -90,12 +92,17 @@
                  (lambda (&rest _) (cl-incf launched) 'unexpected)))
         (org-glance-cache:refresh-async graph t)
         (should (numberp (gethash graph org-glance-cache--refresh-failed-at)))
+        (org-glance-test:check-decision graph :reason 'admission-failed :trigger 'requested)
         (delete-directory path)
         (org-glance-cache:refresh-async graph t)
         (should (equal "Held" (org-glance-headline-metadata:title
                                (org-glance-cache:metadata graph "held"))))
         (should (= 1 reported))
-        (should (zerop launched))))))
+        (should (zerop launched))
+        (cl-letf (((symbol-function 'make-process) (lambda (&rest _) (error "Cannot spawn"))))
+          (org-glance-cache:retry (org-glance-graph:directory graph)))
+        (org-glance-test:check-decision graph :reason 'start-failed :trigger 'retry)
+        (should (= 2 reported))))))
 
 (defun org-glance-test--newer-session (graph check &optional fail-open)
   "Run CHECK after another Emacs opens GRAPH by symlink, optionally FAIL-OPEN."
@@ -242,6 +249,8 @@
      (lambda ()
        (should-not (org-glance-session:current-p dir :retry t))
        (should (eq 'read-only (car (org-glance-session:status (org-glance-graph:directory graph)))))
+       (org-glance-cache:refresh-async graph t)
+       (org-glance-test:check-decision graph :reason 'owner :trigger 'requested)
        (save-window-excursion
          (org-glance-test:with-open report (org-glance-status dir)
            (with-current-buffer report

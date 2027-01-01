@@ -53,6 +53,13 @@
       (ert-run-tests-batch-and-exit selector)
     (advice-remove 'ert-run-test #'org-glance-test--run-isolated)))
 
+(cl-defun org-glance-test:check-decision (graph &key reason trigger)
+  "Check GRAPH's last scheduling REASON, TRIGGER and timestamp."
+  (let ((decision (plist-get (org-glance-cache:status-scheduler graph) :decision)))
+    (should (eq reason (plist-get decision :reason)))
+    (should (eq trigger (plist-get decision :trigger)))
+    (should (numberp (plist-get decision :observed-at)))))
+
 (defun org-glance-test:await-cache-worker (graph)
   "Await GRAPH's scheduled worker and require a successful exit."
   (let ((process (gethash graph org-glance-cache--refresh-processes)))

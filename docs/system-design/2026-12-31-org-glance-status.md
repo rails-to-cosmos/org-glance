@@ -75,6 +75,28 @@ its unchanged stamp. Other segments can continue to advance. Inspect the
 row to see when the distinct observation was recorded. Quiet at last poll
 describes that observation. Status display never launches a delivery poll.
 
+## Explain a suppressed request and repeated checks
+
+Suppose a routine request arrives before the refresh interval has elapsed.
+Scheduler shows Waiting for interval. Press `RET` to see Routine interval
+as the last decision and scheduled as its trigger. The source scheduler
+records the branch that actually ran. A busy host guard, a guard error and
+a worker launch error have separate labels. The row can mark a routine
+check overdue after its interval and an inventory polling interval have
+elapsed. The recorded decision remains visible with its own timestamp.
+
+After a configuration change launches a worker, the table shows the
+active trigger. A later request can be deferred by that worker while the
+active trigger still describes what started it. On completion, the latest
+meaningful result stays visible through quiet follow-up checks.
+
+Recent work counts retained reconciliation runs for this graph. Its details
+list outcomes, triggers, reported work, elapsed time and runs with a
+publication retry. Repeated triggers with work or failure appear separately
+from quiet scheduled checks. When an operation fails while processing a
+known family, the worker can record that family as context. A progress
+sample alone provides no evidence that the sampled family failed.
+
 ## Follow an active rebuild
 
 Open `M-x org-glance-status` in the same Emacs that runs a rebuild.

@@ -28,6 +28,7 @@
     org-glance-health:configuration org-glance-health:scheduler
     org-glance-health:epoch-file org-glance-health:configuration-file
     org-glance-health:workspace org-glance-health:transactions org-glance-health:synchronization
+    org-glance-health:trends org-glance-job:status-trends org-glance-job-failed-family
     org-glance-material:status-workspace org-glance-view:status-workspace
     org-glance-cache:status-delivery org-glance-cache:status-local-operation-p
     org-glance-config-file:status-lock org-glance-storage:status-lock org-glance-graph:meta-path
@@ -45,6 +46,8 @@
 (defvar-local org-glance-status--diagnostic-stamp nil)
 (defvar-local org-glance-status--epoch-file nil)
 (defvar-local org-glance-status--configuration-file nil)
+(defvar-local org-glance-status--trend-runs nil)
+(defvar-local org-glance-status--trends nil)
 (defvar-local org-glance-status--rendered nil)
 
 (defconst org-glance-status--spec
@@ -169,7 +172,8 @@ Retain SUBJECT for actions on the row."
   (let ((key (plist-get observation :key)))
     (org-glance-status--row (if (eq key 'cache) "cache" (format "health:%s" key))
                             label (plist-get observation :summary) nil nil
-                            (or context (when (plist-get observation :action) "RET for next step"))
+                            (or context (plist-get observation :context)
+                                (when (plist-get observation :action) "RET for next step"))
                             observation)))
 
 (defun org-glance-status--job-row (job)
@@ -291,7 +295,16 @@ LOCAL records whether the current Emacs has active cache maintenance."
                                        ('read-only "Read-only")
                                        (_ "Unregistered"))
                                      :detail (list session))
-      "Session" (when owner (format "PID %d" (cdr owner)))))))
+      "Session" (when owner (format "PID %d" (cdr owner))))
+     (org-glance-status--health-row (org-glance-status--trends root) "Recent work"))))
+
+(defun org-glance-status--trends (root)
+  "Describe ROOT's retained runs, reusing an unchanged history."
+  (let ((runs (org-glance-job:recent root)))
+    (unless (and org-glance-status--trends (eq runs org-glance-status--trend-runs))
+      (setq org-glance-status--trends (org-glance-health:trends (org-glance-job:status-trends root))
+            org-glance-status--trend-runs runs))
+    org-glance-status--trends))
 
 (defun org-glance-status--show-text (title lines)
   "Display LINES in a read-only buffer named TITLE."
@@ -362,6 +375,8 @@ LOCAL records whether the current Emacs has active cache maintenance."
             (list (format "%.1f %s/s · estimated %s left"
                           (car estimate) (or (plist-get live :unit) "items")
                           (org-glance-status--duration (cdr estimate)))))
+          (when-let* ((family (org-glance-job-failed-family subject)))
+            (list (format "Failure while processing  %s" family)))
           (cl-loop for (key value) on (org-glance-job-counters subject) by #'cddr
                    collect (format "%s  %s" (capitalize (replace-regexp-in-string
                                                           "-" " " (substring (symbol-name key) 1))) value))

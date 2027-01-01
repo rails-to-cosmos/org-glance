@@ -3049,7 +3049,18 @@ FROM headline_family WHERE logical_id=?"
   "Return a wrapper reporting PHASE as FUNCTION processes ITEMS.
 Store the absolute work count in COUNTER and identify the current FAMILY."
   (let ((total (length items)) (done 0) (started (float-time)))
-    (cl-labels ((report (item)
+    (cl-labels ((run (item)
+                  (if (and family org-glance-job--reporter)
+                      (condition-case err
+                          (funcall function item)
+                        (error
+                         (unless (memq (car err) '(org-glance-session-displaced
+                                                   org-glance-cache-generation-changed))
+                           (ignore-errors
+                             (org-glance-job:report :failed-family (funcall family item))))
+                         (signal (car err) (cdr err))))
+                    (funcall function item)))
+                (report (item)
                   (org-glance-cache--check-cancel)
                   (org-glance-job:report :phase phase :completed done :total total :unit "families"
                                          :family (and item family (funcall family item))
@@ -3058,7 +3069,7 @@ Store the absolute work count in COUNTER and identify the current FAMILY."
                            phase done total (org-glance-cache--elapsed started))))
       (report nil)
       (lambda (item)
-        (prog1 (funcall function item)
+        (prog1 (run item)
           (when (org-glance-cache--progress-point-p (cl-incf done) total)
             (report item)))))))
 
@@ -3441,6 +3452,18 @@ Return the number of families folded."
   (make-hash-table :test #'eq :weakness 'key)
   "Graphs owed one prompt pilot retry after a publication race.")
 
+(defvar org-glance-cache--refresh-decisions (make-hash-table :test #'eq :weakness 'key)
+  "Most recent distinct admission decision for each graph.")
+
+(defun org-glance-cache--record-refresh-decision (graph reason trigger)
+  "Record GRAPH's scheduling REASON and request TRIGGER."
+  (let ((previous (gethash graph org-glance-cache--refresh-decisions)))
+    (unless (and (not (memq reason '(started admission-failed start-failed)))
+                 (eq reason (plist-get previous :reason))
+                 (eq trigger (plist-get previous :trigger)))
+      (puthash graph (list :reason reason :trigger trigger :observed-at (float-time))
+               org-glance-cache--refresh-decisions))))
+
 (defcustom org-glance-cache-refresh-interval 60
   "Minimum seconds between automatic cache refresh jobs for one graph."
   :type 'number
@@ -3741,6 +3764,10 @@ Inherit SESSION and recheck all families when RETRY is non-nil."
         (remhash graph org-glance-cache--refresh-processes)
         (pcase outcome
           ('yielded
+           (when job
+             (org-glance-cache--record-refresh-decision
+              graph (if (process-get process 'handoff) 'owner 'worker-yielded)
+              (org-glance-job-trigger job)))
            (when (process-get process 'prompt-retry)
              (puthash graph t org-glance-cache--refresh-prompt-retries))
            (when (process-get process 'routine)
@@ -3848,85 +3875,91 @@ CACHED uses the most recent session poll without probing again."
 (cl-defun org-glance-cache:refresh-async (graph &optional initial)
   "Queue GRAPH's cache reconciliation in a batch Emacs when due.
 INITIAL bypasses the normal interval for startup and known stale dependencies."
-  (let ((active (gethash graph org-glance-cache--refresh-processes))
-        (index-worker
-         (and (boundp 'org-glance--reindex-processes)
-              (gethash (org-glance-graph:directory graph)
-                       org-glance--reindex-processes)))
-        (previous-request (gethash graph org-glance-cache--refresh-requested-at))
-        (prompt-retry
-         (and (gethash graph org-glance-cache--refresh-prompt-retries)
-              (org-glance-change-log:pilot-p (org-glance-graph:directory graph))))
-        (now (float-time)))
-    (unless (or (not (org-glance-cache--session-active-p graph))
-                (eq graph org-glance-cache--batch-refresh)
-                (memq graph org-glance-cache--rebuilds)
-                (memq graph org-glance-cache--schema-repairs)
-                (and (processp active) (process-live-p active))
-                ;; The index sentinel retires the worker before queuing its refresh.
-                (processp index-worker)
-                (and (not org-glance-cache--explicit-retry)
-                     (< (- now (gethash graph org-glance-cache--refresh-cancelled-at
-                                        most-negative-fixnum))
-                        org-glance-cache-refresh-interval))
-                (and (not (or org-glance-cache--explicit-retry (and initial prompt-retry)))
-                     (< (- now (gethash graph org-glance-cache--refresh-failed-at
-                                        most-negative-fixnum))
-                        org-glance-cache-refresh-interval))
-                (and (not initial)
-                     (< (- now
-                           (or previous-request most-negative-fixnum))
-                        org-glance-cache-refresh-interval)))
-      (let ((root (org-glance-graph:directory graph))
-            (trigger (or org-glance-cache--refresh-trigger
-                         (and prompt-retry 'retry)
-                         (if initial 'requested 'scheduled)))
-            buffer)
-        (condition-case err
-            (when (org-glance-cache--refresh-admission-available-p graph)
-              (unless initial
-                (puthash graph now org-glance-cache--refresh-requested-at))
-              (setq buffer (org-glance-cache--refresh-buffer graph))
-              (let* ((ticket (make-temp-file "org-glance-reconcile-"))
-                     (org-glance-cache--worker-ticket ticket)
-                     process)
-                (unwind-protect
-                    (setq process
-                          (make-process
-                           :name "org-glance-cache-refresh"
-                           :buffer buffer
-                           :command (org-glance-cache--worker-command graph)
-                           :connection-type 'pipe
-                           :coding 'utf-8-unix
-                           :noquery t
-                           :filter #'org-glance-cache--progress-filter
-                           :sentinel
-                           (lambda (process event)
-                             (when (memq (process-status process) '(exit signal failed))
-                               (delete-file ticket))
-                             (org-glance-cache--refresh-finished
-                              graph process event))))
-                  (unless (processp process) (delete-file ticket)))
-                (when (processp process)
-                  (remhash graph org-glance-cache--refresh-prompt-retries)
-                  (process-put process 'prompt-retry prompt-retry)
-                  (process-put process 'ticket ticket)
-                  (process-put process 'routine (not initial))
-                  (process-put process 'previous-request previous-request)
-                  (with-current-buffer buffer (setq org-glance-cache--progress-worker process))
-                  (org-glance-job:begin root 'reconcile trigger process buffer))
-                (puthash graph process org-glance-cache--refresh-processes)))
-          (error
-           (remhash graph org-glance-cache--refresh-prompt-retries)
-           (puthash graph (float-time) org-glance-cache--refresh-failed-at)
-           (unless buffer (setq buffer (org-glance-cache--refresh-buffer graph)))
-           (org-glance-job:failed-start
-            root 'reconcile trigger buffer
-            (format "org-glance: cache reconciliation could not start: %s"
-                    (error-message-string err)))
-           (org-glance-cache--show-refresh-failure buffer)
-           (message "org-glance: cache reconciliation could not start; see %s"
-                    (buffer-name buffer))))))))
+  (let* ((root (org-glance-graph:directory graph))
+         (active (gethash graph org-glance-cache--refresh-processes))
+         (index-worker (and (boundp 'org-glance--reindex-processes)
+                            (gethash root org-glance--reindex-processes)))
+         (previous-request (gethash graph org-glance-cache--refresh-requested-at))
+         (prompt-retry (and (gethash graph org-glance-cache--refresh-prompt-retries)
+                            (org-glance-change-log:pilot-p root)))
+         (trigger (or org-glance-cache--refresh-trigger (and prompt-retry 'retry)
+                      (if initial 'requested 'scheduled)))
+         (now (float-time))
+         (blocked
+          (cond
+           ((not (org-glance-cache--session-active-p graph)) 'owner)
+           ((eq graph org-glance-cache--batch-refresh) 'batch-active)
+           ((memq graph org-glance-cache--rebuilds) 'rebuild-active)
+           ((memq graph org-glance-cache--schema-repairs) 'schema-active)
+           ((and (processp active) (process-live-p active)) 'worker-active)
+           ;; The index sentinel retires the worker before queuing its refresh.
+           ((processp index-worker) 'index-active)
+           ((and (not org-glance-cache--explicit-retry)
+                 (< (- now (gethash graph org-glance-cache--refresh-cancelled-at most-negative-fixnum))
+                    org-glance-cache-refresh-interval))
+            'cancellation-cooldown)
+           ((and (not (or org-glance-cache--explicit-retry (and initial prompt-retry)))
+                 (< (- now (gethash graph org-glance-cache--refresh-failed-at most-negative-fixnum))
+                    org-glance-cache-refresh-interval))
+            'failure-backoff)
+           ((and (not initial)
+                 (< (- now (or previous-request most-negative-fixnum))
+                    org-glance-cache-refresh-interval))
+            'interval)))
+         buffer admitted)
+    (if blocked
+        (progn (org-glance-cache--record-refresh-decision graph blocked trigger) nil)
+      (condition-case err
+          (progn
+            (unless (setq admitted (org-glance-cache--refresh-admission-available-p graph))
+              (org-glance-cache--record-refresh-decision graph 'admission-busy trigger)
+              (cl-return-from org-glance-cache:refresh-async nil))
+            (unless initial
+              (puthash graph now org-glance-cache--refresh-requested-at))
+            (setq buffer (org-glance-cache--refresh-buffer graph))
+            (let* ((ticket (make-temp-file "org-glance-reconcile-"))
+                   (org-glance-cache--worker-ticket ticket)
+                   process)
+              (unwind-protect
+                  (setq process
+                        (make-process
+                         :name "org-glance-cache-refresh"
+                         :buffer buffer
+                         :command (org-glance-cache--worker-command graph)
+                         :connection-type 'pipe
+                         :coding 'utf-8-unix
+                         :noquery t
+                         :filter #'org-glance-cache--progress-filter
+                         :sentinel
+                         (lambda (process event)
+                           (when (memq (process-status process) '(exit signal failed))
+                             (delete-file ticket))
+                           (org-glance-cache--refresh-finished
+                            graph process event))))
+                (unless (processp process) (delete-file ticket)))
+              (when (processp process)
+                (remhash graph org-glance-cache--refresh-prompt-retries)
+                (process-put process 'prompt-retry prompt-retry)
+                (process-put process 'ticket ticket)
+                (process-put process 'routine (not initial))
+                (process-put process 'previous-request previous-request)
+                (with-current-buffer buffer (setq org-glance-cache--progress-worker process))
+                (org-glance-job:begin root 'reconcile trigger process buffer)
+                (org-glance-cache--record-refresh-decision graph 'started trigger))
+              (puthash graph process org-glance-cache--refresh-processes)))
+        (error
+         (org-glance-cache--record-refresh-decision
+          graph (if admitted 'start-failed 'admission-failed) trigger)
+         (remhash graph org-glance-cache--refresh-prompt-retries)
+         (puthash graph (float-time) org-glance-cache--refresh-failed-at)
+         (unless buffer (setq buffer (org-glance-cache--refresh-buffer graph)))
+         (org-glance-job:failed-start
+          root 'reconcile trigger buffer
+          (format "org-glance: cache reconciliation could not start: %s"
+                  (error-message-string err)))
+         (org-glance-cache--show-refresh-failure buffer)
+         (message "org-glance: cache reconciliation could not start; see %s"
+                  (buffer-name buffer)))))))
 
 (defun org-glance-cache:retry (root)
   "Request a complete family recheck of ROOT in the owning Emacs."
@@ -3934,8 +3967,9 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
   (let* ((org-glance-cache--refresh-trigger 'retry)
          (org-glance-cache--explicit-retry t)
          (graph (org-glance-graph root)))
-    (or (gethash graph org-glance-cache--refresh-processes)
-        (org-glance-cache:refresh-async graph t))))
+    (if-let* ((active (gethash graph org-glance-cache--refresh-processes)))
+        (progn (org-glance-cache--record-refresh-decision graph 'worker-active 'retry) active)
+      (org-glance-cache:refresh-async graph t))))
 
 (defconst org-glance-cache--change-log-poll-seconds 0.065
   "Initial delay and interval in seconds for change-log polling.")
@@ -4085,9 +4119,10 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
      (condition-case err
          (progn
            (org-glance-session:sweep (org-glance-graph:directory graph))
-           (when (and (not (memq graph org-glance-cache--schema-repairs))
-                      (file-directory-p (org-glance-graph:directory graph))
-                      (org-glance-cache--session-active-p graph))
+           (if-let* ((blocked (cond ((memq graph org-glance-cache--schema-repairs) 'schema-active)
+                                    ((not (file-directory-p (org-glance-graph:directory graph))) 'graph-unavailable)
+                                    ((not (org-glance-cache--session-active-p graph)) 'owner))))
+               (org-glance-cache--record-refresh-decision graph blocked 'scheduled)
              (when (org-glance-graph:-deferred graph)
                (org-glance-graph--initialize graph))
              (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
@@ -4097,7 +4132,9 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                       (org-glance-cache--refresh-trigger (and external 'external)))
                  (org-glance-cache--record-delivery graph 'external (if external 'pending 'idle))
                  (org-glance-cache:refresh-async graph external)))))
-       (error (message "org-glance: inventory reconciliation skipped: %S" err))))
+       (error
+        (org-glance-cache--record-refresh-decision graph 'poll-failed 'scheduled)
+        (message "org-glance: inventory reconciliation skipped: %S" err))))
    org-glance-graph:list))
 
 (cl-defun org-glance-cache--start-inventory-timer (_graph)
@@ -5058,8 +5095,12 @@ Each family is (ID TITLE REASON).  Report availability separately."
                       ((or cancelled failed) 'retry-due)
                       ((not (or inventory change-log)) 'inactive)
                       ((and due (< now due)) 'waiting)
+                      ((and inventory due (>= now (+ due org-glance-cache-notification-interval)))
+                       'overdue)
                       (t 'idle))))
     (list :state state :owner owner :active (and active (org-glance-job-kind active))
+          :active-trigger (and active (org-glance-job-trigger active))
+          :decision (gethash graph org-glance-cache--refresh-decisions)
           :inventory inventory :change-log change-log :pilot pilot :not-before due
           :requested-at requested :cancelled-at cancelled :failed-at failed)))
 

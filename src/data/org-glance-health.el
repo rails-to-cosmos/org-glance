@@ -161,20 +161,51 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
      :action (when (memq state '(unverified expired missing))
                "Use r to request reconciliation."))))
 
+(defun org-glance-health--decision-label (reason)
+  "Describe a scheduler decision with REASON."
+  (pcase reason
+    ('owner "Another session owns the graph")
+    ('batch-active "Batch already active")
+    ('rebuild-active "Rebuild active")
+    ('schema-active "Schema migration")
+    ('worker-active "Worker already active")
+    ('index-active "Manual index active")
+    ('worker-yielded "Worker yielded")
+    ('cancellation-cooldown "Cancellation cooldown")
+    ('failure-backoff "Failure backoff")
+    ('interval "Routine interval")
+    ('admission-busy "Admission busy")
+    ('admission-failed "Admission failed")
+    ('start-failed "Worker start failed")
+    ('graph-unavailable "Graph unavailable")
+    ('poll-failed "Inventory poll failed")
+    ('started "Worker started")))
+
 (defun org-glance-health:scheduler (evidence)
   "Describe local scheduler EVIDENCE and its retry boundary."
-  (let ((state (plist-get evidence :state)))
-    (org-glance-health:observation
+  (let* ((state (plist-get evidence :state))
+         (decision (plist-get evidence :decision))
+         (reason (org-glance-health--decision-label (plist-get decision :reason)))
+         (active (plist-get evidence :active-trigger)))
+    (append
+     (org-glance-health:observation
      'scheduler state
      (pcase state
        ('running "Worker running") ('read-only "Paused for owner")
        ('cancelled "Cancellation cooldown") ('failed "Failure backoff")
        ('retry-due "Retry due") ('waiting "Waiting for interval")
+       ('overdue "Routine check overdue")
        ('inactive "Timers inactive") ('unobserved "Schedule unobserved") (_ "Ready to check"))
      :detail
      (append
       (list (format "Inventory timer  %s" (if (plist-get evidence :inventory) "active" "inactive"))
             (format "Change-log timer  %s" (if (plist-get evidence :change-log) "active" "inactive")))
+      (when active (list (format "Active trigger  %s" active)))
+      (when reason
+        (list (format "Last decision  %s" reason)
+              (format "Request trigger  %s" (plist-get decision :trigger))
+              (format "Decision recorded  %s"
+                      (format-time-string "%F %T" (plist-get decision :observed-at)))))
       (cl-loop for (key . label) in '((:requested-at . "Latest request")
                                      (:cancelled-at . "Cancelled")
                                      (:failed-at . "Failed")
@@ -182,7 +213,47 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
                for value = (plist-get evidence key) when value collect
                (format "%s  %s" label (format-time-string "%F %T" value))))
      :action (when (memq state '(cancelled failed retry-due))
-               "Use r to request an explicit retry."))))
+               "Use r to request an explicit retry."))
+     (list :decision decision :context (or (and active (symbol-name active)) reason)))))
+
+(defun org-glance-health:trends (evidence)
+  "Describe bounded local reconciliation EVIDENCE."
+  (let* ((runs (plist-get evidence :runs))
+         (quiet (plist-get evidence :routine-no-work))
+         (no-work (plist-get evidence :no-work))
+         (elapsed (plist-get evidence :elapsed))
+         (repeated (cl-remove-if-not (lambda (entry) (> (cdr entry) 1))
+                                     (plist-get evidence :work-triggers)))
+         (state (cond ((= runs 0) 'unobserved) ((= runs quiet) 'quiet) (t 'observed))))
+    (append
+     (org-glance-health:observation
+      'trends state
+      (pcase state
+        ('unobserved "No reconciliation runs")
+        ('quiet (format "%d quiet routine checks" quiet))
+        (_ (format "%d runs · %d no work" runs no-work)))
+      :detail
+      (when (> runs 0)
+        (append
+         (list (format "Retained reconciliation runs  %d" runs)
+               (format "Routine checks with no work  %d" quiet)
+               (format "Runs with publication retries  %d" (plist-get evidence :retried))
+               (format "Time across retained runs  %s"
+                       (if (< 0 elapsed 1) "under 1 s" (format "%.0f s" elapsed))))
+         (cl-loop for (outcome . count) in (plist-get evidence :outcomes)
+                  collect (format "Outcome %s  %d" outcome count))
+         (cl-loop for (trigger . count) in (plist-get evidence :triggers)
+                  collect (format "Trigger %s  %d" trigger count))
+         (cl-loop for (trigger . count) in repeated
+                  collect (format "Repeated trigger with work or failure  %s (%d runs)" trigger count))
+         (cl-loop for (family . count) in (plist-get evidence :families)
+                  collect (format "Failure while processing %s  %d" family count))
+         (cl-loop for (key . count) in (plist-get evidence :work)
+                  collect (format "Reported %s  %d" (substring (symbol-name key) 1) count)))))
+     (list :context (cond ((cl-some (lambda (entry) (> (cdr entry) 1))
+                                   (plist-get evidence :families)) "Repeated failure")
+                          (repeated "Repeated trigger")))
+     evidence)))
 
 (cl-defun org-glance-health:workspace (&key material views)
   "Describe in-memory MATERIAL and VIEWS evidence for one workspace."

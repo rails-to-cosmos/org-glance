@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.79.0.0.20270101.0
+
+** Added
+
+- =M-x org-glance-status= explains observed reconciliation decisions and summarizes recent runs, quiet checks, retries and known failure context.
+
 * 1.78.0.0.20270101.0
 
 ** Added

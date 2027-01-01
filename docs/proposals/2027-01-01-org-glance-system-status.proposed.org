@@ -36,3 +36,4 @@ before release.
 - Runtime consistency explains the isolated mixed-version package case shipped in =1.76.0.0.20270101.0=.
 - Cache, rebuild request, configuration, scheduler and session rows distinguish available committed evidence from an unobserved or expired check.
 - Workspace, transaction and synchronization rows show local editor and lock evidence and observations from existing delivery polls.
+- Scheduler and Recent work show observed admission decisions, active triggers and bounded reconciliation outcomes.
