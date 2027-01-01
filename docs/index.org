@@ -156,6 +156,8 @@ Each is part of the [[file:proposals/2026-07-06-performance-audit.org][performan
 
 * Proposed — other
 
+- [[file:proposals/2027-01-01-org-glance-system-status.proposed.org][Report org-glance system health]] — runtime, graph, workspace and scheduler observations in the maintenance report.
+
 - [[file:proposals/2026-07-30-outbox-calendar.proposed.org][The outbox protocol, calendar first]] — a save enqueues a coarse "reconcile
   this headline" intent and a worker drains it, so the network never touches the
   save path; deterministic event ids make the export idempotent and self-healing

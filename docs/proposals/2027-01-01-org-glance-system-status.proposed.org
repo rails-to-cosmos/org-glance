@@ -1,0 +1,35 @@
+#+title: Report org-glance system health
+#+date: 2027-01-01
+
+* Outcome
+=M-x org-glance-status= explains what the current Emacs knows about the graph,
+what needs attention, and which actions are available.
+Opening or refreshing the report remains passive and bounded.
+The existing maintenance table, mode line, logs and recovery actions remain
+the entry points.
+
+* Releases
+1. Runtime consistency. Explain mixed installations, missing status APIs
+   and a replacement on the load path. Keep the report available and guard
+   backing actions. Verify the isolated 1.73.3 and 1.75 package mix.
+2. Committed observations. Report cache, rebuild request, configuration and
+   scheduler state from passive bounded observations.
+3. Workspace and synchronization. Show draft and publication safety, stale
+   views and the last known synchronization evidence.
+4. Scheduling and repeated work. Explain decisions and summarize repeated
+   work from bounded local run history.
+5. Redacted report and explicit background check. Export permitted health
+   facts and verify the graph through a user-requested read-only worker.
+6. Statistics, plugin contributions and doctor. Add bounded observations
+   and keep exhaustive checks behind an explicit command.
+
+* Boundaries and verification
+Use one health observation shape for evidence, state and next action.
+Keep local detail out of exported reports unless the export contract permits it.
+Keep graph initialization, writes, configuration refresh and unbounded scans
+out of status display.
+Verify every stage from an isolated baseline and review the exact candidate
+before release.
+
+* Evidence
+- [[file:../system-design/2026-12-31-org-glance-status.md][Following maintenance in the status report]]

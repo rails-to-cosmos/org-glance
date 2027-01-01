@@ -2,6 +2,25 @@
 
 Published 2026-12-31.
 
+## Diagnose a mixed Emacs installation
+
+Suppose Emacs loaded Org Glance 1.73.3 before a package upgrade and then
+loads the status command from Org Glance 1.75. The report opens on a Runtime
+row that asks you to restart Emacs. Press `RET` to see the loaded library
+paths, the package on the current load path, and any missing status APIs.
+
+The [runtime observation](../../src/data/org-glance-health.el) groups loaded
+definitions by their canonical installation directory. The source checkout's
+`src/data` and `src/view` directories belong to the same installation.
+Package origins are retained while the load history and load path agree.
+Capability tests also check whether the status functions are callable.
+
+When the runtime needs attention, the report limits itself to that
+observation. It checks compatibility again when a user invokes a backing
+action, including one attached to an already-open History table. After
+restarting with one installation, reopen the report to see the committed
+cache and maintenance rows for the same graph.
+
 ## Follow an active rebuild
 
 Open `M-x org-glance-status` in the same Emacs that runs a rebuild.

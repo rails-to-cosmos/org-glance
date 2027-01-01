@@ -118,6 +118,75 @@
                                                 (org-glance-job:recent root))))
         (should (equal (list peer) (org-glance-job:recent other)))))))
 
+(defun org-glance-test--stale-status-action (key)
+  "Check that KEY refuses to use an incompatible runtime after display."
+  (cl-letf (((symbol-function 'org-glance-cache:status-problems) nil))
+    (let ((err (should-error (call-interactively (key-binding (kbd key))) :type 'user-error)))
+      (should (string-match-p "restart" (error-message-string err))))))
+
+(ert-deftest org-glance-test:status-missing-runtime ()
+  "Explain a missing cache API and recover when it becomes available."
+  (with-temp-directory parent
+    (let ((dir (f-join parent "unopened")))
+      (save-window-excursion
+        (org-glance-test:with-open report
+            (cl-letf (((symbol-function 'org-glance-cache:status-problems) nil))
+              (org-glance-status dir))
+          (with-current-buffer report
+            (should (table-view--goto-id "health:runtime"))
+            (should (string-match-p "restart" (buffer-string)))
+            (should-not (table-view--goto-id "cache"))
+            (cl-letf (((symbol-function 'org-glance-cache:status-problems) nil))
+              (org-glance-status--tick)
+              (call-interactively (key-binding (kbd "RET")))
+              (org-glance-test:with-open details (current-buffer)
+                (should-not (eq details report))
+                (should (string-search "org-glance-cache:status-problems" (buffer-string)))))
+            (switch-to-buffer report)
+            (call-interactively (key-binding (kbd "g")))
+            (should (table-view--goto-id "cache"))
+            (should-not (file-exists-p dir))))))))
+
+(ert-deftest org-glance-test:status-missing-display ()
+  "Keep runtime guidance accessible after a view or job API disappears."
+  (with-temp-directory root
+    (save-window-excursion
+      (cl-letf (((symbol-function 'org-glance-view:display-table) nil)
+                ((symbol-function 'org-glance-job:latest) nil))
+        (org-glance-test:with-open report (org-glance-status root)
+          (with-current-buffer report
+            (should (string-match-p "restart" (buffer-string)))
+            (org-glance-status--tick)
+            (should-not (org-glance-status--mode-line))))))))
+
+(ert-deftest org-glance-test:status-mixed-runtime ()
+  "Distinguish a split source checkout from two loaded package versions."
+  (should (eq 'ready (plist-get (org-glance-health:runtime) :state)))
+  (with-temp-directory elpa
+    (let* ((old (f-join elpa "org-glance-1.73.3"))
+           (new (f-join elpa "org-glance-1.75.0"))
+           (original (symbol-function 'symbol-file))
+           (load-path (cons new load-path)))
+      (make-directory new)
+      (with-temp-file (f-join new "org-glance.el") (insert "(error \"Runtime check loaded a package\")"))
+      (should (eq 'restart (plist-get (org-glance-health:runtime) :state)))
+      (cl-letf (((symbol-function 'symbol-file)
+                 (lambda (symbol &optional type)
+                   (let ((path (funcall original symbol type)))
+                     (if (and path (string-prefix-p "org-glance" (file-name-base path)))
+                         (f-join (if (string-match-p "org-glance-\\(job\\|session\\|status\\|health\\)\\."
+                                                     (file-name-nondirectory path))
+                                     new old)
+                                 (file-name-nondirectory path))
+                       path)))))
+        (let* ((load-history (copy-sequence load-history))
+               (runtime (org-glance-health:runtime t))
+               (detail (string-join (plist-get runtime :detail) "\n")))
+          (should (eq 'mixed (plist-get runtime :state)))
+          (should (string-search "1.73.3" detail))
+          (should (string-search "1.75.0" detail))
+          (should (string-match-p "restart" (plist-get runtime :action))))))))
+
 (ert-deftest org-glance-test:status-passive-report ()
   "Open an unseen graph without initialization or schema changes."
   (with-temp-directory parent
@@ -297,6 +366,10 @@
                     (should (eq log (current-buffer)))
                     (switch-to-buffer report)
                     (should (file-exists-p ticket))
+                    (cl-letf (((symbol-function 'org-glance-job-p) nil))
+                      (org-glance-test--stale-status-action "RET"))
+                    (org-glance-test--stale-status-action "c")
+                    (should (file-exists-p ticket))
                     (call-interactively (key-binding (kbd "c")))
                     (should-not (file-exists-p ticket))
                     (should (process-live-p worker))))))
@@ -361,10 +434,14 @@
                   (should (string-search "missing" (buffer-string))))
                 (switch-to-buffer report)
                 (should (table-view--goto-id id))
+                (org-glance-test--stale-status-action "h")
+                (org-glance-test--stale-status-action "r")
                 (call-interactively (key-binding (kbd "h")))
                 (org-glance-test:with-open history (current-buffer)
                   (should-not (eq report history))
                   (should (string-search event (buffer-string)))
+                  (should (table-view--goto-id event))
+                  (org-glance-test--stale-status-action "RET")
                   (should-not (string-search "Private body" (buffer-string))))
                 (switch-to-buffer report)
                 (rename-file copy family)

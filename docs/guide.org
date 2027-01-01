@@ -440,6 +440,9 @@ The report can open before graph initialization. Its findings come from the
 committed cache. A read-only session can inspect them while the owning Emacs
 handles updates. Use the same keys to follow reindex, rebuild and both legacy
 migrations. A warm check with no work stays available in recent runs.
+If the Runtime row asks you to restart Emacs, press =RET= to inspect the
+loaded package paths and missing APIs. Restart with one org-glance
+installation on the load path to restore the graph actions.
 
 During background reconciliation, =M-x org-glance-cache-status= reports
 the latest progress. The =*org-glance cache reconciliation:…*= buffer

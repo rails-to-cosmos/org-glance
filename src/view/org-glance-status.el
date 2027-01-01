@@ -7,6 +7,7 @@
 
 (require 'cl-lib)
 (require 'f)
+(require 'org-glance-health)
 (require 'org-glance-job)
 (require 'org-glance-material)
 (require 'org-glance-view)
@@ -25,6 +26,7 @@
 (defvar org-glance-status--timer nil)
 (defvar org-glance-status--mode-line-active nil)
 (defvar-local org-glance-status--graph nil)
+(defvar-local org-glance-status--root nil)
 (defvar-local org-glance-status--diagnostics nil)
 (defvar-local org-glance-status--diagnostic-stamp nil)
 (defvar-local org-glance-status--rendered nil)
@@ -111,6 +113,18 @@
      (propertize (format "Read-only · Emacs PID %d owns this graph" pid) 'face 'warning))
     (_ "No local session registered")))
 
+(defun org-glance-status--require-runtime ()
+  "Require a coherent runtime before using status backing services."
+  (let ((runtime (org-glance-health:runtime)))
+    (unless (eq (plist-get runtime :state) 'ready)
+      (user-error "%s" (plist-get runtime :action)))))
+
+(defun org-glance-status--graph-for-root (root)
+  "Return a known graph or a passive graph object for ROOT."
+  (or (gethash root org-glance-graph:list)
+      (and (equal root org-glance-status--root) org-glance-status--graph)
+      (make-org-glance-graph :directory root)))
+
 (defun org-glance-status--row (id task phase progress time context &optional subject)
   "Build a table row for ID with TASK, PHASE, PROGRESS, TIME and CONTEXT.
 Retain SUBJECT for actions on the row."
@@ -151,43 +165,55 @@ Retain SUBJECT for actions on the row."
 (defun org-glance-status--refill (&optional buffer)
   "Refresh BUFFER's maintenance table and restore its selected cell."
   (with-current-buffer (or buffer (current-buffer))
-    (let* ((org-glance-cache--staging-path nil)
-           (graph org-glance-status--graph)
-           (root (org-glance-graph:directory graph))
-           (point (org-glance-view:point-context))
-           (stamp (org-glance-cache--refresh-stamp graph))
-           (active (org-glance-job:active-runs root))
-           (last (org-glance-job:latest-result root)))
-      (unless (and org-glance-status--diagnostics
-                   (not (eq (plist-get org-glance-status--diagnostics :state) 'unavailable))
-                   (equal stamp org-glance-status--diagnostic-stamp))
-        (setq org-glance-status--diagnostics (org-glance-cache:status-problems graph)
-              org-glance-status--diagnostic-stamp stamp))
-      (setq header-line-format (org-glance-status--ownership root))
-      (let* ((issues (plist-get org-glance-status--diagnostics :families))
-             (state (plist-get org-glance-status--diagnostics :state))
-             (rows
-              (append
-               (mapcar #'org-glance-status--job-row active)
-               (cl-loop for issue in issues for (id title reason) = issue
-                        collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
-               (when (plist-get org-glance-status--diagnostics :truncated)
-                 (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
-               (unless (and (eq state 'available) issues)
-                 (list (org-glance-status--row
-                        "cache" "Cache"
-                        (pcase state
-                          ('missing "No committed cache")
-                          ('unsupported "Schema unsupported")
-                          ('unavailable "Diagnostics unavailable")
-                          (_ "No unresolved families"))
-                        nil nil nil)))
-               (when last (list (org-glance-status--job-row last))))))
-        (unless (equal rows org-glance-status--rendered)
-          (setq org-glance-status--rendered rows)
-          (table-view-set-rows (current-buffer) rows)
-          (table-view-apply-sort)
+    (let* ((runtime (org-glance-health:runtime))
+           (ready (eq (plist-get runtime :state) 'ready))
+           (point (and (fboundp 'org-glance-view:point-context)
+                       (org-glance-view:point-context)))
+           (root org-glance-status--root)
+           (runtime-row (org-glance-status--row
+                         "health:runtime" "Runtime" (plist-get runtime :summary)
+                         nil nil (unless ready "Restart Emacs") runtime))
+           (rows (if ready
+                     (append (org-glance-status--maintenance-rows root) (list runtime-row))
+                   (list runtime-row))))
+      (setq header-line-format (and ready (org-glance-status--ownership root)))
+      (unless (equal rows org-glance-status--rendered)
+        (setq org-glance-status--rendered rows)
+        (table-view-set-rows (current-buffer) rows)
+        (table-view-apply-sort)
+        (when (and point (fboundp 'org-glance-view:restore-point))
           (apply #'org-glance-view:restore-point point))))))
+
+(defun org-glance-status--maintenance-rows (root)
+  "Return ROOT's current maintenance rows using the coherent runtime."
+  (let* ((org-glance-cache--staging-path nil)
+         (graph (setq org-glance-status--graph (org-glance-status--graph-for-root root)))
+         (stamp (org-glance-cache--refresh-stamp graph))
+         (active (org-glance-job:active-runs root))
+         (last (org-glance-job:latest-result root)))
+    (unless (and org-glance-status--diagnostics
+                 (not (eq (plist-get org-glance-status--diagnostics :state) 'unavailable))
+                 (equal stamp org-glance-status--diagnostic-stamp))
+      (setq org-glance-status--diagnostics (org-glance-cache:status-problems graph)
+            org-glance-status--diagnostic-stamp stamp))
+    (let ((issues (plist-get org-glance-status--diagnostics :families))
+          (state (plist-get org-glance-status--diagnostics :state)))
+      (append
+       (mapcar #'org-glance-status--job-row active)
+       (cl-loop for issue in issues for (id title reason) = issue
+                collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
+       (when (plist-get org-glance-status--diagnostics :truncated)
+         (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
+       (unless (and (eq state 'available) issues)
+         (list (org-glance-status--row
+                "cache" "Cache"
+                (pcase state
+                  ('missing "No committed cache")
+                  ('unsupported "Schema unsupported")
+                  ('unavailable "Diagnostics unavailable")
+                  (_ "No unresolved families"))
+                nil nil nil)))
+       (when last (list (org-glance-status--job-row last)))))))
 
 (defun org-glance-status--show-text (title lines)
   "Display LINES in a read-only buffer named TITLE."
@@ -222,8 +248,15 @@ Retain SUBJECT for actions on the row."
   "Display the full details for ROW."
   (let ((subject (alist-get 'subject row))
         (now (float-time)))
+    (when (and subject (not (eq (car-safe subject) :key)))
+      (org-glance-status--require-runtime))
     (cond
-     ((org-glance-job-p subject)
+     ((eq (car-safe subject) :key)
+      (org-glance-status--show-text
+       "*org-glance health details*"
+       (delq nil (append (list (plist-get subject :summary) (plist-get subject :action))
+                         (plist-get subject :detail)))))
+     ((and subject (org-glance-job-p subject))
       (let* ((end (org-glance-job-finished subject))
              (live (org-glance-job-phase subject))
              (phase-age (- now (or (plist-get live :updated) (org-glance-job-started subject))))
@@ -264,10 +297,11 @@ Retain SUBJECT for actions on the row."
 
 (defun org-glance-status--history (_id row)
   "Show committed family History for ROW, or list recent maintenance runs."
+  (org-glance-status--require-runtime)
   (let* ((graph org-glance-status--graph)
          (root (org-glance-graph:directory graph))
          (subject (alist-get 'subject row)))
-    (if (and subject (not (org-glance-job-p subject)))
+    (if (and subject (not (eq (car-safe subject) :key)) (not (org-glance-job-p subject)))
         (let* ((id (car subject))
                (history (org-glance-cache:status-history graph id)))
           (unless (eq (plist-get history :state) 'available)
@@ -284,6 +318,7 @@ Retain SUBJECT for actions on the row."
                                collect `((id . ,event) (cells . ((event . ,event) (kind . ,kind)
                                                                (payload . ,payload) (created . ,created)))))))
            (list (cons "preview" (lambda (event _row)
+                                   (org-glance-status--require-runtime)
                                    (unless event (user-error "Select an event"))
                                    (pop-to-buffer (org-glance-material:preview graph id event)))))))
       (table-view-display
@@ -298,16 +333,20 @@ Retain SUBJECT for actions on the row."
 
 (defun org-glance-status--log (_id row)
   "Visit the diagnostics log for ROW or the latest active run."
-  (let* ((root (and org-glance-status--graph (org-glance-graph:directory org-glance-status--graph)))
-         (job (or (alist-get 'subject row) (org-glance-job:active root)
-                  (org-glance-job:latest-result root)))
+  (org-glance-status--require-runtime)
+  (let* ((root org-glance-status--root)
+         (subject (alist-get 'subject row))
+         (job (cond ((org-glance-job-p subject) subject)
+                    ((or (not subject) (eq (car-safe subject) :key))
+                     (or (org-glance-job:active root) (org-glance-job:latest-result root)))))
          (log (and (org-glance-job-p job) (org-glance-job-log job))))
     (unless (buffer-live-p log) (user-error "The run's log is unavailable"))
     (pop-to-buffer log)))
 
 (defun org-glance-status--cancel (_id row)
   "Request that ROW's worker or the active worker stop at a checkpoint."
-  (let* ((root (org-glance-graph:directory org-glance-status--graph))
+  (org-glance-status--require-runtime)
+  (let* ((root org-glance-status--root)
          (job (or (alist-get 'subject row) (org-glance-job:active root))))
     (unless (and (org-glance-job-p job)
                  (org-glance-job:request-cancel (org-glance-job-process job)))
@@ -317,21 +356,27 @@ Retain SUBJECT for actions on the row."
 
 (defun org-glance-status--retry (_id row)
   "Retry ROW's maintenance operation or request a complete reconciliation."
-  (let* ((root (org-glance-graph:directory org-glance-status--graph))
+  (org-glance-status--require-runtime)
+  (let* ((root org-glance-status--root)
          (subject (alist-get 'subject row))
-         (kind (and (org-glance-job-p subject) (org-glance-job-kind subject))))
-    (pcase kind
-      ('reindex (org-glance-reindex root))
-      ('rebuild (org-glance-rebuild-cache root))
-      ('migration (org-glance-migrate root))
-      ('version-migration (org-glance-migrate-versions root))
-      (_ (unless (processp (org-glance-cache:retry root))
-           (user-error "Reconciliation could not start; check for active maintenance"))))
+         (kind (and (org-glance-job-p subject) (org-glance-job-kind subject)))
+         (function (pcase kind
+                     ('reindex #'org-glance-reindex)
+                     ('rebuild #'org-glance-rebuild-cache)
+                     ('migration #'org-glance-migrate)
+                     ('version-migration #'org-glance-migrate-versions)
+                     (_ #'org-glance-cache:retry))))
+    (unless (fboundp function)
+      (user-error "Load org-glance before retrying this operation"))
+    (let ((result (funcall function root)))
+      (when (and (eq function #'org-glance-cache:retry) (not (processp result)))
+        (user-error "Reconciliation could not start; check for active maintenance")))
     (org-glance-status--refill)))
 
 (defun org-glance-status--refresh (_id _row)
   "Reread the committed status and refresh the table."
   (setq org-glance-status--diagnostics nil)
+  (org-glance-health:runtime t)
   (org-glance-status--refill))
 
 (defun org-glance-status--quit (_id _row)
@@ -340,9 +385,12 @@ Retain SUBJECT for actions on the row."
 
 (defun org-glance-status--mode-line ()
   "Return a clickable indicator for the newest local maintenance run."
-  (let* ((preferred (or org-glance-status--graph org-glance-view--graph org-glance-graph))
-         (job (org-glance-job:latest (and preferred (org-glance-graph:directory preferred)))))
-    (when job
+  (when-let* ((latest (and (fboundp 'org-glance-job:latest) (org-glance-job:latest)))
+              ((org-glance-health:runtime-ready-p)))
+    (let* ((preferred (or org-glance-status--graph (bound-and-true-p org-glance-view--graph)
+                          org-glance-graph))
+           (job (or (and preferred (org-glance-job:active (org-glance-graph:directory preferred)))
+                    latest)))
       (let* ((phase (org-glance-job-phase job))
              (root (org-glance-job-root job))
              (map (make-sparse-keymap))
@@ -364,7 +412,7 @@ Retain SUBJECT for actions on the row."
              (cond ((not (buffer-live-p buffer)) (remhash root org-glance-status--reports))
                    ((get-buffer-window buffer t) (org-glance-status--refill buffer))))
            org-glance-status--reports)
-  (let ((active (org-glance-job:latest)))
+  (let ((active (and (fboundp 'org-glance-job:latest) (org-glance-job:latest))))
     (when (or active org-glance-status--mode-line-active) (force-mode-line-update t))
     (setq org-glance-status--mode-line-active active)))
 
@@ -372,26 +420,33 @@ Retain SUBJECT for actions on the row."
 (defun org-glance-status (&optional directory)
   "Open the live maintenance report for DIRECTORY without opening its graph."
   (interactive)
-  (let* ((context (or org-glance-status--graph org-glance-view--graph))
+  (let* ((runtime (org-glance-health:runtime t))
+         (ready (eq (plist-get runtime :state) 'ready))
+         (context (or org-glance-status--graph (bound-and-true-p org-glance-view--graph)))
          (root (f-full (file-truename (or directory
-                                         (and context (org-glance-graph:directory context))
+                                         org-glance-status--root
+                                         (and context (fboundp 'org-glance-graph:directory)
+                                              (org-glance-graph:directory context))
                                          org-glance-directory))))
-         (graph (or (gethash root org-glance-graph:list) (make-org-glance-graph :directory root)))
          (buffer (gethash root org-glance-status--reports)))
     (if (buffer-live-p buffer)
         (progn (switch-to-buffer buffer) (org-glance-status--refill buffer))
-      (setq buffer
-            (org-glance-view:display-table
-             graph (format "*org-glance status:%s*" (abbreviate-file-name root))
-             (cons (cons 'subtitle root) org-glance-status--spec)
+      (let ((name (format "*org-glance status:%s*" (abbreviate-file-name root)))
+            (spec (cons (cons 'subtitle root) org-glance-status--spec))
+            (commands
              '(("inspect" . org-glance-status--inspect) ("history" . org-glance-status--history)
                ("log" . org-glance-status--log) ("cancel" . org-glance-status--cancel)
                ("retry" . org-glance-status--retry) ("refresh" . org-glance-status--refresh)
-               ("quit" . org-glance-status--quit))
-             (lambda (target)
-               (with-current-buffer target
-                 (setq org-glance-status--graph graph)
-                 (org-glance-status--refill target)))))
+               ("quit" . org-glance-status--quit)))
+            (fill (lambda (target)
+                    (with-current-buffer target
+                      (setq org-glance-status--root root
+                            default-directory (file-name-as-directory root))
+                      (org-glance-status--refill target)))))
+        (setq buffer (if ready
+                         (org-glance-view:display-table
+                          (org-glance-status--graph-for-root root) name spec commands fill)
+                       (table-view-display name spec commands fill))))
       (puthash root buffer org-glance-status--reports))
     buffer))
 
