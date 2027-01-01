@@ -1589,34 +1589,44 @@ SPELLING is DIRECTORY's path-derived family name."
           (error "Conflicted cache epoch at %s"
                  (org-glance-graph--cache-epoch-path graph)))))))
 
+(defun org-glance-graph--cache-epoch-object (text path)
+  "Parse TEXT as the contents of PATH's cache epoch file."
+  (condition-case err
+      (json-parse-string text :object-type 'alist)
+    (json-parse-error
+     (error "Invalid cache epoch at %s: %s" path (error-message-string err)))))
+
+(defun org-glance-graph--cache-epoch-value (object path)
+  "Validate a cache epoch OBJECT from PATH and return its UUID."
+  (let ((epoch (and (consp object) (alist-get 'epoch object)))
+        (reason (and (consp object) (alist-get 'reason object)))
+        (case-fold-search t))
+    (unless (and (consp object) (eql (alist-get 'version object) 1)
+                 (stringp epoch)
+                 (string-match-p
+                  (rx string-start (= 8 xdigit) "-" (= 4 xdigit) "-"
+                      (= 4 xdigit) "-" (= 4 xdigit) "-" (= 12 xdigit)
+                      string-end)
+                  epoch)
+                 (stringp reason) (not (string-empty-p (string-trim reason))))
+      (error "Invalid cache epoch at %s (expected version 1, UUID and reason)" path))
+    epoch))
+
+(defun org-glance-graph:decode-cache-epoch (text path)
+  "Read the cache epoch UUID from TEXT for PATH without consulting Git."
+  (org-glance-graph--cache-epoch-value (org-glance-graph--cache-epoch-object text path) path))
+
 (defun org-glance-graph--requested-cache-epoch (graph)
   "Read GRAPH's requested UUID, refusing malformed or conflicted records."
   (let* ((path (org-glance-graph--cache-epoch-path graph))
-         (record (condition-case err
+         (record (condition-case nil
                      (with-temp-buffer
                        (insert-file-contents path)
-                       (list (json-parse-string (buffer-string) :object-type 'alist)))
-                   (file-missing nil)
-                   (json-parse-error
-                    (error "Invalid cache epoch at %s: %s"
-                           path (error-message-string err))))))
+                       (list (org-glance-graph--cache-epoch-object (buffer-string) path)))
+                   (file-missing nil))))
     (when record
       (org-glance-graph--require-resolved-cache-epoch graph)
-      (let* ((object (car record))
-             (epoch (and (listp object) (alist-get 'epoch object)))
-             (reason (and (listp object) (alist-get 'reason object)))
-             (case-fold-search t))
-        (unless (and (listp object) (eql (alist-get 'version object) 1)
-                     (stringp epoch)
-                     (string-match-p
-                      (rx string-start (= 8 xdigit) "-" (= 4 xdigit) "-"
-                          (= 4 xdigit) "-" (= 4 xdigit) "-" (= 12 xdigit)
-                          string-end)
-                      epoch)
-                     (stringp reason) (not (string-empty-p (string-trim reason))))
-          (error "Invalid cache epoch at %s (expected version 1, UUID and reason)"
-                 path))
-        epoch))))
+      (org-glance-graph--cache-epoch-value (car record) path))))
 
 (defun org-glance-graph--publish-cache-epoch (graph reason)
   "Publish GRAPH's next requested rebuild with diagnostic REASON."

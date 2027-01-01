@@ -33,3 +33,5 @@ before release.
 
 * Evidence
 - [[file:../system-design/2026-12-31-org-glance-status.md][Following maintenance in the status report]]
+- Runtime consistency explains the isolated mixed-version package case shipped in =1.76.0.0.20270101.0=.
+- Cache, rebuild request, configuration, scheduler and session rows distinguish available committed evidence from an unobserved or expired check.

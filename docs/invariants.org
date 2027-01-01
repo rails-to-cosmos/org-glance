@@ -1223,6 +1223,8 @@ three saves per fixture. Baseline:
 - =org-glance-cache-status= reports current, stale inventory, inconsistent or unverified live projection, running maintenance or failed reconciliation; ordinary point reads remain passive.
 - =org-glance-status= reads committed diagnostics without initializing the graph, migrating its cache or requesting maintenance.
 - Status diagnostics distinguish absent, incompatible and temporarily unavailable cache snapshots from an available cache with no unresolved families.
+- Status reads the cache schema, rebuild receipt, configuration dependency and unresolved families from one committed SQLite snapshot.
+- Cached diagnostics alone do not prove source inventory freshness; a recorded local verification expires after the refresh interval and applies only to its observed committed cache stamp.
 - Status retains recent runs and the latest meaningful result per canonical graph path in Emacs memory.
 - Automatic reconciliation defers while an explicit index worker is active; repeated requests share the same worker and conflicting manual operations refuse overlap.
 - Clean-Git proofs bind the local SQLite file identity and apply only without local data; directory proofs include missing roots, size, device/inode, mtime and ctime.

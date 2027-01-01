@@ -21,6 +21,36 @@ action, including one attached to an already-open History table. After
 restarting with one installation, reopen the report to see the committed
 cache and maintenance rows for the same graph.
 
+## Check a pending rebuild and retained settings
+
+Open the report after another device publishes the next cache epoch.
+Rebuild request shows Pending request while the committed receipt still
+names the earlier epoch. Press `RET` to see both IDs. A malformed marker
+or a missing marker with an applied receipt gives a separate recovery
+instruction. The report validates marker content passively. Reconciliation
+checks the Git index before using the marker.
+
+The cache schema, applied epoch, parsing dependency and unresolved families
+come from one committed SQLite snapshot. A visible marker remains pending
+when the cache file is absent. An unreadable cache leaves the receipt
+unconfirmed. When there is no local verification for
+the current database stamp, Cache shows Sources unverified. A recorded
+source check ages out after one refresh interval. Its timestamp describes
+the worker's observation at that time.
+
+If you edit the shared configuration, its row shows Unaccepted file changes
+until the owning session observes the new bytes. A rejected reload records
+Last good settings and compares that accepted key with the cache receipt.
+When the accepted parsing key differs from the cache receipt, the report
+shows Cache settings stale. The status timer checks the file stamps and
+reuses unchanged evidence. Reading the table leaves the settings and
+reconciliation timers in charge of their usual updates.
+
+Scheduler and Session show work and ownership already observed by this
+Emacs. The scheduler records a retry boundary after cancellation or failure.
+If another session takes ownership, the older session displays Paused for
+owner and continues to show committed evidence.
+
 ## Follow an active rebuild
 
 Open `M-x org-glance-status` in the same Emacs that runs a rebuild.

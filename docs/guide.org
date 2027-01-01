@@ -444,6 +444,13 @@ If the Runtime row asks you to restart Emacs, press =RET= to inspect the
 loaded package paths and missing APIs. Restart with one org-glance
 installation on the load path to restore the graph actions.
 
+The Cache row distinguishes a committed projection from a recent local
+source check. The Rebuild request row compares the marker with its committed
+receipt. Configuration shows unaccepted file changes, retained settings
+after a failed reload, or a cache built for a different parsing key.
+Scheduler shows active timers, cooldowns and whether another Emacs owns
+reconciliation. Press =RET= on any row to inspect its evidence.
+
 During background reconciliation, =M-x org-glance-cache-status= reports
 the latest progress. The =*org-glance cache reconciliation:…*= buffer
 keeps that run's log, including counts from discovery, verification and

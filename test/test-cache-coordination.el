@@ -247,6 +247,8 @@
            (with-current-buffer report
              (should (derived-mode-p 'table-view-mode))
              (should (string-search "Read-only" header-line-format))
+             (should (string-match-p "read-only" (org-glance-test:table-cell "health:session" "phase")))
+             (should (string-match-p "owner" (org-glance-test:table-cell "health:scheduler" "phase")))
              (should-error (call-interactively (key-binding (kbd "r"))) :type 'user-error)
              (should-not (gethash graph org-glance-cache--refresh-processes)))))))))
 

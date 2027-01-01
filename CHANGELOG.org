@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.77.0.0.20270101.0
+
+** Added
+
+- =M-x org-glance-status= shows committed cache evidence, rebuild requests, accepted settings, scheduler cooldowns and session ownership.
+
 * 1.76.0.0.20270101.0
 
 ** Fixed

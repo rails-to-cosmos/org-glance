@@ -681,6 +681,24 @@ REUSE allows private source parsers to share declaration-free cycles."
   (org-glance-config--observation-value
    graph (org-glance-graph:-config graph) #'org-glance-config--observation-key))
 
+(defun org-glance-config:status-observation (graph)
+  "Return GRAPH's last accepted configuration and reload error passively."
+  (let* ((observation (org-glance-graph:-config graph))
+         (accepted (and (org-glance-config--observation-p observation)
+                        (org-glance-config--compatible-settings-p
+                         (org-glance-config--observation-settings observation))))
+         (failure (org-glance-graph:-config-error graph)))
+    (list :state (cond ((and accepted failure) 'fallback)
+                       (failure 'rejected)
+                       (accepted 'accepted)
+                       (t 'unobserved))
+          :path (and accepted (org-glance-config--observed-path observation))
+          :key (and accepted (org-glance-config--observation-key observation))
+          :revision (and accepted
+                         (org-glance-config-file:revision
+                          (org-glance-config--observation-snapshot observation)))
+          :error failure)))
+
 (defun org-glance-config:presentation-key (graph)
   "Return GRAPH's prepared presentation fingerprint."
   (org-glance-config--observation-value

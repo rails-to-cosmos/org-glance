@@ -8,9 +8,181 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(declare-function org-glance-graph:decode-cache-epoch "org-glance-graph" (text path))
+
+(defvar org-glance-cache--configuration-format)
+(defvar org-glance-cache-refresh-interval)
+
 (cl-defun org-glance-health:observation (key state summary &key detail action)
   "Describe health item KEY in STATE with SUMMARY, DETAIL and ACTION."
   (list :key key :state state :summary summary :detail detail :action action))
+
+(defconst org-glance-health--epoch-byte-limit 4096
+  "Largest epoch file read by the passive status report, in bytes.")
+
+(defconst org-glance-health--configuration-byte-limit (* 1024 1024)
+  "Largest configuration file read by the passive report, in bytes.")
+
+(defun org-glance-health--file-stamp (attributes)
+  "Return the file identity and mutation evidence in ATTRIBUTES."
+  (when attributes
+    (list (file-attribute-type attributes)
+          (file-attribute-inode-number attributes)
+          (file-attribute-device-number attributes)
+          (file-attribute-size attributes)
+          (file-attribute-modification-time attributes)
+          (file-attribute-status-change-time attributes))))
+
+(cl-defun org-glance-health:observe-file (path previous &key limit read)
+  "Observe PATH through READ when its stamp differs from PREVIOUS.
+Read at most LIMIT bytes and verify that the observation stayed stable."
+  (condition-case nil
+      (let* ((attributes (file-attributes path 'string))
+             (stamp (org-glance-health--file-stamp attributes))
+             (identity (cons path stamp)))
+        (if (equal identity (plist-get previous :identity))
+            previous
+          (append
+           (list :identity identity)
+           (cond
+            ((not attributes) (list :state 'absent))
+            ((or (file-attribute-type attributes)
+                 (> (file-attribute-size attributes) limit)
+                 (not (file-regular-p path)))
+             (list :state 'unavailable))
+            (t
+             (with-temp-buffer
+               (set-buffer-multibyte nil)
+               (insert-file-contents-literally path nil 0 limit)
+               (if (equal stamp (org-glance-health--file-stamp (file-attributes path 'string)))
+                   (condition-case nil
+                       (list :state 'available :value (funcall read (buffer-string)))
+                     (error (list :state 'invalid)))
+                 (list :state 'unavailable))))))))
+    (file-error (list :state 'unavailable))))
+
+(defun org-glance-health:epoch-file (path previous)
+  "Return PATH's bounded epoch observation, reusing PREVIOUS if stable."
+  (org-glance-health:observe-file
+   path previous :limit org-glance-health--epoch-byte-limit
+   :read (lambda (bytes)
+           (org-glance-graph:decode-cache-epoch (decode-coding-string bytes 'utf-8) path))))
+
+(defun org-glance-health:configuration-file (path previous)
+  "Return PATH's observed content revision, reusing PREVIOUS if stable."
+  (org-glance-health:observe-file path previous :limit org-glance-health--configuration-byte-limit
+                                 :read (lambda (bytes) (secure-hash 'sha256 bytes))))
+
+(defun org-glance-health:epoch (file cache)
+  "Describe the rebuild FILE and its receipt in CACHE."
+  (let* ((file-state (plist-get file :state))
+         (cache-state (plist-get cache :state))
+         (requested (plist-get file :value))
+         (applied (plist-get cache :applied-epoch))
+         (state (cond ((memq file-state '(invalid unavailable)) file-state)
+                      ((and requested (eq cache-state 'missing)) 'pending)
+                      ((not (eq cache-state 'available)) 'unknown)
+                      ((and applied (not requested)) 'marker-missing)
+                      ((not requested) 'none)
+                      ((equal requested applied) 'applied)
+                      (t 'pending))))
+    (org-glance-health:observation
+     'epoch state
+     (pcase state
+       ('pending "Pending request") ('applied "Request applied")
+       ('marker-missing "Marker missing") ('invalid "Invalid marker")
+       ('unavailable "Marker unavailable") ('unknown "Receipt unconfirmed")
+       (_ "No request"))
+     :detail (list (format "Requested  %s" (or requested "none observed"))
+                   (format "Applied  %s"
+                           (or applied (if (memq cache-state '(available missing))
+                                           "none" "unavailable"))))
+     :action (pcase state
+               ('pending "Use r to request reconciliation.")
+               ('marker-missing "Restore the marker or run glance cache invalidate.")
+               ('invalid "Resolve the marker before retrying reconciliation.")))))
+
+(defun org-glance-health:configuration (accepted file cache)
+  "Compare ACCEPTED settings, the observed FILE and CACHE dependency."
+  (let* ((accepted-state (plist-get accepted :state))
+         (file-state (plist-get file :state))
+         (receipt (plist-get cache :configuration))
+         (matches (equal receipt (list org-glance-cache--configuration-format
+                                       (plist-get accepted :key))))
+         (state (cond
+                 ((memq accepted-state '(fallback rejected unobserved)) accepted-state)
+                 ((eq file-state 'unavailable) 'unavailable)
+                 ((not (equal (plist-get accepted :revision) (plist-get file :value))) 'changed)
+                 ((or (not receipt) (not (eq (plist-get cache :state) 'available))) 'unknown)
+                 ((not matches) 'stale)
+                 (t 'accepted))))
+    (org-glance-health:observation
+     'configuration state
+     (pcase state
+       ('fallback "Last good settings") ('rejected "Settings rejected")
+       ('changed "Unaccepted file changes") ('unobserved "Settings unobserved")
+       ('unavailable "File unavailable") ('unknown "Dependency unconfirmed")
+       ('stale "Cache settings stale") (_ "Settings accepted"))
+     :detail (delq nil
+                   (list (plist-get accepted :path) (plist-get accepted :error)
+                         (when (eq (plist-get cache :state) 'available)
+                           (cond ((not receipt) "The committed cache has no dependency receipt.")
+                                 ((not (plist-get accepted :key)) "No parsing key has been accepted here.")
+                                 (matches "The committed cache uses the accepted parsing settings.")
+                                 (t "The committed cache uses different parsing settings.")))))
+     :action (cond
+              ((memq state '(fallback rejected)) "Correct the settings file before retrying.")
+              ((and (memq state '(stale unknown)) (eq (plist-get cache :state) 'available))
+               "Use r to request reconciliation.")))))
+
+(defun org-glance-health:cache (cache checked now)
+  "Describe CACHE and source evidence CHECKED at or before NOW."
+  (let* ((committed (plist-get cache :state))
+         (issues (plist-get cache :families))
+         (state (cond ((not (eq committed 'available)) committed)
+                      ((or (not checked) (< now checked)) 'unverified)
+                      ((>= (- now checked) org-glance-cache-refresh-interval) 'expired)
+                      (t 'checked))))
+    (org-glance-health:observation
+     'cache state
+     (pcase state
+       ('missing "No committed cache") ('unsupported "Schema unsupported")
+       ('unavailable "Diagnostics unavailable")
+       ('unverified "Sources unverified") ('expired "Last check expired")
+       (_ (if issues "Unresolved families" "Source check recorded")))
+     :detail (delq nil
+                   (list (when-let* ((schema (plist-get cache :schema)))
+                           (format "Cache schema  %d" schema))
+                         (when checked
+                           (format "Last source check  %s" (format-time-string "%F %T" checked)))
+                         (when (eq committed 'available)
+                           (if issues (format "%d unresolved families shown" (length issues))
+                             "The committed projection shows no unresolved families."))))
+     :action (when (memq state '(unverified expired missing))
+               "Use r to request reconciliation."))))
+
+(defun org-glance-health:scheduler (evidence)
+  "Describe local scheduler EVIDENCE and its retry boundary."
+  (let ((state (plist-get evidence :state)))
+    (org-glance-health:observation
+     'scheduler state
+     (pcase state
+       ('running "Worker running") ('read-only "Paused for owner")
+       ('cancelled "Cancellation cooldown") ('failed "Failure backoff")
+       ('retry-due "Retry due") ('waiting "Waiting for interval")
+       ('inactive "Timers inactive") ('unobserved "Schedule unobserved") (_ "Ready to check"))
+     :detail
+     (append
+      (list (format "Inventory timer  %s" (if (plist-get evidence :inventory) "active" "inactive"))
+            (format "Change-log timer  %s" (if (plist-get evidence :change-log) "active" "inactive")))
+      (cl-loop for (key . label) in '((:requested-at . "Latest request")
+                                     (:cancelled-at . "Cancelled")
+                                     (:failed-at . "Failed")
+                                     (:not-before . "Normal retry boundary"))
+               for value = (plist-get evidence key) when value collect
+               (format "%s  %s" label (format-time-string "%F %T" value))))
+     :action (when (memq state '(cancelled failed retry-due))
+               "Use r to request an explicit retry."))))
 
 (defconst org-glance-health--runtime-libraries
   '((org-glance . org-glance-init)
@@ -18,6 +190,7 @@
     (org-glance-cache . org-glance-cache:path)
     (org-glance-config . org-glance-config:current)
     (org-glance-graph . org-glance-graph:directory)
+    (org-glance-health . org-glance-health:runtime)
     (org-glance-job . org-glance-job:active)
     (org-glance-material . org-glance-material:preview)
     (org-glance-session . org-glance-session:id)

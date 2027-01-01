@@ -98,7 +98,15 @@
           (org-glance-test:await-cache-worker graph)
           (should (eq job (car (org-glance-job:recent root))))
           (should (eq 'no-work (org-glance-job-outcome job)))
-          (should (<= (org-glance-job-started job) (org-glance-job-finished job)))))
+          (should (<= (org-glance-job-started job) (org-glance-job-finished job)))
+          (let* ((check (org-glance-cache:status-source-check graph (org-glance-cache--refresh-stamp graph)))
+                 (receipt (org-glance-cache:status-problems graph)))
+            (should (equal check (org-glance-job-finished job)))
+            (should (eq 'checked (plist-get (org-glance-health:cache receipt check check) :state)))
+            (should (eq 'expired
+                        (plist-get (org-glance-health:cache
+                                    receipt check (+ check org-glance-cache-refresh-interval)) :state)))
+            (should-not (org-glance-cache:status-source-check graph '(other-generation))))))
       (should-not announcements))))
 
 (ert-deftest org-glance-test:status-concurrent-runs ()
@@ -124,28 +132,33 @@
     (let ((err (should-error (call-interactively (key-binding (kbd key))) :type 'user-error)))
       (should (string-match-p "restart" (error-message-string err))))))
 
-(ert-deftest org-glance-test:status-missing-runtime ()
-  "Explain a missing cache API and recover when it becomes available."
+(defun org-glance-test--missing-status-api (api)
+  "Explain missing API and recover when it becomes available."
   (with-temp-directory parent
     (let ((dir (f-join parent "unopened")))
       (save-window-excursion
         (org-glance-test:with-open report
-            (cl-letf (((symbol-function 'org-glance-cache:status-problems) nil))
+            (cl-letf (((symbol-function api) nil))
               (org-glance-status dir))
           (with-current-buffer report
             (should (table-view--goto-id "health:runtime"))
             (should (string-match-p "restart" (buffer-string)))
             (should-not (table-view--goto-id "cache"))
-            (cl-letf (((symbol-function 'org-glance-cache:status-problems) nil))
+            (cl-letf (((symbol-function api) nil))
               (org-glance-status--tick)
               (call-interactively (key-binding (kbd "RET")))
               (org-glance-test:with-open details (current-buffer)
                 (should-not (eq details report))
-                (should (string-search "org-glance-cache:status-problems" (buffer-string)))))
+                (should (string-search (symbol-name api) (buffer-string)))))
             (switch-to-buffer report)
             (call-interactively (key-binding (kbd "g")))
             (should (table-view--goto-id "cache"))
             (should-not (file-exists-p dir))))))))
+
+(ert-deftest org-glance-test:status-missing-runtime ()
+  "Keep status available across cache and health library upgrades."
+  (mapc #'org-glance-test--missing-status-api
+        '(org-glance-cache:status-problems org-glance-health:epoch-file)))
 
 (ert-deftest org-glance-test:status-missing-display ()
   "Keep runtime guidance accessible after a view or job API disappears."
@@ -187,6 +200,118 @@
           (should (string-search "1.75.0" detail))
           (should (string-match-p "restart" (plist-get runtime :action))))))))
 
+(defun org-glance-test--status-observation (id)
+  "Return the observation behind row ID of the current status table."
+  (let ((row (cl-find id table-view--rows :test #'equal :key (lambda (r) (alist-get 'id r)))))
+    (should row)
+    (alist-get 'subject row)))
+
+(ert-deftest org-glance-test:status-rebuild-request ()
+  "Compare changed markers with the last committed receipt without publication."
+  (org-glance-test:with-graph graph
+    (let ((path (org-glance-graph--cache-epoch-path graph))
+          (first "12345678-2222-4333-8444-555566667777")
+          (second "12345678-2222-4333-8444-555566667778"))
+      (org-glance-test:epoch-request path first)
+      (org-glance-cache:refresh graph)
+      (save-window-excursion
+        (org-glance-test:with-open report (org-glance-status dir)
+          (with-current-buffer report
+            (cl-flet ((state ()
+                        (org-glance-status--refill)
+                        (plist-get (org-glance-test--status-observation "health:epoch") :state)))
+              (should (eq 'applied (state)))
+              (org-glance-test:epoch-request path second)
+              (should (eq 'pending (state)))
+              (should (table-view--goto-id "health:epoch"))
+              (call-interactively (key-binding (kbd "RET")))
+              (org-glance-test:with-open details (current-buffer)
+                (should (string-search first (buffer-string)))
+                (should (string-search second (buffer-string))))
+              (switch-to-buffer report)
+              (org-glance-test:write path "{broken")
+              (should (eq 'invalid (state)))
+              (org-glance-test:write path (make-string (1+ org-glance-health--epoch-byte-limit) ?x))
+              (should (eq 'unavailable (state)))
+              (delete-file path)
+              (should (eq 'marker-missing (state)))
+              (should (equal (list (list first)) (org-glance-test:epoch-receipt graph))))))))))
+
+(ert-deftest org-glance-test:status-source-unverified ()
+  "Avoid a freshness claim or a scan after an unannounced source arrives."
+  (org-glance-test:with-graph graph
+    (org-glance-cache:rebuild graph)
+    (org-glance-test:write (f-join dir ".org-glance" "data" "zz" "new" "data.org")
+                           "* New\n:PROPERTIES:\n:ORG_GLANCE_ID: zznew\n:END:\n")
+    (should-not (plist-get (org-glance-cache:status-problems graph) :families))
+    (let ((deny (lambda (&rest _) (ert-fail "Status ran verification or changed graph state"))))
+      (cl-letf (((symbol-function 'org-glance-cache:needs-reconciliation-p) deny)
+                ((symbol-function 'org-glance-cache:refresh-async) deny)
+                ((symbol-function 'org-glance-cache:apply-rebuild-request) deny)
+                ((symbol-function 'org-glance-graph--map-family-directories) deny)
+                ((symbol-function 'org-glance-config:refresh) deny)
+                ((symbol-function 'org-glance-session:current-p) deny))
+        (save-window-excursion
+          (org-glance-test:with-open report (org-glance-status dir)
+            (with-current-buffer report
+              (call-interactively (key-binding (kbd "g")))
+              (should (eq 'unverified (plist-get (org-glance-test--status-observation "cache") :state)))
+              (should (string-match-p "unverified" (org-glance-test:table-cell "cache" "phase")))
+              (should (eq org-glance-cache:version
+                          (plist-get (org-glance-cache:status-problems graph) :schema))))))))))
+
+(ert-deftest org-glance-test:status-configuration ()
+  "Report edited JSON, retained settings and stale parsing receipts separately."
+  (org-glance-test:with-graph graph
+    (org-glance-test:publish-config graph "{\"format\":1}")
+    (org-glance-cache:rebuild graph)
+    (let ((accepted (org-glance-graph:-config graph)))
+      (save-window-excursion
+        (org-glance-test:with-open report (org-glance-status dir)
+          (with-current-buffer report
+            (cl-flet ((state ()
+                        (org-glance-status--refill)
+                        (plist-get (org-glance-test--status-observation "health:configuration") :state)))
+              (should (eq 'accepted (state)))
+              (org-glance-test:write (org-glance-config-file:path dir) "{broken")
+              (should (eq 'changed (state)))
+              (should-not (org-glance-graph:-config-error graph))
+              (should (eq accepted (org-glance-graph:-config graph)))
+              (org-glance-config:refresh graph)
+              (should (org-glance-graph:-config-error graph))
+              (should (eq 'fallback (state)))
+              (org-glance-test:publish-config graph "{\"format\":1}")
+              (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+                (sqlite-execute db "UPDATE configuration_dependency SET fingerprint='obsolete'"))
+              (call-interactively (key-binding (kbd "g")))
+              (should (eq 'stale (state)))
+              (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+                (sqlite-execute db "DELETE FROM configuration_dependency"))
+              (call-interactively (key-binding (kbd "g")))
+              (should (eq 'unknown (state))))))))))
+
+(ert-deftest org-glance-test:status-scheduler ()
+  "Explain cancellation and failure through the retry boundary."
+  (org-glance-test:with-graph graph
+    (let ((now (float-time))
+          (org-glance-cache--refresh-cancelled-at (make-hash-table :test #'eq))
+          (org-glance-cache--refresh-failed-at (make-hash-table :test #'eq)))
+      (pcase-dolist (`(,state . ,table) (list (cons 'cancelled org-glance-cache--refresh-cancelled-at)
+                                             (cons 'failed org-glance-cache--refresh-failed-at)))
+        (puthash graph now table)
+        (should (eq state (plist-get (org-glance-cache:status-scheduler graph now) :state)))
+        (should (eq 'retry-due
+                    (plist-get (org-glance-cache:status-scheduler
+                                graph (+ now org-glance-cache-refresh-interval)) :state)))
+        (should (equal now (gethash graph table)))
+        (remhash graph table))
+      (puthash graph (- now org-glance-cache-refresh-interval)
+               org-glance-cache--refresh-cancelled-at)
+      (puthash graph now org-glance-cache--refresh-failed-at)
+      (let ((retry (org-glance-cache:status-scheduler graph now)))
+        (should (eq 'failed (plist-get retry :state)))
+        (should (= (+ now org-glance-cache-refresh-interval) (plist-get retry :not-before)))))))
+
 (ert-deftest org-glance-test:status-passive-report ()
   "Open an unseen graph without initialization or schema changes."
   (with-temp-directory parent
@@ -204,14 +329,19 @@
             (with-current-buffer report
               (should (derived-mode-p 'table-view-mode))
               (should buffer-read-only)
+              (dolist (id '("health:configuration" "health:scheduler"))
+                (should (eq 'unobserved (plist-get (org-glance-test--status-observation id) :state))))
               (should (eq 'missing (plist-get (org-glance-cache:status-problems graph) :state)))
               (should-not (file-exists-p dir))
               (make-directory (file-name-directory path) t)
               (org-glance-test:with-sqlite (db path)
                 (sqlite-execute db (format "PRAGMA user_version=%d" (1+ org-glance-cache:version))))
+              (org-glance-test:epoch-request (org-glance-graph--cache-epoch-path graph)
+                                             "12345678-2222-4333-8444-555566667777")
               (let ((before (f-read-bytes path)))
                 (call-interactively (key-binding (kbd "g")))
                 (should (eq 'unsupported (plist-get (org-glance-cache:status-problems graph) :state)))
+                (should (eq 'unknown (plist-get (org-glance-test--status-observation "health:epoch") :state)))
                 (should (equal before (f-read-bytes path))))
               (should-not (org-glance-session:id root))
               (should-not (gethash root org-glance-graph:list)))))))))
@@ -273,6 +403,18 @@
                 (should (string-search "Scan" (buffer-string))))
               (should (eq job (org-glance-job:active root)))))
         (org-glance-job:finish job 'complete)))))
+
+(ert-deftest org-glance-test:status-recovers-availability ()
+  "Retry temporary diagnostic failure even when the generation is unchanged."
+  (org-glance-test:with-graph graph
+    (save-window-excursion
+      (org-glance-test:with-open report
+          (cl-letf (((symbol-function 'sqlite-available-p) #'ignore))
+            (org-glance-status dir))
+        (with-current-buffer report
+          (should (eq 'unavailable (plist-get org-glance-status--diagnostics :state)))
+          (org-glance-status--refill)
+          (should (eq 'available (plist-get org-glance-status--diagnostics :state))))))))
 
 (ert-deftest org-glance-test:status-passive-wal ()
   "See peer commits without creating WAL sidecars for a closed cache."

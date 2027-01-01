@@ -22,6 +22,16 @@
 (defconst org-glance-status--sample-seconds 1)
 (defconst org-glance-status--slow-seconds 5)
 
+(defconst org-glance-status--health-apis
+  '(org-glance-health:runtime org-glance-health:runtime-ready-p
+    org-glance-health:observation org-glance-health:cache org-glance-health:epoch
+    org-glance-health:configuration org-glance-health:scheduler
+    org-glance-health:epoch-file org-glance-health:configuration-file
+    org-glance-cache:status-scheduler org-glance-cache:status-source-check
+    org-glance-config:status-observation org-glance-config-file:path
+    org-glance-graph:decode-cache-epoch org-glance-graph--cache-epoch-path)
+  "Capabilities required by this status view, including its health helpers.")
+
 (defvar org-glance-status--reports (make-hash-table :test #'equal))
 (defvar org-glance-status--timer nil)
 (defvar org-glance-status--mode-line-active nil)
@@ -29,6 +39,8 @@
 (defvar-local org-glance-status--root nil)
 (defvar-local org-glance-status--diagnostics nil)
 (defvar-local org-glance-status--diagnostic-stamp nil)
+(defvar-local org-glance-status--epoch-file nil)
+(defvar-local org-glance-status--configuration-file nil)
 (defvar-local org-glance-status--rendered nil)
 
 (defconst org-glance-status--spec
@@ -113,9 +125,22 @@
      (propertize (format "Read-only · Emacs PID %d owns this graph" pid) 'face 'warning))
     (_ "No local session registered")))
 
+(defun org-glance-status--runtime (&optional refresh)
+  "Observe the runtime including this view's requirements.
+Recheck the available package if REFRESH is non-nil."
+  (let* ((missing (cl-remove-if #'fboundp org-glance-status--health-apis))
+         (runtime (when (fboundp 'org-glance-health:runtime) (org-glance-health:runtime refresh))))
+    (if (and missing (or (not runtime) (eq (plist-get runtime :state) 'ready)))
+        (list :key 'runtime :state 'missing :summary "Status APIs unavailable"
+              :action "Restart Emacs with a single org-glance installation on the load path."
+              :detail (append (plist-get runtime :detail)
+                              (list (format "Unavailable APIs  %s"
+                                            (mapconcat #'symbol-name missing ", ")))))
+      runtime)))
+
 (defun org-glance-status--require-runtime ()
   "Require a coherent runtime before using status backing services."
-  (let ((runtime (org-glance-health:runtime)))
+  (let ((runtime (org-glance-status--runtime)))
     (unless (eq (plist-get runtime :state) 'ready)
       (user-error "%s" (plist-get runtime :action)))))
 
@@ -134,6 +159,14 @@ Retain SUBJECT for actions on the row."
               (progress . ,(org-glance-status--short progress 23))
               (timing . ,(org-glance-status--short time 15))
               (context . ,(org-glance-status--short context 19))))))
+
+(defun org-glance-status--health-row (observation label &optional context)
+  "Build a health row for OBSERVATION with LABEL and CONTEXT."
+  (let ((key (plist-get observation :key)))
+    (org-glance-status--row (if (eq key 'cache) "cache" (format "health:%s" key))
+                            label (plist-get observation :summary) nil nil
+                            (or context (when (plist-get observation :action) "RET for next step"))
+                            observation)))
 
 (defun org-glance-status--job-row (job)
   "Return JOB's live or completed table row."
@@ -165,14 +198,13 @@ Retain SUBJECT for actions on the row."
 (defun org-glance-status--refill (&optional buffer)
   "Refresh BUFFER's maintenance table and restore its selected cell."
   (with-current-buffer (or buffer (current-buffer))
-    (let* ((runtime (org-glance-health:runtime))
+    (let* ((runtime (org-glance-status--runtime))
            (ready (eq (plist-get runtime :state) 'ready))
            (point (and (fboundp 'org-glance-view:point-context)
                        (org-glance-view:point-context)))
            (root org-glance-status--root)
-           (runtime-row (org-glance-status--row
-                         "health:runtime" "Runtime" (plist-get runtime :summary)
-                         nil nil (unless ready "Restart Emacs") runtime))
+           (runtime-row (org-glance-status--health-row runtime "Runtime"
+                                                       (unless ready "Restart Emacs")))
            (rows (if ready
                      (append (org-glance-status--maintenance-rows root) (list runtime-row))
                    (list runtime-row))))
@@ -189,6 +221,7 @@ Retain SUBJECT for actions on the row."
   (let* ((org-glance-cache--staging-path nil)
          (graph (setq org-glance-status--graph (org-glance-status--graph-for-root root)))
          (stamp (org-glance-cache--refresh-stamp graph))
+         (now (float-time))
          (active (org-glance-job:active-runs root))
          (last (org-glance-job:latest-result root)))
     (unless (and org-glance-status--diagnostics
@@ -196,24 +229,47 @@ Retain SUBJECT for actions on the row."
                  (equal stamp org-glance-status--diagnostic-stamp))
       (setq org-glance-status--diagnostics (org-glance-cache:status-problems graph)
             org-glance-status--diagnostic-stamp stamp))
-    (let ((issues (plist-get org-glance-status--diagnostics :families))
-          (state (plist-get org-glance-status--diagnostics :state)))
+    (let ((issues (plist-get org-glance-status--diagnostics :families)))
       (append
        (mapcar #'org-glance-status--job-row active)
+       (org-glance-status--health-rows graph stamp now)
        (cl-loop for issue in issues for (id title reason) = issue
                 collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
        (when (plist-get org-glance-status--diagnostics :truncated)
          (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
-       (unless (and (eq state 'available) issues)
-         (list (org-glance-status--row
-                "cache" "Cache"
-                (pcase state
-                  ('missing "No committed cache")
-                  ('unsupported "Schema unsupported")
-                  ('unavailable "Diagnostics unavailable")
-                  (_ "No unresolved families"))
-                nil nil nil)))
        (when last (list (org-glance-status--job-row last)))))))
+
+(defun org-glance-status--health-rows (graph stamp now)
+  "Return GRAPH's passive observations from committed STAMP as of NOW."
+  (let* ((cache org-glance-status--diagnostics)
+         (root (org-glance-graph:directory graph))
+         (scheduler (org-glance-cache:status-scheduler graph now))
+         (owner (plist-get scheduler :owner))
+         (session (org-glance-status--ownership root)))
+    (setq org-glance-status--epoch-file
+          (org-glance-health:epoch-file (org-glance-graph--cache-epoch-path graph)
+                                        org-glance-status--epoch-file)
+          org-glance-status--configuration-file
+          (org-glance-health:configuration-file (org-glance-config-file:path root)
+                                                org-glance-status--configuration-file))
+    (list
+     (org-glance-status--health-row
+      (org-glance-health:cache cache (org-glance-cache:status-source-check graph stamp) now) "Cache")
+     (org-glance-status--health-row (org-glance-health:epoch org-glance-status--epoch-file cache)
+                                   "Rebuild request")
+     (org-glance-status--health-row
+      (org-glance-health:configuration (org-glance-config:status-observation graph)
+                                       org-glance-status--configuration-file cache)
+      "Configuration")
+     (org-glance-status--health-row (org-glance-health:scheduler scheduler) "Scheduler")
+     (org-glance-status--health-row
+      (org-glance-health:observation 'session (or (car owner) 'unregistered)
+                                     (pcase (car owner)
+                                       ('owner "This Emacs")
+                                       ('read-only "Read-only")
+                                       (_ "Unregistered"))
+                                     :detail (list session))
+      "Session" (when owner (format "PID %d" (cdr owner)))))))
 
 (defun org-glance-status--show-text (title lines)
   "Display LINES in a read-only buffer named TITLE."
@@ -375,8 +431,10 @@ Retain SUBJECT for actions on the row."
 
 (defun org-glance-status--refresh (_id _row)
   "Reread the committed status and refresh the table."
-  (setq org-glance-status--diagnostics nil)
-  (org-glance-health:runtime t)
+  (setq org-glance-status--diagnostics nil
+        org-glance-status--epoch-file nil
+        org-glance-status--configuration-file nil)
+  (org-glance-status--runtime t)
   (org-glance-status--refill))
 
 (defun org-glance-status--quit (_id _row)
@@ -386,6 +444,7 @@ Retain SUBJECT for actions on the row."
 (defun org-glance-status--mode-line ()
   "Return a clickable indicator for the newest local maintenance run."
   (when-let* ((latest (and (fboundp 'org-glance-job:latest) (org-glance-job:latest)))
+              ((cl-every #'fboundp org-glance-status--health-apis))
               ((org-glance-health:runtime-ready-p)))
     (let* ((preferred (or org-glance-status--graph (bound-and-true-p org-glance-view--graph)
                           org-glance-graph))
@@ -420,7 +479,7 @@ Retain SUBJECT for actions on the row."
 (defun org-glance-status (&optional directory)
   "Open the live maintenance report for DIRECTORY without opening its graph."
   (interactive)
-  (let* ((runtime (org-glance-health:runtime t))
+  (let* ((runtime (org-glance-status--runtime t))
          (ready (eq (plist-get runtime :state) 'ready))
          (context (or org-glance-status--graph (bound-and-true-p org-glance-view--graph)))
          (root (f-full (file-truename (or directory

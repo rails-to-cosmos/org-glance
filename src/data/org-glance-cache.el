@@ -2057,10 +2057,11 @@ Call HOOK after validation and before publication when non-nil."
   "CREATE TABLE IF NOT EXISTS %scache_rebuild_receipt(singleton INTEGER PRIMARY KEY CHECK(singleton=1), epoch TEXT NOT NULL)"
   "SQL format for the cache rebuild receipt with an optional schema qualifier.")
 
-(defun org-glance-cache--read-rebuild-receipt (db)
-  "Return DB's applied graph rebuild epoch, or nil."
-  (when (sqlite-select db "SELECT name FROM sqlite_master WHERE type='table' AND name='cache_rebuild_receipt'")
-    (caar (sqlite-select db "SELECT epoch FROM cache_rebuild_receipt WHERE singleton=1"))))
+(defun org-glance-cache--read-rebuild-receipt (db &optional status)
+  "Return DB's applied rebuild epoch from its STATUS attachment or main."
+  (let ((schema (if status "status" "main")))
+    (when (sqlite-select db (format "SELECT 1 FROM %s.sqlite_master WHERE type='table' AND name='cache_rebuild_receipt'" schema))
+      (caar (sqlite-select db (format "SELECT epoch FROM %s.cache_rebuild_receipt WHERE singleton=1" schema))))))
 
 (cl-defun org-glance-cache--seed-rebuild-stage (db stage)
   "Create fresh STAGE from DB's admitted family recovery evidence."
@@ -3942,6 +3943,9 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
 (defvar org-glance-cache--change-log-timer nil
   "Timer polling the selected change-log graph.")
 
+(defvar org-glance-cache--change-log-root nil
+  "Canonical graph root currently polled by the change-log timer.")
+
 (defvar org-glance-cache--checked-epoch-stamps
   (make-hash-table :test #'eq :weakness 'key)
   "Successfully checked graph epoch files by path stamp.")
@@ -4009,7 +4013,8 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
           (org-glance-cache:refresh-async graph t)))
       (when (timerp org-glance-cache--change-log-timer)
         (cancel-timer org-glance-cache--change-log-timer))
-      (setq org-glance-cache--change-log-timer
+      (setq org-glance-cache--change-log-root root
+            org-glance-cache--change-log-timer
             (run-with-timer org-glance-cache--change-log-poll-seconds
                             org-glance-cache--change-log-poll-seconds
                             #'org-glance-cache--change-log-tick root)))))
@@ -4928,9 +4933,10 @@ Open the existing database read-only without schema repair."
                         (sqlite-execute db "ATTACH DATABASE ? AS status" (vector uri))
                         (sqlite-execute db "PRAGMA query_only=ON")
                         (sqlite-execute db "BEGIN")
-                        (if (eql (caar (sqlite-select db "PRAGMA status.user_version")) org-glance-cache:version)
-                            (list :state 'available :value (funcall query db))
-                          (list :state 'unsupported)))
+                        (let ((schema (caar (sqlite-select db "PRAGMA status.user_version"))))
+                          (if (eql schema org-glance-cache:version)
+                              (list :state 'available :schema schema :value (funcall query db))
+                            (list :state 'unsupported :schema schema))))
                     (sqlite-close db))))
             (if (or wal-present
                     (and (equal stamp (org-glance-cache--path-stamp path))
@@ -4940,13 +4946,16 @@ Open the existing database read-only without schema repair."
         (sqlite-error (list :state 'unavailable)))))))
 
 (defun org-glance-cache:status-problems (graph)
-  "Return GRAPH's committed unresolved families and availability.
-Each family is (ID TITLE REASON).  Mark a bounded result as truncated."
+  "Return GRAPH's cache schema, receipts and bounded unresolved families.
+Each family is (ID TITLE REASON).  Report availability separately."
   (let* ((result
           (org-glance-cache--status-read
            graph
            (lambda (db)
-             (sqlite-select
+             (list :applied-epoch (org-glance-cache--read-rebuild-receipt db t)
+                   :configuration (car (sqlite-select
+                                        db "SELECT format,fingerprint FROM status.configuration_dependency WHERE singleton=1"))
+                   :families (sqlite-select
               db
               "SELECT f.logical_id,
                 COALESCE((SELECT h.title FROM status.headline h WHERE h.id=f.logical_id),
@@ -4964,11 +4973,57 @@ Each family is (ID TITLE REASON).  Mark a bounded result as truncated."
                WHERE f.verified<>1 OR f.reconciled_epoch IS NULL
                  OR f.state IN ('conflict','damaged','no-current')
                ORDER BY f.logical_id LIMIT ?"
-              (vector (1+ org-glance-cache--status-family-limit))))))
-         (families (plist-get result :value))
+              (vector (1+ org-glance-cache--status-family-limit)))))))
+         (value (plist-get result :value))
+         (families (plist-get value :families))
          (overflow (> (length families) org-glance-cache--status-family-limit)))
-    (list :state (plist-get result :state) :truncated overflow
+    (list :state (plist-get result :state) :schema (plist-get result :schema)
+          :applied-epoch (plist-get value :applied-epoch)
+          :configuration (plist-get value :configuration) :truncated overflow
           :families (if overflow (butlast families) families))))
+
+(defun org-glance-cache:status-scheduler (graph &optional now)
+  "Return GRAPH's scheduler state and local evidence as of NOW."
+  (let* ((now (or now (float-time)))
+         (root (org-glance-graph:directory graph))
+         (registered (eq (gethash root org-glance-graph:list) graph))
+         (owner (org-glance-session:status root))
+         (active (org-glance-job:active root))
+         (inventory (and registered org-glance-cache--inventory-timer
+                         (memq org-glance-cache--inventory-timer timer-list) t))
+         (pilot (and registered (org-glance-change-log:pilot-p root)))
+         (change-log (and pilot (equal root org-glance-cache--change-log-root)
+                          org-glance-cache--change-log-timer
+                          (memq org-glance-cache--change-log-timer timer-list) t))
+         (cancelled (gethash graph org-glance-cache--refresh-cancelled-at))
+         (failed (gethash graph org-glance-cache--refresh-failed-at))
+         (requested (gethash graph org-glance-cache--refresh-requested-at))
+         (prompt (and change-log (gethash graph org-glance-cache--refresh-prompt-retries)))
+         (failure-backoff (and (not prompt) failed))
+         (cancel-backoff (and cancelled (or (not failure-backoff) (>= cancelled failure-backoff))))
+         (backoff (if cancel-backoff cancelled failure-backoff))
+         (due (when-let* ((time (or backoff (and (not prompt) requested))))
+                (+ time org-glance-cache-refresh-interval)))
+         (state (cond ((eq (car owner) 'read-only) 'read-only)
+                      (active 'running)
+                      ((not registered) 'unobserved)
+                      ((and backoff (< now due)) (if cancel-backoff 'cancelled 'failed))
+                      ((or cancelled failed) 'retry-due)
+                      ((not (or inventory change-log)) 'inactive)
+                      ((and due (< now due)) 'waiting)
+                      (t 'idle))))
+    (list :state state :owner owner :active (and active (org-glance-job-kind active))
+          :inventory inventory :change-log change-log :pilot pilot :not-before due
+          :requested-at requested :cancelled-at cancelled :failed-at failed)))
+
+(defun org-glance-cache:status-source-check (graph stamp)
+  "Return GRAPH's last local source verification time for committed STAMP."
+  (when (and (equal (gethash graph org-glance-cache--refresh-observations) stamp)
+             (car stamp))
+    (cl-loop for job in (org-glance-job:recent (org-glance-graph:directory graph))
+             when (and (eq (org-glance-job-kind job) 'reconcile)
+                       (memq (org-glance-job-outcome job) '(complete no-work)))
+             return (org-glance-job-finished job))))
 
 (defun org-glance-cache:status-history (graph id)
   "Return committed immutable History for ID in GRAPH with availability.
