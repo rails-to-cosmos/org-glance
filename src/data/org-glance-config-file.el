@@ -250,6 +250,11 @@ The inventory reader must verify containment before admitting the candidate."
 Reuse validated OBSERVED only when its exact byte revision still matches."
   (org-glance-config-file--read (org-glance-config-file--path root nil) observed))
 
+(defun org-glance-config-file:status-lock (root)
+  "Return ROOT's selected configuration lock path if observed."
+  (let ((path (concat (org-glance-config-file:path root) ".lock")))
+    (and (file-attributes path) path)))
+
 (defun org-glance-config-file:with-lock (root action)
   "Run ACTION under ROOT's shared mkdir lock, refusing an existing owner."
   (org-glance-session:require-current root)

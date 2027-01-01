@@ -22,6 +22,8 @@
 
 (defconst org-glance-storage--record-limit 128)
 
+(defconst org-glance-storage--migration-lock-name "SCHEMA.lock")
+
 (defvar org-glance-storage--records (make-hash-table :test #'equal)
   "Cache of identity-guarded JSON format records.")
 
@@ -67,7 +69,7 @@
   "Validate META-DIRECTORY's SCHEMA marker and return its layout version.
 An absent marker denotes legacy layout zero; malformed markers refuse access."
   (let* ((path (expand-file-name "SCHEMA" meta-directory))
-         (lock (concat path ".lock")))
+         (lock (expand-file-name org-glance-storage--migration-lock-name meta-directory)))
     (when (and (file-exists-p lock) (not (equal lock org-glance-storage--migration-lock)))
       (user-error org-glance-storage--migration-locked-format lock))
     (if (not (file-exists-p path)) 0
@@ -110,6 +112,11 @@ An absent marker denotes legacy layout zero; malformed markers refuse access."
         (setq version next)))
     version))
 
+(defun org-glance-storage:status-lock (meta-directory)
+  "Return the observed migration lock path under META-DIRECTORY."
+  (let ((path (expand-file-name org-glance-storage--migration-lock-name meta-directory)))
+    (and (file-attributes path) path)))
+
 (defun org-glance-storage:migrate (meta-directory)
   "Apply known migrations in META-DIRECTORY under its shared mkdir lock.
 Commit versions atomically after success; repeating a completed step is inert."
@@ -117,7 +124,7 @@ Commit versions atomically after success; repeating a completed step is inert."
   (let ((version (org-glance-storage:check meta-directory)))
     (if (= version org-glance-storage:version) version
       (let ((org-glance-storage--migration-lock
-             (expand-file-name "SCHEMA.lock" meta-directory)))
+             (expand-file-name org-glance-storage--migration-lock-name meta-directory)))
         (condition-case nil
             (make-directory org-glance-storage--migration-lock)
           (file-already-exists

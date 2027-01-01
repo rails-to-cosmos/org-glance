@@ -15,6 +15,8 @@
 (require 'org-glance-graph)
 (require 'org-glance-cache)
 
+(declare-function org-glance-settings:status-draft-p "org-glance-settings" (buffer root))
+
 (defconst org-glance-view--progress-interval 0.1)
 (defconst org-glance-view:picker-gc-threshold-bytes (* 64 1024 1024))
 (defconst org-glance-view:state-message-format "State: %s")
@@ -137,6 +139,19 @@ re-fills the view.  Refresh on every display or selection (invariant 10)."
   (when org-glance-view--stale
     (setq org-glance-view--stale nil)
     (force-mode-line-update)))
+
+(defun org-glance-view:status-workspace (root)
+  "Count ROOT's notified stale views and outstanding Settings drafts."
+  (let ((stale 0) (drafts 0)
+        (settings (fboundp 'org-glance-settings:status-draft-p)))
+    (dolist (buffer (buffer-list))
+      (when-let* (((buffer-local-value 'org-glance-view--stale buffer))
+                  (graph (buffer-local-value 'org-glance-view--graph buffer))
+                  ((equal root (org-glance-graph:directory graph))))
+        (cl-incf stale))
+      (when (and settings (org-glance-settings:status-draft-p buffer root))
+        (cl-incf drafts)))
+    (list :stale stale :drafts (unless (and (featurep 'org-glance-settings) (not settings)) drafts))))
 
 (cl-defun org-glance-view:mark-graph-stale (graph &optional changed)
   "Flag every open view buffer of GRAPH stale, touching no disk, rows or point.

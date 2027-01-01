@@ -52,6 +52,12 @@
       (not (org-glance-config-file--equal (org-glance-settings-draft-base session)
                                          (org-glance-settings-draft-values session)))))
 
+(defun org-glance-settings:status-draft-p (buffer root)
+  "Return non-nil if BUFFER holds an outstanding settings draft for ROOT."
+  (when-let* ((draft (buffer-local-value 'org-glance-settings--session buffer)))
+    (and (equal root (org-glance-graph:directory (org-glance-settings-draft-graph draft)))
+         (org-glance-settings--dirty draft))))
+
 (defun org-glance-settings--lines (text)
   "Split TEXT into (TEXT . ENDING) pairs without losing line endings."
   (let ((pos 0) rows)

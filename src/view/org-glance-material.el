@@ -284,6 +284,18 @@ BUFFER defaults to the current buffer."
     (with-current-buffer (or (buffer-base-buffer) (current-buffer))
       (or org-glance-material--pending (buffer-modified-p)))))
 
+(defun org-glance-material:status-workspace (root)
+  "Count live logical edits, pending publications and operations for ROOT."
+  (let ((dirty 0) (pending 0) (active 0))
+    (maphash
+     (lambda (key buffer)
+       (when (and (equal (car key) root) (buffer-live-p buffer))
+         (when (buffer-modified-p buffer) (cl-incf dirty))
+         (when (buffer-local-value 'org-glance-material--pending buffer) (cl-incf pending))
+         (when (buffer-local-value 'org-glance-material--busy buffer) (cl-incf active))))
+     org-glance-material--buffers)
+    (list :dirty dirty :pending pending :active active)))
+
 (cl-defun org-glance-material--ensure ()
   "Signal a `user-error' unless the current buffer is a materialized headline."
   (unless (and org-glance-material--graph org-glance-material--id)

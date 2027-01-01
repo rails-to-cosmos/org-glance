@@ -184,6 +184,91 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
      :action (when (memq state '(cancelled failed retry-due))
                "Use r to request an explicit retry."))))
 
+(cl-defun org-glance-health:workspace (&key material views)
+  "Describe in-memory MATERIAL and VIEWS evidence for one workspace."
+  (let* ((evidence (append material views))
+         (pending (plist-get material :pending))
+         (drafts (+ (plist-get material :dirty) (or (plist-get views :drafts) 0)))
+         (stale (plist-get views :stale))
+         (state (cond ((cl-some (lambda (key) (> (or (plist-get evidence key) 0) 0))
+                               '(:dirty :pending :active :drafts :stale)) 'attention)
+                      ((not (plist-get evidence :drafts)) 'unobserved)
+                      (t 'clear))))
+    (append
+     (org-glance-health:observation
+      'workspace state
+      (cond ((> pending 0) (format "%d pending publication%s" pending (if (= pending 1) "" "s")))
+            ((> drafts 0) (format "%d local draft%s" drafts (if (= drafts 1) "" "s")))
+            ((> stale 0) (format "%d stale view%s" stale (if (= stale 1) "" "s")))
+            ((eq state 'attention) "Operation active")
+            ((eq state 'unobserved) "Settings drafts unknown")
+            (t "No local work flagged"))
+      :detail (cl-loop for (key . label) in '((:dirty . "Material drafts")
+                                             (:pending . "Pending publications")
+                                             (:active . "Active Material operations")
+                                             (:drafts . "Settings drafts")
+                                             (:stale . "Stale views"))
+                       collect (format "%s  %s" label (or (plist-get evidence key) "unknown")))
+      :action (when (eq state 'attention)
+                "Check the affected editors and refresh stale views when ready."))
+     evidence)))
+
+(cl-defun org-glance-health:transactions (&key material local scheduler settings-lock schema-lock)
+  "Describe MATERIAL, LOCAL, SCHEDULER and shared lock evidence.
+SETTINGS-LOCK and SCHEMA-LOCK denote observed lock paths."
+  (let* ((pending (> (plist-get material :pending) 0))
+         (active (or local (> (plist-get material :active) 0)))
+         (lock (or settings-lock schema-lock))
+         (state (cond (active 'active)
+                      ((or pending lock) 'attention)
+                      ((plist-get scheduler :active) 'active)
+                      ((eq (plist-get scheduler :state) 'unobserved) 'unobserved)
+                      (t 'idle))))
+    (append
+     (org-glance-health:observation
+      'transactions state
+      (cond (active "Local operation active")
+            (pending "Publication incomplete")
+            (schema-lock "Schema lock present")
+            (settings-lock "Settings lock present")
+            ((eq state 'active) "Maintenance running")
+            ((eq state 'unobserved) "Work unobserved")
+            (t "No local operation seen"))
+      :detail (delq nil
+                    (list (when pending "A Material editor holds a publication receipt to finish.")
+                          (when settings-lock "The settings lock is present. Its owner and liveness are unconfirmed.")
+                          (when schema-lock "The schema lock is present. Its owner and liveness are unconfirmed.")
+                          (when (plist-get scheduler :active)
+                            (format "Maintenance  %s" (plist-get scheduler :active)))))
+      :action (when pending "Use Save in the affected Material editor to resume publication."))
+     (list :lock (and lock t) :schema-lock (and schema-lock t)))))
+
+(defun org-glance-health:synchronization (evidence)
+  "Describe delivery mode and the last poll's EVIDENCE."
+  (let ((state (plist-get evidence :state))
+        (mode (plist-get evidence :mode))
+        (observed (plist-get evidence :observed-at)))
+    (append
+     (org-glance-health:observation
+      'synchronization state
+      (pcase state
+        ('pending "Notices pending")
+        ('blocked (if (eq (plist-get evidence :reason) 'epoch)
+                      "Waiting for rebuild" "Segments held"))
+        ('idle "Quiet at last poll")
+        (_ "Delivery unobserved"))
+      :detail (append
+               (list (if (eq mode 'change-log) "Mode  Change-log pilot" "Mode  EXTERNAL notices"))
+               (when observed (list (format "Evidence recorded  %s" (format-time-string "%F %T" observed))))
+               (cl-loop for (key . label) in '((:pending-bytes . "Bytes held in inspected segments")
+                                              (:blocked-segments . "Segments held or unreadable")
+                                              (:settled-segments . "Remembered segment stamps"))
+                        for value = (plist-get evidence key) when value collect
+                        (format "%s  %d" label value)))
+      :action (when (eq (plist-get evidence :reason) 'epoch)
+                "Inspect the Rebuild request row."))
+     evidence)))
+
 (defconst org-glance-health--runtime-libraries
   '((org-glance . org-glance-init)
     (org-glance-core . org-glance--batch-worker-command)
@@ -194,6 +279,7 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
     (org-glance-job . org-glance-job:active)
     (org-glance-material . org-glance-material:preview)
     (org-glance-session . org-glance-session:id)
+    (org-glance-settings . org-glance-settings:visit)
     (org-glance-view . org-glance-view:display-table)
     (org-glance-status . org-glance-status))
   "Loaded org-glance libraries and the functions identifying their origins.")

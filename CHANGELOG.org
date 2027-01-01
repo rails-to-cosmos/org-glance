@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.78.0.0.20270101.0
+
+** Added
+
+- =M-x org-glance-status= shows local drafts, pending publications, stale views, observed locks and synchronization evidence.
+
 * 1.77.0.0.20270101.0
 
 ** Added

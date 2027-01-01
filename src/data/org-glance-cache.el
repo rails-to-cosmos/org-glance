@@ -3946,6 +3946,28 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
 (defvar org-glance-cache--change-log-root nil
   "Canonical graph root currently polled by the change-log timer.")
 
+(defvar org-glance-cache--delivery-observations (make-hash-table :test #'eq :weakness 'key)
+  "Last distinct delivery evidence observed by each graph's existing polls.")
+
+(defvar org-glance-cache--delivery-blocked (make-hash-table :test #'eq :weakness 'key)
+  "Unusable offsets remembered for each settled segment cache.")
+
+(defun org-glance-cache--record-delivery (graph mode state &rest evidence)
+  "Record GRAPH's delivery MODE, STATE and bounded EVIDENCE."
+  (let* ((data (append (list :mode mode :state state) evidence))
+         (held (gethash graph org-glance-cache--delivery-observations)))
+    (unless (equal data (cdr held))
+      (puthash graph (cons (float-time) data) org-glance-cache--delivery-observations))))
+
+(defun org-glance-cache:status-delivery (graph)
+  "Return GRAPH's configured mode and previously observed delivery evidence."
+  (let* ((mode (if (org-glance-change-log:pilot-p (org-glance-graph:directory graph))
+                   'change-log 'external))
+         (held (gethash graph org-glance-cache--delivery-observations)))
+    (if (eq mode (plist-get (cdr held) :mode))
+        (cons :observed-at (cons (car held) (cdr held)))
+      (list :mode mode :state 'unobserved))))
+
 (defvar org-glance-cache--checked-epoch-stamps
   (make-hash-table :test #'eq :weakness 'key)
   "Successfully checked graph epoch files by path stamp.")
@@ -3967,24 +3989,48 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
 
 (defun org-glance-cache--poll-change-log (graph)
   "Publish available verified change-log records for GRAPH."
-  (when (org-glance-cache--ready-for-notices-p graph)
+  (if (not (org-glance-cache--ready-for-notices-p graph))
+      (org-glance-cache--record-delivery graph 'change-log 'blocked :reason 'epoch)
     (let* ((root (org-glance-graph:directory graph))
            (own (org-glance-change-log:own-writers root))
            (held (or (gethash graph org-glance-cache--change-log-settled)
                      (puthash graph (make-hash-table :test #'equal)
                               org-glance-cache--change-log-settled)))
+           (remembered (gethash held org-glance-cache--delivery-blocked))
+           (pending 0) (blocked 0) (invalid 0)
            changed)
       (dolist (segment (org-glance-change-log:segments root))
         (pcase-let ((`(,key ,file ,stamp ,ancestors) segment))
-          (unless (or (member (nth 1 (split-string key "/")) own)
-                      (equal stamp (gethash key held)))
-            (org-glance--with-demoted-errors "org-glance: change-log segment: %S"
-              (let* ((bytes (org-glance-change-log:read-segment file stamp ancestors))
-                     (end (org-glance-cache:consume-log-segment
-                           graph key bytes (lambda (id) (cl-pushnew id changed :test #'equal)))))
-                (when (or (= (or end 0) (length bytes))
-                          (not (org-glance-change-log--offset-valid-p bytes (or end 0))))
-                  (puthash key stamp held)))))))
+          (unless (member (nth 1 (split-string key "/")) own)
+            (if (equal stamp (gethash key held))
+                (when-let* ((remainder (and remembered (gethash key remembered))))
+                  (cl-incf pending remainder)
+                  (cl-incf blocked)
+                  (cl-incf invalid))
+              (when remembered (remhash key remembered))
+              (unless (org-glance--with-demoted-errors "org-glance: change-log segment: %S"
+                        (let* ((bytes (org-glance-change-log:read-segment file stamp ancestors))
+                               (end (or (org-glance-cache:consume-log-segment
+                                         graph key bytes (lambda (id) (cl-pushnew id changed :test #'equal)))
+                                        0))
+                               (remainder (max 0 (- (length bytes) end)))
+                               (complete (= end (length bytes)))
+                               (boundary (org-glance-change-log--offset-valid-p bytes end)))
+                          (cl-incf pending remainder)
+                          (unless (and complete boundary) (cl-incf blocked))
+                          (unless boundary
+                            (cl-incf invalid)
+                            (unless remembered
+                              (setq remembered (make-hash-table :test #'equal))
+                              (puthash held remembered org-glance-cache--delivery-blocked))
+                            (puthash key remainder remembered))
+                          (when (or complete (not boundary)) (puthash key stamp held))
+                          t))
+                (cl-incf blocked)
+                (cl-incf invalid))))))
+      (org-glance-cache--record-delivery
+       graph 'change-log (cond ((> invalid 0) 'blocked) ((> pending 0) 'pending) (t 'idle))
+       :pending-bytes pending :blocked-segments blocked :settled-segments (hash-table-count held))
       (when changed
         (org-glance-cache--notify-change-log graph changed)))))
 
@@ -4049,6 +4095,7 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                (org-glance-config:refresh graph)
                (let* ((external (org-glance-graph--external-work-p graph))
                       (org-glance-cache--refresh-trigger (and external 'external)))
+                 (org-glance-cache--record-delivery graph 'external (if external 'pending 'idle))
                  (org-glance-cache:refresh-async graph external)))))
        (error (message "org-glance: inventory reconciliation skipped: %S" err))))
    org-glance-graph:list))
@@ -5024,6 +5071,15 @@ Each family is (ID TITLE REASON).  Report availability separately."
              when (and (eq (org-glance-job-kind job) 'reconcile)
                        (memq (org-glance-job-outcome job) '(complete no-work)))
              return (org-glance-job-finished job))))
+
+(defun org-glance-cache:status-local-operation-p (graph)
+  "Return non-nil if GRAPH has an observable local maintenance operation."
+  (or (memq graph org-glance-cache--rebuilds)
+      (memq graph org-glance-cache--schema-repairs)
+      (eq graph org-glance-cache--batch-refresh)
+      (and org-glance-cache--staging-path
+           (string-prefix-p (file-name-as-directory (org-glance-graph:cache-path graph))
+                            org-glance-cache--staging-path))))
 
 (defun org-glance-cache:status-history (graph id)
   "Return committed immutable History for ID in GRAPH with availability.

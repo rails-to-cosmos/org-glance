@@ -27,6 +27,10 @@
     org-glance-health:observation org-glance-health:cache org-glance-health:epoch
     org-glance-health:configuration org-glance-health:scheduler
     org-glance-health:epoch-file org-glance-health:configuration-file
+    org-glance-health:workspace org-glance-health:transactions org-glance-health:synchronization
+    org-glance-material:status-workspace org-glance-view:status-workspace
+    org-glance-cache:status-delivery org-glance-cache:status-local-operation-p
+    org-glance-config-file:status-lock org-glance-storage:status-lock org-glance-graph:meta-path
     org-glance-cache:status-scheduler org-glance-cache:status-source-check
     org-glance-config:status-observation org-glance-config-file:path
     org-glance-graph:decode-cache-epoch org-glance-graph--cache-epoch-path)
@@ -218,8 +222,9 @@ Retain SUBJECT for actions on the row."
 
 (defun org-glance-status--maintenance-rows (root)
   "Return ROOT's current maintenance rows using the coherent runtime."
-  (let* ((org-glance-cache--staging-path nil)
-         (graph (setq org-glance-status--graph (org-glance-status--graph-for-root root)))
+  (let* ((graph (setq org-glance-status--graph (org-glance-status--graph-for-root root)))
+         (local (org-glance-cache:status-local-operation-p graph))
+         (org-glance-cache--staging-path nil)
          (stamp (org-glance-cache--refresh-stamp graph))
          (now (float-time))
          (active (org-glance-job:active-runs root))
@@ -232,20 +237,23 @@ Retain SUBJECT for actions on the row."
     (let ((issues (plist-get org-glance-status--diagnostics :families)))
       (append
        (mapcar #'org-glance-status--job-row active)
-       (org-glance-status--health-rows graph stamp now)
+       (org-glance-status--health-rows graph stamp now local)
        (cl-loop for issue in issues for (id title reason) = issue
                 collect (org-glance-status--row (concat "family:" id) title reason nil nil id issue))
        (when (plist-get org-glance-status--diagnostics :truncated)
          (list (org-glance-status--row "more" "Problems" "Additional families" nil nil nil)))
        (when last (list (org-glance-status--job-row last)))))))
 
-(defun org-glance-status--health-rows (graph stamp now)
-  "Return GRAPH's passive observations from committed STAMP as of NOW."
+(defun org-glance-status--health-rows (graph stamp now local)
+  "Return GRAPH's passive observations from STAMP as of NOW.
+LOCAL records whether the current Emacs has active cache maintenance."
   (let* ((cache org-glance-status--diagnostics)
          (root (org-glance-graph:directory graph))
          (scheduler (org-glance-cache:status-scheduler graph now))
          (owner (plist-get scheduler :owner))
-         (session (org-glance-status--ownership root)))
+         (session (org-glance-status--ownership root))
+         (material (org-glance-material:status-workspace root))
+         (delivery (org-glance-cache:status-delivery graph)))
     (setq org-glance-status--epoch-file
           (org-glance-health:epoch-file (org-glance-graph--cache-epoch-path graph)
                                         org-glance-status--epoch-file)
@@ -262,6 +270,20 @@ Retain SUBJECT for actions on the row."
                                        org-glance-status--configuration-file cache)
       "Configuration")
      (org-glance-status--health-row (org-glance-health:scheduler scheduler) "Scheduler")
+     (org-glance-status--health-row
+      (org-glance-health:workspace :material material :views (org-glance-view:status-workspace root))
+      "Workspace")
+     (org-glance-status--health-row
+      (org-glance-health:transactions
+       :material material :local local :scheduler scheduler
+       :settings-lock (org-glance-config-file:status-lock root)
+       :schema-lock (org-glance-storage:status-lock (org-glance-graph:meta-path graph)))
+      "Transactions")
+     (org-glance-status--health-row
+      (org-glance-health:synchronization delivery)
+      (if (eq (plist-get delivery :mode) 'change-log) "Change-log pilot" "EXTERNAL sync")
+      (when-let* ((observed (plist-get delivery :observed-at)))
+        (format-time-string "%m-%d %H:%M" observed)))
      (org-glance-status--health-row
       (org-glance-health:observation 'session (or (car owner) 'unregistered)
                                      (pcase (car owner)

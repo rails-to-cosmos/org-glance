@@ -312,6 +312,103 @@
         (should (eq 'failed (plist-get retry :state)))
         (should (= (+ now org-glance-cache-refresh-interval) (plist-get retry :not-before)))))))
 
+(ert-deftest org-glance-test:status-workspace ()
+  "Scope drafts and flagged views to one canonical graph without reading text."
+  (org-glance-test:with-graph graph
+    (org-glance-test:with-graph peer
+      (dolist (owner (list graph peer))
+        (org-glance-graph:add owner (org-glance-test:headline "private-id" "* Private title")))
+      (let ((root (org-glance-graph:directory graph))
+            (alias (copy-org-glance-graph graph)))
+        (org-glance-test:with-material (other peer "private-id")
+          (goto-char (point-max))
+          (insert " peer edit")
+          (should (zerop (plist-get (org-glance-material:status-workspace root) :dirty)))
+          (org-glance-test:with-material (editor graph "private-id")
+            (goto-char (point-max))
+            (insert " private-text")
+            (org-glance-test:with-open indirect (clone-indirect-buffer nil nil)
+              (let ((undo buffer-undo-list) (text (buffer-string)))
+                (should (= 1 (plist-get (org-glance-material:status-workspace root) :dirty)))
+                (with-temp-buffer
+                  (org-glance-view:register alias :stale-fn (lambda () (ert-fail "Unexpected probe")))
+                  (org-glance-view:mark-graph-stale alias)
+                  (should (= 1 (plist-get (org-glance-view:status-workspace root) :stale)))
+                  (save-window-excursion
+                    (org-glance-test:with-open report (org-glance-status root)
+                      (with-current-buffer report
+                        (let ((state (org-glance-test--status-observation "health:workspace")))
+                          (should (eq 'attention (plist-get state :state)))
+                          (should (= 1 (plist-get state :stale)))
+                          (should (= 1 (plist-get state :dirty)))
+                          (should-not (string-match-p "private" (prin1-to-string state))))
+                        (should (table-view--goto-id "health:workspace"))
+                        (call-interactively (key-binding (kbd "RET")))
+                        (org-glance-test:with-open details (current-buffer)
+                          (should (string-match-p "stale" (buffer-string)))
+                          (should-not (string-match-p "private" (buffer-string)))))))
+                  (should org-glance-view--stale))
+                (should (eq undo buffer-undo-list))
+                (should (equal text (buffer-string)))))))))))
+
+(ert-deftest org-glance-test:status-transaction-lock ()
+  "Observe settings and migration locks without acquiring or removing them."
+  (org-glance-test:with-graph graph
+    (let ((path (concat (org-glance-config-file:path dir) ".lock")))
+      (save-window-excursion
+        (org-glance-test:with-open report (org-glance-status dir)
+          (with-current-buffer report
+            (cl-flet ((state ()
+                        (org-glance-status--refill)
+                        (plist-get (org-glance-test--status-observation "health:transactions") :state)))
+              (should (eq 'idle (state)))
+              (org-glance-config-file:with-lock
+               dir (lambda ()
+                     (should (eq 'attention (state)))
+                     (should (file-directory-p path))))
+              (should (eq 'idle (state)))
+              (should-not (file-exists-p path))
+              (let ((lock (expand-file-name "SCHEMA.lock" (org-glance-graph:meta-path graph))))
+                (make-directory lock t)
+                (should (eq 'attention (state)))
+                (should (file-directory-p lock))
+                (delete-directory lock)
+                (should (eq 'idle (state)))))))))))
+
+(ert-deftest org-glance-test:status-delivery ()
+  "Use the last external poll, respecting graph and transport boundaries."
+  (let ((org-glance-graph:list (make-hash-table :test #'equal)))
+    (org-glance-test:with-graph graph
+      (let* ((file (org-glance-graph:external-path graph))
+             (cursor (org-glance-graph--external-cursor-path file))
+             (deny (lambda (&rest _) (ert-fail "Status ran a synchronization poll"))))
+        (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
+          (should (eq 'unobserved (plist-get (org-glance-cache:status-delivery graph) :state)))
+          (org-glance-cache--inventory-tick)
+          (should (eq 'idle (plist-get (org-glance-cache:status-delivery graph) :state)))
+          (org-glance-test:write file "{\"id\":\"private-id\"}\n")
+          (org-glance-cache--inventory-tick))
+        (let ((seen (org-glance-cache:status-delivery graph)))
+          (should (eq 'external (plist-get seen :mode)))
+          (should (eq 'pending (plist-get seen :state)))
+          (should (numberp (plist-get seen :observed-at)))
+          (cl-letf (((symbol-function 'org-glance-graph--external-survey) deny)
+                    ((symbol-function 'org-glance-change-log:segments) deny)
+                    ((symbol-function 'org-glance-graph:refresh-external) deny))
+            (save-window-excursion
+              (org-glance-test:with-open report (org-glance-status dir)
+                (with-current-buffer report
+                  (call-interactively (key-binding (kbd "g")))
+                  (let ((row (org-glance-test--status-observation "health:synchronization")))
+                    (should (eq 'pending (plist-get row :state)))
+                    (should-not (string-search "private-id" (prin1-to-string row)))))))
+            (let* ((org-glance-change-log-pilot-directory dir)
+                   (pilot (org-glance-cache:status-delivery graph)))
+              (should (eq 'change-log (plist-get pilot :mode)))
+              (should (eq 'unobserved (plist-get pilot :state))))
+            (should (equal seen (org-glance-cache:status-delivery graph)))
+            (should-not (file-exists-p cursor))))))))
+
 (ert-deftest org-glance-test:status-passive-report ()
   "Open an unseen graph without initialization or schema changes."
   (with-temp-directory parent
@@ -329,7 +426,8 @@
             (with-current-buffer report
               (should (derived-mode-p 'table-view-mode))
               (should buffer-read-only)
-              (dolist (id '("health:configuration" "health:scheduler"))
+              (dolist (id '("health:configuration" "health:scheduler"
+                            "health:synchronization" "health:transactions"))
                 (should (eq 'unobserved (plist-get (org-glance-test--status-observation id) :state))))
               (should (eq 'missing (plist-get (org-glance-cache:status-problems graph) :state)))
               (should-not (file-exists-p dir))
@@ -442,7 +540,13 @@
          (sqlite-execute db "UPDATE headline_family SET verified=0 WHERE logical_id='private'"))
        (let ((report (org-glance-cache:status-problems graph)))
          (should (eq 'available (plist-get report :state)))
-         (should-not (plist-get report :families))))
+         (should-not (plist-get report :families)))
+       (save-window-excursion
+         (org-glance-test:with-open report (org-glance-status dir)
+           (with-current-buffer report
+             (should (eq 'active (plist-get (org-glance-test--status-observation
+                                             "health:transactions") :state)))
+             (should-not (table-view--goto-id "family:private"))))))
      :publish-if #'ignore)))
 
 (ert-deftest org-glance-test:status-unresolved-limit ()

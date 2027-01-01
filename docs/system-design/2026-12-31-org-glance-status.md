@@ -51,6 +51,30 @@ Emacs. The scheduler records a retry boundary after cancellation or failure.
 If another session takes ownership, the older session displays Paused for
 owner and continues to show committed evidence.
 
+## Check drafts and synchronization before maintenance
+
+Suppose a Material save writes its Snapshot and then stops before the
+editor can finish publication. Undo can leave the buffer clean while the
+editor still holds its pending receipt. Workspace shows Pending publication
+and Transactions shows Publication incomplete. Press `RET` to see the
+counts and the next step. Save in the affected editor to resume publication.
+The report leaves its buffer and pending receipt in place.
+
+Workspace counts logical Material editors once, even when an indirect
+buffer shows the same text. It also reads in-memory Settings drafts and
+stale flags on views of the same canonical graph. It leaves view refresh
+callbacks alone. Transactions shows the presence of the shared settings
+lock and the storage migration lock. Either lock can outlast the operation
+that created it. The report leaves both locks in place.
+
+For legacy EXTERNAL delivery, the synchronization row shows whether the
+existing inventory poll observed spendable notices. For change-log delivery,
+it shows pending bytes and held segments from the existing log poll.
+A segment with an unusable cursor remains blocked if a later poll visits
+its unchanged stamp. Other segments can continue to advance. Inspect the
+row to see when the distinct observation was recorded. Quiet at last poll
+describes that observation. Status display never launches a delivery poll.
+
 ## Follow an active rebuild
 
 Open `M-x org-glance-status` in the same Emacs that runs a rebuild.

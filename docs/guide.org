@@ -451,6 +451,18 @@ after a failed reload, or a cache built for a different parsing key.
 Scheduler shows active timers, cooldowns and whether another Emacs owns
 reconciliation. Press =RET= on any row to inspect its evidence.
 
+Workspace counts local Material and Settings drafts and already flagged
+stale views. A pending Material publication counts even after Undo makes
+the editor clean. Transactions shows local active work and observed settings
+or schema locks. A lock's presence does not establish whether its owner is
+still running.
+
+The synchronization row identifies EXTERNAL delivery or the change-log
+pilot. Its timestamp identifies the recorded poll evidence.
+Before a delivery poll has reported anything, the row shows Delivery
+unobserved. Refreshing the status report leaves synchronization to the
+owning session.
+
 During background reconciliation, =M-x org-glance-cache-status= reports
 the latest progress. The =*org-glance cache reconciliation:…*= buffer
 keeps that run's log, including counts from discovery, verification and
