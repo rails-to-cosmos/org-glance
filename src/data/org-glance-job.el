@@ -7,7 +7,13 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'rx)
 (require 'subr-x)
+
+(declare-function org-glance--batch-worker-command "org-glance-core" (entry-point args))
+
+(defconst org-glance-job--cancelled-exit 130
+  "Exit status for cooperatively cancelled workers.")
 
 (defconst org-glance-job--recent-limit 12
   "Maximum completed maintenance runs retained per graph.")
@@ -22,7 +28,7 @@
 
 (cl-defstruct org-glance-job
   id root kind trigger process log pid started updated phase phases counters attempt
-  cancel-requested finished outcome failed-family)
+  cancel-requested finished outcome failed-family check)
 
 (defvar org-glance-job--next-id 0)
 (defvar org-glance-job--active (make-hash-table :test #'equal))
@@ -192,22 +198,43 @@ Record PROCESS and its LOG buffer when supplied.  Return the new job."
         (setf (org-glance-job-trigger job) 'epoch))
       (when-let* ((failed (plist-get record :failed-family)) ((stringp failed)))
         (setf (org-glance-job-failed-family job) failed))
+      (when-let* ((check (plist-get record :check)))
+        (setf (org-glance-job-check job) (org-glance-job--check-value check)))
       (cl-loop for (key value) on (plist-get record :counters) by #'cddr
                do (setf (plist-get (org-glance-job-counters job) key) value))
       (setf (org-glance-job-updated job) at))))
 
+(defun org-glance-job--check-value (record)
+  "Admit known verification fields from a worker RECORD."
+  (let (result)
+    (dolist (field '((:state current stale unavailable changed)
+                     (:cache available missing unsupported unavailable)
+                     (:inventory current stale unavailable)
+                     (:projection coherent stale unavailable)
+                     (:epoch none applied pending marker-missing invalid unavailable unknown)))
+      (when-let* ((key (car field))
+                  (raw (plist-get record key))
+                  (value (cl-find raw (cdr field) :key #'symbol-name :test #'equal)))
+        (setq result (plist-put result key value))))
+    (when-let* ((generation (plist-get record :generation))
+                ((stringp generation))
+                ((string-match-p (rx string-start (= 64 xdigit) string-end) generation)))
+      (setq result (plist-put result :generation generation)))
+    result))
+
 (cl-defun org-glance-job:report
-    (&key phase completed total unit family event item counters attempt trigger failed-family)
+    (&key phase completed total unit family event item counters attempt trigger failed-family check)
   "Report known maintenance progress to the current run's reporter.
 PHASE groups COMPLETED and TOTAL in UNIT, optionally scoped to FAMILY.
 EVENT names an immutable event, and ITEM names another source being processed.
 COUNTERS are absolute values for this ATTEMPT.  TRIGGER can refine its cause.
-FAILED-FAMILY names the family being processed when an operation failed."
+FAILED-FAMILY names the family being processed when an operation failed.
+CHECK records a bounded result from a read-only verification."
   (when org-glance-job--reporter
     (funcall org-glance-job--reporter
              (list :at (float-time) :phase phase :completed completed :total total
                    :unit unit :family family :event event :item item :counters counters
-                   :attempt attempt :trigger trigger :failed-family failed-family))))
+                   :attempt attempt :trigger trigger :failed-family failed-family :check check))))
 
 (defun org-glance-job:checkpoint ()
   "Check whether the current maintenance operation may continue."
@@ -288,6 +315,48 @@ Return the diagnostic lines for any compatibility consumer."
   (unless (org-glance-job:request-cancel (get-buffer-process (current-buffer)))
     (user-error "No maintenance worker is running for this log"))
   (message "org-glance: stopping maintenance at the next checkpoint"))
+
+(defun org-glance-job--read-worker-finished (process _event)
+  "Retire PROCESS and release its cancellation ticket."
+  (when (memq (process-status process) '(exit signal failed))
+    (org-glance-job:flush process)
+    (when-let* ((ticket (process-get process 'ticket))) (delete-file ticket))
+    (let* ((job (process-get process 'org-glance-job))
+           (exit (and (eq (process-status process) 'exit) (process-exit-status process))))
+      (org-glance-job:finish
+       job (cond ((eq exit org-glance-job--cancelled-exit) 'cancelled)
+                 ((and (eq exit 0) job (plist-get (org-glance-job-check job) :state)) 'complete)
+                 (t 'failed))))))
+
+(defun org-glance-job:start-read-worker (root kind entry)
+  "Run read-only ENTRY for ROOT as KIND, reusing an active worker of KIND."
+  (or (cl-loop for job in (org-glance-job:active-runs root)
+               for process = (org-glance-job-process job)
+               when (and (eq (org-glance-job-kind job) kind) (processp process)
+                         (process-live-p process)) return process)
+      (let ((log (generate-new-buffer (format "*org-glance %s:%s*" kind (sxhash-equal root))))
+            ticket process)
+        (with-current-buffer log
+          (special-mode)
+          (use-local-map (copy-keymap special-mode-map))
+          (local-set-key (kbd "C-c C-k") #'org-glance-job:cancel-log))
+        (condition-case err
+            (unwind-protect
+                (progn
+                  (setq ticket (make-temp-file "org-glance-check-"))
+                  (setq process
+                        (make-process :name (format "org-glance-%s" kind) :buffer log
+                                      :command (org-glance--batch-worker-command entry (list root ticket))
+                                      :connection-type 'pipe :coding 'utf-8-unix :noquery t
+                                      :filter #'org-glance-job:filter
+                                      :sentinel #'org-glance-job--read-worker-finished))
+                  (process-put process 'ticket ticket)
+                  (org-glance-job:begin root kind 'manual process log)
+                  process)
+              (when (and ticket (not process)) (delete-file ticket)))
+          (error
+           (org-glance-job:failed-start root kind 'manual log (error-message-string err))
+           (user-error "Org Glance could not start the read-only worker. See its log."))))))
 
 (defun org-glance-job:note (text)
   "Append diagnostic TEXT to the current foreground maintenance log."

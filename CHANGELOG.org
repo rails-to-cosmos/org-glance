@@ -5,6 +5,13 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.80.0.0.20270101.0
+
+** Added
+
+- =M-x org-glance-status-check= and =C= in the status table run a cancellable read-only check of the committed directory inventory, projection and rebuild request.
+- =M-x org-glance-status-report= and =R= in the status table open a redacted Org support report.
+
 * 1.79.0.0.20270101.0
 
 ** Added

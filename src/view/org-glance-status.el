@@ -7,9 +7,11 @@
 
 (require 'cl-lib)
 (require 'f)
+(require 'org-glance-check)
 (require 'org-glance-health)
 (require 'org-glance-job)
 (require 'org-glance-material)
+(require 'org-glance-report)
 (require 'org-glance-view)
 
 (declare-function org-glance-reindex "org-glance" (&optional directory))
@@ -29,6 +31,9 @@
     org-glance-health:epoch-file org-glance-health:configuration-file
     org-glance-health:workspace org-glance-health:transactions org-glance-health:synchronization
     org-glance-health:trends org-glance-job:status-trends org-glance-job-failed-family
+    org-glance-health:verification org-glance-job-check org-glance-job:start-read-worker
+    org-glance-check:generation org-glance-check:worker
+    org-glance-cache:status-verification org-glance-cache:proof-entry-current-p
     org-glance-material:status-workspace org-glance-view:status-workspace
     org-glance-cache:status-delivery org-glance-cache:status-local-operation-p
     org-glance-config-file:status-lock org-glance-storage:status-lock org-glance-graph:meta-path
@@ -62,6 +67,8 @@
                 ((key . "h") (command . "history") (label . "History"))
                 ((key . "l") (command . "log") (label . "Log"))
                 ((key . "c") (command . "cancel") (label . "Cancel"))
+                ((key . "C") (command . "check") (label . "Check"))
+                ((key . "R") (command . "report") (label . "Redacted report"))
                 ((key . "g") (command . "refresh") (label . "Refresh"))
                 ((key . "q") (command . "quit") (label . "Quit"))))))
 
@@ -257,16 +264,28 @@ LOCAL records whether the current Emacs has active cache maintenance."
          (owner (plist-get scheduler :owner))
          (session (org-glance-status--ownership root))
          (material (org-glance-material:status-workspace root))
-         (delivery (org-glance-cache:status-delivery graph)))
+         (delivery (org-glance-cache:status-delivery graph))
+         (source-check (org-glance-cache:status-source-check graph stamp))
+         verification)
     (setq org-glance-status--epoch-file
           (org-glance-health:epoch-file (org-glance-graph--cache-epoch-path graph)
                                         org-glance-status--epoch-file)
           org-glance-status--configuration-file
           (org-glance-health:configuration-file (org-glance-config-file:path root)
                                                 org-glance-status--configuration-file))
+    (setq verification (org-glance-status--verification root stamp))
+    (when-let* ((state (plist-get verification :state))
+                (checked (plist-get verification :checked-at))
+                ((memq state '(current stale)))
+                ((or (not source-check) (<= source-check checked))))
+      (setq source-check (and (eq state 'current) checked)))
     (list
      (org-glance-status--health-row
-      (org-glance-health:cache cache (org-glance-cache:status-source-check graph stamp) now) "Cache")
+      (org-glance-health:cache cache source-check now)
+      "Cache")
+     (org-glance-status--health-row verification "Verification"
+                                   (when-let* ((checked (plist-get verification :checked-at)))
+                                     (format-time-string "%m-%d %H:%M" checked)))
      (org-glance-status--health-row (org-glance-health:epoch org-glance-status--epoch-file cache)
                                    "Rebuild request")
      (org-glance-status--health-row
@@ -305,6 +324,23 @@ LOCAL records whether the current Emacs has active cache maintenance."
       (setq org-glance-status--trends (org-glance-health:trends (org-glance-job:status-trends root))
             org-glance-status--trend-runs runs))
     org-glance-status--trends))
+
+(defun org-glance-status--verification (root stamp)
+  "Describe ROOT's active or latest check against committed STAMP."
+  (let* ((active (cl-find 'check (org-glance-job:active-runs root) :key #'org-glance-job-kind))
+         (job (or active (cl-find 'check (org-glance-job:recent root) :key #'org-glance-job-kind)))
+         (result (and job (org-glance-job-check job)))
+         (checked (and job (org-glance-job-finished job))))
+    (org-glance-health:verification
+     (cond (active (list :state 'running))
+           ((not job) nil)
+           ((not (eq (org-glance-job-outcome job) 'complete))
+            (list :state (org-glance-job-outcome job)))
+           ((not (equal (plist-get result :generation)
+                        (org-glance-check:generation stamp org-glance-status--epoch-file)))
+            (plist-put (copy-sequence result) :state 'changed))
+           (t result))
+     checked)))
 
 (defun org-glance-status--show-text (title lines)
   "Display LINES in a read-only buffer named TITLE."
@@ -452,12 +488,15 @@ LOCAL records whether the current Emacs has active cache maintenance."
   (org-glance-status--require-runtime)
   (let* ((root org-glance-status--root)
          (subject (alist-get 'subject row))
-         (kind (and (org-glance-job-p subject) (org-glance-job-kind subject)))
+         (kind (cond ((org-glance-job-p subject) (org-glance-job-kind subject))
+                     ((and (eq (car-safe subject) :key)
+                           (eq (plist-get subject :key) 'verification)) 'check)))
          (function (pcase kind
                      ('reindex #'org-glance-reindex)
                      ('rebuild #'org-glance-rebuild-cache)
                      ('migration #'org-glance-migrate)
                      ('version-migration #'org-glance-migrate-versions)
+                     ('check #'org-glance-status-check)
                      (_ #'org-glance-cache:retry))))
     (unless (fboundp function)
       (user-error "Load org-glance before retrying this operation"))
@@ -477,6 +516,58 @@ LOCAL records whether the current Emacs has active cache maintenance."
 (defun org-glance-status--quit (_id _row)
   "Close the maintenance report window."
   (quit-window t))
+
+(defun org-glance-status--current-root (directory)
+  "Return canonical DIRECTORY or the graph root at point."
+  (let ((context (or org-glance-status--graph (bound-and-true-p org-glance-view--graph))))
+    (f-full (file-truename (or directory org-glance-status--root
+                              (and context (fboundp 'org-glance-graph:directory)
+                                   (org-glance-graph:directory context))
+                              org-glance-directory)))))
+
+;;;###autoload
+(defun org-glance-status-check (&optional directory)
+  "Verify DIRECTORY in a cancellable read-only worker and return its process."
+  (interactive)
+  (org-glance-status--require-runtime)
+  (let* ((root (org-glance-status--current-root directory))
+         (process (org-glance-job:start-read-worker root 'check #'org-glance-check:worker)))
+    (when (called-interactively-p 'interactive) (org-glance-status root))
+    process))
+
+(defun org-glance-status--check (_id _row)
+  "Start or follow the read-only check of the report's graph."
+  (org-glance-status-check org-glance-status--root)
+  (org-glance-status--refill))
+
+;;;###autoload
+(defun org-glance-status-report (&optional directory)
+  "Open a redacted support report for DIRECTORY in a read-only buffer."
+  (interactive)
+  (let* ((root (org-glance-status--current-root directory))
+         (runtime (org-glance-status--runtime))
+         (lines
+          (with-temp-buffer
+            (setq default-directory (file-name-as-directory root)
+                  org-glance-status--root root)
+            (let* ((ready (eq (plist-get runtime :state) 'ready))
+                   (rows (when ready (org-glance-status--maintenance-rows root)))
+                   (observations
+                    (cons runtime
+                          (cl-loop for row in rows
+                                   for subject = (alist-get 'subject row)
+                                   when (eq (car-safe subject) :key) collect subject))))
+              (org-glance-report:lines :observations observations
+                                        :cache org-glance-status--diagnostics
+                                        :jobs (when ready (org-glance-job:recent root))))))
+         (buffer (org-glance-status--show-text "*org-glance status report*"
+                                               (mapcar #'substring-no-properties lines))))
+    (with-current-buffer buffer (setq default-directory (file-name-as-directory temporary-file-directory)))
+    buffer))
+
+(defun org-glance-status--report (_id _row)
+  "Display a redacted support report for the selected graph."
+  (org-glance-status-report org-glance-status--root))
 
 (defun org-glance-status--mode-line ()
   "Return a clickable indicator for the newest local maintenance run."
@@ -518,12 +609,7 @@ LOCAL records whether the current Emacs has active cache maintenance."
   (interactive)
   (let* ((runtime (org-glance-status--runtime t))
          (ready (eq (plist-get runtime :state) 'ready))
-         (context (or org-glance-status--graph (bound-and-true-p org-glance-view--graph)))
-         (root (f-full (file-truename (or directory
-                                         org-glance-status--root
-                                         (and context (fboundp 'org-glance-graph:directory)
-                                              (org-glance-graph:directory context))
-                                         org-glance-directory))))
+         (root (org-glance-status--current-root directory))
          (buffer (gethash root org-glance-status--reports)))
     (if (buffer-live-p buffer)
         (progn (switch-to-buffer buffer) (org-glance-status--refill buffer))
@@ -532,6 +618,7 @@ LOCAL records whether the current Emacs has active cache maintenance."
             (commands
              '(("inspect" . org-glance-status--inspect) ("history" . org-glance-status--history)
                ("log" . org-glance-status--log) ("cancel" . org-glance-status--cancel)
+               ("check" . org-glance-status--check) ("report" . org-glance-status--report)
                ("retry" . org-glance-status--retry) ("refresh" . org-glance-status--refresh)
                ("quit" . org-glance-status--quit)))
             (fill (lambda (target)

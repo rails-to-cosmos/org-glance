@@ -255,6 +255,32 @@ Read at most LIMIT bytes and verify that the observation stayed stable."
                           (repeated "Repeated trigger")))
      evidence)))
 
+(defun org-glance-health:verification (result checked)
+  "Describe the last read-only verification RESULT and its CHECKED time."
+  (let ((state (or (plist-get result :state) 'unobserved)))
+    (append
+     (org-glance-health:observation
+      'verification state
+      (pcase state
+        ('running "Check running") ('current "Inventory check passed")
+        ('stale "Last check found issues") ('changed "Evidence changed")
+        ('unavailable "Evidence unavailable") ('cancelled "Check cancelled")
+        ('failed "Check failed") (_ "No read-only check"))
+      :detail (append
+               (when checked (list (format "Check finished  %s" (format-time-string "%F %T" checked))))
+               (list "Scope  Committed directory inventory, projection and rebuild request")
+               (cl-loop for (key . label) in '((:cache . "Committed cache")
+                                              (:inventory . "Source inventory")
+                                              (:projection . "Projection")
+                                              (:epoch . "Rebuild request"))
+                        for value = (plist-get result key) when value collect
+                        (format "%s  %s" label value)))
+      :action (if (eq state 'stale)
+                  "Inspect the findings and review the sources before reconciling."
+                "Use C to check the currently committed evidence."))
+     (list :checked-at checked)
+     result)))
+
 (cl-defun org-glance-health:workspace (&key material views)
   "Describe in-memory MATERIAL and VIEWS evidence for one workspace."
   (let* ((evidence (append material views))
@@ -344,11 +370,13 @@ SETTINGS-LOCK and SCHEMA-LOCK denote observed lock paths."
   '((org-glance . org-glance-init)
     (org-glance-core . org-glance--batch-worker-command)
     (org-glance-cache . org-glance-cache:path)
+    (org-glance-check . org-glance-check:worker)
     (org-glance-config . org-glance-config:current)
     (org-glance-graph . org-glance-graph:directory)
     (org-glance-health . org-glance-health:runtime)
     (org-glance-job . org-glance-job:active)
     (org-glance-material . org-glance-material:preview)
+    (org-glance-report . org-glance-report:lines)
     (org-glance-session . org-glance-session:id)
     (org-glance-settings . org-glance-settings:visit)
     (org-glance-view . org-glance-view:display-table)

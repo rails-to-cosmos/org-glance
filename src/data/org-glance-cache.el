@@ -1854,13 +1854,15 @@ Return (t . IDS) for CHANGES below DATA-RELATIVE, or nil if unresolved."
 
 (defun org-glance-cache--projection-repairs (graph)
   "Return GRAPH's retained IDs, :full for a general fault, or :coherent."
-  (or (org-glance-cache--read-db
-       graph
-       (lambda (db)
-         (let ((rows
-                (sqlite-select
-                 db
-                 "SELECT NULL FROM headline LEFT JOIN headline_family
+  (or (org-glance-cache--read-db graph #'org-glance-cache--projection-repairs-on-db t)
+      :full))
+
+(defun org-glance-cache--projection-repairs-on-db (db)
+  "Return the projection repair disposition from DB's snapshot."
+  (let ((rows
+         (sqlite-select
+          db
+          "SELECT NULL FROM headline LEFT JOIN headline_family
 ON headline_family.logical_id=headline.org_id
 WHERE headline.org_id IS NOT NULL AND headline.id!=headline.org_id
 AND headline_family.logical_id IS NULL
@@ -1869,11 +1871,9 @@ SELECT CASE WHEN verified=1 THEN NULL ELSE logical_id END FROM headline_family
 WHERE state NOT IN ('deleted','empty') AND (verified!=1 OR NOT EXISTS (
 SELECT 1 FROM headline_projection WHERE headline_projection.logical_id=headline_family.logical_id
 AND headline_projection.parser_contract='org-glance:3'))")))
-           (cond ((null rows) :coherent)
-                 ((member '(nil) rows) :full)
-                 (t (mapcar #'car rows)))))
-       t)
-      :full))
+    (cond ((null rows) :coherent)
+          ((member '(nil) rows) :full)
+          (t (mapcar #'car rows)))))
 
 (defun org-glance-cache--projection-coherent-p (graph)
   "Return non-nil when GRAPH's private projection is internally coherent."
@@ -1881,23 +1881,24 @@ AND headline_projection.parser_contract='org-glance:3'))")))
 
 (cl-defun org-glance-cache--directory-proof-current-p (proof)
   "Return non-nil when every directory stamp in PROOF remains current."
-  (cl-every (lambda (entry)
-              (equal (cdr entry)
-                     (org-glance-cache--path-stamp (car entry))))
-            proof))
+  (cl-every #'org-glance-cache:proof-entry-current-p proof))
+
+(defun org-glance-cache:proof-entry-current-p (entry)
+  "Return non-nil when observed directory ENTRY retains its stamp."
+  (equal (cdr entry) (org-glance-cache--path-stamp (car entry))))
+
+(defun org-glance-cache--inventory-proof-on-db (db)
+  "Return DB's committed directory inventory stamps."
+  (mapcar (lambda (row)
+            (cons (car row) (json-parse-string (cadr row) :array-type 'list)))
+          (sqlite-select db "SELECT path,stamp FROM inventory_directory")))
 
 (cl-defun org-glance-cache--load-inventory-proof
     (graph &optional configuration-independent)
   "Read GRAPH's directory proof, optionally CONFIGURATION-INDEPENDENT."
   (condition-case nil
-      (org-glance-cache--read-db
-       graph
-       (lambda (db)
-         (mapcar
-          (lambda (row)
-            (cons (car row) (json-parse-string (cadr row) :array-type 'list)))
-          (sqlite-select db "SELECT path,stamp FROM inventory_directory")))
-       configuration-independent)
+      (org-glance-cache--read-db graph #'org-glance-cache--inventory-proof-on-db
+                                 configuration-independent)
     (sqlite-error nil)))
 
 (cl-defun org-glance-cache--persist-inventory-proof (graph proof)
@@ -5065,6 +5066,18 @@ Each family is (ID TITLE REASON).  Report availability separately."
           :applied-epoch (plist-get value :applied-epoch)
           :configuration (plist-get value :configuration) :truncated overflow
           :families (if overflow (butlast families) families))))
+
+(defun org-glance-cache:status-verification (graph)
+  "Read GRAPH's committed verification evidence without opening its store."
+  (condition-case nil
+      (org-glance-cache--status-read
+       graph
+       (lambda (db)
+         (list :applied-epoch (org-glance-cache--read-rebuild-receipt db t)
+               :projection (if (eq :coherent (org-glance-cache--projection-repairs-on-db db))
+                               'coherent 'stale)
+               :proof (org-glance-cache--inventory-proof-on-db db))))
+    (json-error (list :state 'unavailable))))
 
 (defun org-glance-cache:status-scheduler (graph &optional now)
   "Return GRAPH's scheduler state and local evidence as of NOW."

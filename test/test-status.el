@@ -153,6 +153,12 @@
             (should-not (table-view--goto-id "cache"))
             (cl-letf (((symbol-function api) nil))
               (org-glance-status--tick)
+              (org-glance-test--stale-status-action "C")
+              (org-glance-test:with-open share (org-glance-status-report dir)
+                (with-current-buffer share
+                  (should (string-match-p "restart" (buffer-string)))
+                  (should-not (string-search dir (buffer-string)))))
+              (switch-to-buffer report)
               (call-interactively (key-binding (kbd "RET")))
               (org-glance-test:with-open details (current-buffer)
                 (should-not (eq details report))
@@ -165,7 +171,8 @@
 (ert-deftest org-glance-test:status-missing-runtime ()
   "Keep status available across cache and health library upgrades."
   (mapc #'org-glance-test--missing-status-api
-        '(org-glance-cache:status-problems org-glance-health:epoch-file)))
+        '(org-glance-cache:status-problems org-glance-health:epoch-file
+          org-glance-job:start-read-worker)))
 
 (ert-deftest org-glance-test:status-missing-display ()
   "Keep runtime guidance accessible after a view or job API disappears."
@@ -531,6 +538,187 @@
                 (should (equal before (f-read-bytes path))))
               (should-not (org-glance-session:id root))
               (should-not (gethash root org-glance-graph:list)))))))))
+
+(defun org-glance-test--status-tree (root)
+  "Record ROOT's directory entries, modification times and file contents."
+  (mapcar (lambda (path)
+            (list path (file-attribute-modification-time (file-attributes path))
+                  (when (file-regular-p path) (secure-hash 'sha256 (f-read-bytes path)))))
+          (directory-files-recursively root "." t)))
+
+(defun org-glance-test--await-check (root outcome)
+  "Wait for ROOT's explicit check, then verify OUTCOME and return its job."
+  (let* ((job (org-glance-job:active root))
+         (worker (org-glance-job-process job))
+         (ticket (process-get worker 'ticket)))
+    (should (eq 'check (org-glance-job-kind job)))
+    (should (processp worker))
+    (cl-letf (((symbol-function 'org-glance-cache--inventory-tick) #'ignore))
+      (with-timeout (30 (ert-fail "Read-only check timed out"))
+        (while (process-live-p worker) (accept-process-output worker 0.05))))
+    (should-not (file-exists-p ticket))
+    (should (eq job (car (org-glance-job:recent root))))
+    (should (eq outcome (org-glance-job-outcome job)))
+    (org-glance-status--refill)
+    job))
+
+(ert-deftest org-glance-test:status-check ()
+  "Compare source and cache without acquiring writer admission or repairing."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "one" "* Existing"))
+    (org-glance-cache:rebuild graph)
+    (org-glance-cache:close-readers graph)
+    (let* ((root (org-glance-graph:directory graph))
+           (guard (org-glance-session:try-lock (org-glance-cache--refresh-admission-path graph)))
+           (before (org-glance-test--status-tree root)))
+      (unwind-protect
+          (save-window-excursion
+            (should guard)
+            (org-glance-test:with-open dashboard (org-glance-status root)
+              (with-current-buffer dashboard
+                (cl-flet ((state (&optional id)
+                            (plist-get (org-glance-test--status-observation
+                                        (or id "health:verification")) :state))
+                          (prior (age)
+                            (let ((job (org-glance-job:begin root 'reconcile 'scheduled)))
+                              (org-glance-job:finish job 'no-work)
+                              (setf (org-glance-job-finished job) (- (float-time) age)
+                                    (org-glance-job-started job) (org-glance-job-finished job))
+                              (puthash graph (org-glance-cache--refresh-stamp graph)
+                                       org-glance-cache--refresh-observations))))
+                  (should (eq 'unobserved (state)))
+                  (prior (1+ org-glance-cache-refresh-interval))
+                  (call-interactively (key-binding (kbd "C")))
+                  (should (eq 'running (state)))
+                  (should (eq (org-glance-job-process (org-glance-job:active root))
+                              (org-glance-status-check root)))
+                  (org-glance-test--await-check root 'complete)
+                  (should (eq 'current (state)))
+                  (should (eq 'checked (state "cache")))
+                  (should (equal before (org-glance-test--status-tree root)))
+                  (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+                    (sqlite-execute db "UPDATE headline_family SET verified=0 WHERE logical_id='one'"))
+                  (org-glance-test:write (f-join dir ".org-glance" "data" "zz" "new" "data.org")
+                                         "* New\n:PROPERTIES:\n:ORG_GLANCE_ID: zznew\n:END:\n")
+                  (org-glance-test:epoch-request (org-glance-graph--cache-epoch-path graph)
+                                                 "12345678-2222-4333-8444-555566667777")
+                  (setq before (org-glance-test--status-tree root))
+                  (org-glance-status--refill)
+                  (should (eq 'changed (state)))
+                  (prior 1)
+                  (should (table-view--goto-id "health:verification"))
+                  (cl-letf (((symbol-function 'org-glance-cache:retry)
+                             (lambda (_) (ert-fail "Retried the check through a writer"))))
+                    (call-interactively (key-binding (kbd "r"))))
+                  (let* ((job (org-glance-test--await-check root 'complete))
+                         (result (org-glance-job-check job)))
+                    (should (eq 'stale (state)))
+                    (should-not (eq 'checked (state "cache")))
+                    (should (eq 'available (plist-get result :cache)))
+                    (should (eq 'stale (plist-get result :projection)))
+                    (should (eq 'pending (plist-get result :epoch)))
+                    (should (eq 'stale (plist-get result :inventory))))
+                  (should (equal before (org-glance-test--status-tree root)))
+                  (should-not (gethash graph org-glance-cache--refresh-processes))))))
+        (when guard (sqlite-close guard))))))
+
+(ert-deftest org-glance-test:status-check-outcomes ()
+  "Cancel a check and fail another without disturbing the scheduler."
+  (org-glance-test:with-graph graph
+    (org-glance-cache:close-readers graph)
+    (let* ((root (org-glance-graph:directory graph))
+           (before (org-glance-test--status-tree root))
+           (command (symbol-function 'org-glance--batch-worker-command)))
+      (save-window-excursion
+        (org-glance-test:with-open dashboard (org-glance-status root)
+          (with-current-buffer dashboard
+            (dolist (exit '(cancel 1 0))
+              (cl-letf (((symbol-function 'org-glance--batch-worker-command)
+                         (lambda (entry args)
+                           (let* ((argv (funcall command entry args))
+                                  (form (if (eq exit 'cancel)
+                                            `(with-timeout (30 (kill-emacs 1))
+                                               (while (file-exists-p ,(cadr args)) (sleep-for 0.05)))
+                                          `(kill-emacs ,exit))))
+                             (append (butlast argv 2) (list "--eval" (prin1-to-string form))
+                                     (last argv 2))))))
+                (call-interactively (key-binding (kbd "C"))))
+              (when (eq exit 'cancel)
+                (let ((id (org-glance-job-id (org-glance-job:active root))))
+                  (should (table-view--goto-id (format "job:%d" id))))
+                (call-interactively (key-binding (kbd "c"))))
+              (let ((outcome (if (eq exit 'cancel) 'cancelled 'failed)))
+                (org-glance-test--await-check root outcome)
+                (should (eq outcome
+                            (plist-get (org-glance-test--status-observation "health:verification") :state)))))
+            (should-not (gethash graph org-glance-cache--refresh-cancelled-at))
+            (should-not (gethash graph org-glance-cache--refresh-failed-at))
+            (should (equal before (org-glance-test--status-tree root)))))))))
+
+(ert-deftest org-glance-test:status-redaction-allowlist ()
+  "Allow known versions and counts while withholding all untrusted strings."
+  (let* ((path (propertize "/canary/org-glance-1.73.3/view.el" 'help-echo "Canary property"))
+         (runtime (list :key 'runtime :state 'mixed :loaded (list (cons 'view path))
+                        :available "/canary/org-glance-1.75.0/client.el"
+                        :action "Canary action" :detail '("Canary path")))
+         (lines (org-glance-report:lines
+                 :observations
+                 (list runtime '(:key canary-component :state ready)
+                       '(:key workspace :state canary-state :dirty 7 :pending "Canary count")
+                       '(:key scheduler :state waiting :decision (:reason interval :trigger canary-trigger))
+                       '(:key synchronization :mode canary-mode :pending-bytes -1234))
+                 :cache '(:state available :schema "Canary schema"
+                          :families (("canary-id" "Canary title" "Canary error")))))
+         (text (string-join lines "\n")))
+    (dolist (field '("1.73.3" "1.75.0" "Material drafts  7" "interval" "Restart"))
+      (should (string-search field text)))
+    (should-not (string-match-p "canary\\|-1234" (prin1-to-string text))))
+  (let* ((lines (org-glance-report:lines
+                 :observations '((:key runtime :state ready) (:key verification :state stale))))
+         (actions (cadr (split-string (string-join lines "\n") "Next actions"))))
+    (should (string-match-p "reconcil" actions))
+    (should-not (string-match-p "run the read-only status check" actions))))
+
+(ert-deftest org-glance-test:status-redacted-report ()
+  "Export known facts without copying private data or unknown job fields."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "canary-id" "* Canary title" "Canary text"))
+    (org-glance-test:with-sqlite (db (org-glance-cache:path graph))
+      (sqlite-execute db "UPDATE headline_family SET verified=0 WHERE logical_id='canary-id'"))
+    (let ((root (org-glance-graph:directory graph))
+          (kill-ring '("Canary clipboard"))
+          (deny (lambda (&rest _) (ert-fail "Redaction started maintenance or used the clipboard"))))
+      (with-temp-buffer
+        (insert "Canary log")
+        (let ((job (org-glance-job:begin root 'reconcile 'configuration nil (current-buffer))))
+          (org-glance-job:record job '(:phase "Canary phase" :failed-family "canary-id"
+                                       :event "canary-event" :item "canary-source"
+                                       :counters (:projected 37 :canary-field 999777)))
+          (org-glance-job:finish job 'failed))
+        (org-glance-job:finish (org-glance-job:begin root 'canary-kind 'canary-trigger)
+                               'canary-outcome)
+        (org-glance-test:write (org-glance-config-file:path root) "Canary malformed settings")
+        (save-window-excursion
+          (org-glance-test:with-open dashboard (org-glance-status root)
+            (with-current-buffer dashboard
+              (should (string-match-p "canary" (buffer-string)))
+              (cl-letf (((symbol-function 'org-glance-cache:refresh-async) deny)
+                        ((symbol-function 'org-glance-status-check) deny)
+                        ((symbol-function 'kill-new) deny))
+                (call-interactively (key-binding (kbd "R")))
+                (org-glance-test:with-open share (current-buffer)
+                  (should-not (eq share dashboard))
+                  (should buffer-read-only)
+                  (should-not buffer-file-name)
+                  (let ((text (buffer-string)))
+                    (should (string-match-p (rx line-start (+ "*") " ") text))
+                    (dolist (field '("Org Glance status report" "Emacs version" "Cache schema"
+                                     "Recent outcomes" "failed" "Next actions"
+                                     "Unresolved families shown  1"))
+                      (should (string-match-p field text)))
+                    (should-not (string-search root text))
+                    (should-not (string-match-p "canary\\|999777" (prin1-to-string text))))
+                  (should (equal kill-ring '("Canary clipboard"))))))))))))
 
 (ert-deftest org-glance-test:status-estimate ()
   "Estimate from actual sample deltas and withhold misleading estimates."

@@ -1229,6 +1229,9 @@ three saves per fixture. Baseline:
 - Synchronization status uses evidence from existing polls and retains unusable cursor evidence while its segment stamp is unchanged.
 - Scheduler status records the branch that handled an actual request and preserves it as a timestamped observation.
 - Recent work uses the bounded reconciliation history and attributes family failures only from explicit worker context.
+- =org-glance-status-check= verifies committed projection, stored directory inventory stamps and the rebuild request in a cancellable worker that acquires no graph session lease or writer lock.
+- Verification results bind to their cache and rebuild marker observation and stay historical if the source changes afterward.
+- =org-glance-status-report= projects only closed health states, numeric versions and counts, bounded job outcomes and fixed guidance into a read-only Org text buffer.
 - Status retains recent runs and the latest meaningful result per canonical graph path in Emacs memory.
 - Automatic reconciliation defers while an explicit index worker is active; repeated requests share the same worker and conflicting manual operations refuse overlap.
 - Clean-Git proofs bind the local SQLite file identity and apply only without local data; directory proofs include missing roots, size, device/inode, mtime and ctime.

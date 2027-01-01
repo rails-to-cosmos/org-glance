@@ -97,6 +97,34 @@ from quiet scheduled checks. When an operation fails while processing a
 known family, the worker can record that family as context. A progress
 sample alone provides no evidence that the sampled family failed.
 
+## Check committed evidence and share a report
+
+Press `C` in the status table or run `M-x org-glance-status-check`.
+The background worker opens the committed cache read-only and compares its
+directory inventory with current directory stamps. It checks projection
+consistency and the committed receipt for any rebuild request. The worker
+takes no graph ownership lease or writer lock.
+
+On an unchanged graph with a complete proof, Verification shows Inventory
+check passed and the finish time. Add a new source under a recorded
+directory and rerun the check. Verification now shows Last check found
+issues. Press `RET` to see which evidence failed. Review the sources before
+reconciling. Pressing `r` on the Verification row repeats the read-only check.
+Use `c` to cancel an active check.
+
+The check scope is directory inventory, committed projection and rebuild
+request. Payload bytes and live settings are outside this scope. A missing
+inventory proof yields Evidence unavailable. Verification records a past
+observation. Source edits can make the historical result out of date before
+a new cache generation appears.
+
+Press `R` or run `M-x org-glance-status-report` to open a read-only Org text
+buffer with fixed field labels and next actions. It includes available
+package versions, component states, bounded counts and recent outcomes.
+The projection does not include graph paths, identifiers, authored text,
+error messages or log contents. No file or clipboard changes happen when
+the report opens.
+
 ## Follow an active rebuild
 
 Open `M-x org-glance-status` in the same Emacs that runs a rebuild.

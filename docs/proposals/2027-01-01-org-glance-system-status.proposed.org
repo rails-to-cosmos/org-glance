@@ -19,7 +19,8 @@ the entry points.
 4. Scheduling and repeated work. Explain decisions and summarize repeated
    work from bounded local run history.
 5. Redacted report and explicit background check. Export permitted health
-   facts and verify the graph through a user-requested read-only worker.
+   facts as Org text and verify committed projection, stored directory
+   inventory and rebuild requests through a user-requested read-only worker.
 6. Statistics, plugin contributions and doctor. Add bounded observations
    and keep exhaustive checks behind an explicit command.
 
@@ -37,3 +38,5 @@ before release.
 - Cache, rebuild request, configuration, scheduler and session rows distinguish available committed evidence from an unobserved or expired check.
 - Workspace, transaction and synchronization rows show local editor and lock evidence and observations from existing delivery polls.
 - Scheduler and Recent work show observed admission decisions, active triggers and bounded reconciliation outcomes.
+- Verification shows a timestamped read-only check, including stale directory inventory and unavailable committed proof.
+- The support report emits a closed selection of states, versions, counts, outcomes and next actions as Org text.

@@ -433,6 +433,8 @@ samples. A quiet worker can still be in a long SQLite operation.
 | =l= | Open the selected run's log |
 | =r= | Retry the selected operation or request a complete family recheck |
 | =c= | Ask the selected worker to stop at a checkpoint |
+| =C= | Check committed inventory, projection and rebuild request |
+| =R= | Open a redacted Org support report |
 | =g= | Reread the report |
 | =q= | Close the report |
 
@@ -468,6 +470,21 @@ While a worker runs, the table shows its active trigger.
 Recent work summarizes the reconciliation runs held in this Emacs.
 It counts quiet routine checks separately from repeated triggers with work
 or failures. Press =h= to see individual runs.
+
+=M-x org-glance-status-check= runs a cancellable read-only background check.
+It compares the committed directory inventory with current directory stamps
+and checks the committed projection and rebuild request.
+The Verification row shows the last result and its time.
+Missing proof yields Evidence unavailable.
+The check's scope excludes source payload contents and live settings.
+A source edit can supersede an earlier result.
+Inspect findings and review the sources before reconciling a stale result.
+=r= on a check repeats the read-only check.
+
+=M-x org-glance-status-report= opens shareable Org text in a read-only buffer.
+It includes component states, available versions, counts, recent outcomes and
+general next actions. Paths, graph identifiers, authored content and error
+messages stay in the local dashboard. Copy the report manually to share it.
 
 During background reconciliation, =M-x org-glance-cache-status= reports
 the latest progress. The =*org-glance cache reconciliation:…*= buffer
