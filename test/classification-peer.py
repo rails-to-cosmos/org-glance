@@ -1,4 +1,4 @@
-"""Check shared settings against a running Glance daemon and its restart.
+"""Check independent settings against a running Glance daemon and its restart.
 
 From the org-glance checkout, install Eask dependencies and run
 GLANCE_BIN="$(command -v glance)" python3 test/classification-peer.py
@@ -66,8 +66,15 @@ def observe(port, changed):
 
 
 def run(root):
-    env = dict(os.environ, IROOT=str(root), GLANCE_TAG_AUTHORITY_TOKEN="classification",
-               GLANCE_CONFIG_FILE=str(root / ".org-glance/config.json"))
+    env = dict(os.environ, IROOT=str(root), GLANCE_TAG_AUTHORITY_TOKEN="classification")
+    config = root / "glance-fixture.json"
+
+    def configure_glance(words):
+        settings = {"format": 1, "todoCycles": [{"active": words}],
+                    "tags": {"book": {"todoCycles": [{"inactive": ["BOOKCYCLE"]}]}}}
+        staged = config.with_suffix(".tmp")
+        staged.write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n")
+        staged.replace(config)
     repo = Path(__file__).resolve().parents[1]
     home = Path(env.get("OG_HOME", repo))
     deps = Path(env.get("OG_DEPS", repo))
@@ -78,7 +85,8 @@ def run(root):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    command = [env.get("GLANCE_BIN", "glance"), "serve", "--dir", str(root), "--port", str(port)]
+    command = [env.get("GLANCE_BIN", "glance"), "serve", "--dir", str(root), "--port", str(port),
+               "--config", str(config)]
     peer = ["emacs", "-Q", "--batch"]
     for library in libraries:
         peer.extend(["-L", str(library)])
@@ -110,8 +118,10 @@ def run(root):
             emacs.stdin.flush()
 
         first = answer()
+        configure_glance(["PLAN", "DROP", "COMMENT"])
         with process(command, env=env, stdout=subprocess.DEVNULL):
             sample("before", first)
+            configure_glance(["PLAN", "GAINS"])
             sample("after", answer())
         with process(command, env=env, stdout=subprocess.DEVNULL):
             sample("rebuilt", answer())

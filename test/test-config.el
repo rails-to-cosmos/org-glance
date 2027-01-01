@@ -80,7 +80,8 @@
       (should (string-match-p "PLAN" (org-glance-tag-config:cycle-for-filter graph nil)))
       (should-not (string-match-p "OLD" (org-glance-tag-config:cycle-for-filter graph nil)))
       (cl-letf (((symbol-function 'display-warning) #'ignore))
-        (org-glance-test:publish-config graph "{broken"))
+        (setq org-glance-configuration '(("tree" . [])))
+        (org-glance-config:refresh graph))
       (should (eq settings (org-glance-config:current graph)))
       (should (org-glance-graph:-config-error graph))
       (org-glance-test:publish-config graph "{\"format\":1}")
@@ -121,24 +122,24 @@
 (ert-deftest org-glance-config-test-upgrade-layout-receipt ()
   "Publish the saved layout even when its validated settings predate roles."
   (org-glance-test:with-graph graph
-    (let ((receipt (org-glance-table-config--write
-                    dir (org-glance-config:snapshot graph)
+    (let ((receipt (org-glance-table-config:write
+                    dir :snapshot (org-glance-config:snapshot graph) :edits
                     '(("tableViews" "book" (:columns ("title")))))))
-      (setcdr receipt (org-glance-config-test--legacy-settings (cdr receipt)))
+      (setf (org-glance-config-state:validated receipt)
+            (org-glance-config-test--legacy-settings (org-glance-config-state:validated receipt)))
       (org-glance-config:refresh graph receipt)
-      (should (equal (org-glance-config-file:revision (car receipt))
-                     (org-glance-config-file:revision (org-glance-config:snapshot graph))))
+      (should (equal (org-glance-config-state:revision receipt)
+                     (org-glance-config-state:revision (org-glance-config:snapshot graph))))
       (should-not (org-glance-graph:-config-error graph)))))
 
 (ert-deftest org-glance-config-test-upgrade-invalid-roles ()
-  "Reject previously ignored invalid roles and accept corrected disk settings."
+  "Reject previously ignored invalid roles and accept corrected settings."
   (org-glance-test:with-graph graph
     (let* ((settings (org-glance-config:current graph))
            (observation (org-glance-graph:-config graph)))
-      (org-glance-test:write (org-glance-config-file:path dir)
-                             "{\"format\":1,\"workflowGraphTags\":{\"gate\":\"archive\"}}")
+      (setq org-glance-configuration (org-glance-test:config-value "{\"format\":1,\"workflowGraphTags\":{\"gate\":\"archive\"}}"))
       (setf (org-glance-config--observation-snapshot observation)
-            (org-glance-config-file:read dir)
+            (org-glance-config-state:read dir)
             (org-glance-config--observation-settings observation)
             (org-glance-config-test--legacy-settings settings))
       (should-error (org-glance-config:current graph) :type 'org-glance-config-error)
@@ -172,7 +173,8 @@
            (should (member "WAITING" (car (org-glance-config:keywords
                                            (org-glance-config:refresh graph) nil '("review"))))))
           ('invalid-reload
-           (org-glance-test:publish-config graph "{broken")
+           (setq org-glance-configuration '(("tree" . [])))
+           (org-glance-config:refresh graph)
            (should (org-glance-graph:-config-error graph))))
         (let ((restored (org-glance-config:current graph)))
           (should (member "WAITING" (car (org-glance-config:keywords restored nil '("review")))))
@@ -182,22 +184,22 @@
 
 (ert-deftest org-glance-config-test-cold-invalid-does-not-fallback ()
   (with-temp-directory dir
-    (org-glance-test:write (f-join dir ".org-glance" "config.json") "{broken")
-    (should-error (org-glance-graph dir) :type 'org-glance-config-error)))
+    (let ((org-glance-configuration '(("tree" . []))))
+      (should-error (org-glance-graph dir) :type 'org-glance-config-error))))
 
 (ert-deftest org-glance-config-test-runtime-writes-pin-and-preserve ()
   (org-glance-test:with-graph graph
     (org-glance-test:publish-config graph
      "{\"format\":1,\"clients\":{\"other\":{\"keep\":true}}}")
     (let* ((before (org-glance-config:snapshot graph))
-           (revision (org-glance-config-file:revision before)))
+           (revision (org-glance-config-state:revision before)))
       (org-glance-config:set-tree-setting graph "inboxTag" "new" :expected revision)
       (should-error (org-glance-config:set-tree-setting graph "inboxTag" "stale" :expected revision)
                     :type 'org-glance-config-conflict)
       (let ((snapshot (org-glance-config:snapshot graph)))
-        (should (gethash "keep" (gethash "other" (gethash "clients" (org-glance-config-file:object snapshot)))))
+        (should (gethash "keep" (gethash "other" (gethash "clients" (org-glance-config-state:object snapshot)))))
         (should-error (org-glance-config:set-tree-setting graph "headlineHistoryDepth" -1
-                       :expected (org-glance-config-file:revision snapshot)) :type 'org-glance-config-error)
+                       :expected (org-glance-config-state:revision snapshot)) :type 'org-glance-config-error)
         (should (eq snapshot (org-glance-config:snapshot graph)))))))
 
 (ert-deftest org-glance-config-test-presentation-reload-does-not-reparse ()
@@ -232,7 +234,8 @@
 (ert-deftest org-glance-config-test-classification-rebuilds-an-atomic-generation ()
   "Publish covered and generation-dependent rows together after a settings change."
   (dolist (classify '(nil t))
-    (let ((org-glance-cache-classify-on-read classify))
+    (let ((org-glance-cache-classify-on-read classify)
+          (org-glance-configuration nil))
       (org-glance-test:with-graph graph
         (org-glance-test:publish-config graph "{\"format\":1}")
         (dolist (entry '(("json-reclassify" . "body") ("json-radio" . "<<<PLAN>>>")))
@@ -244,8 +247,7 @@
         (let ((held (org-glance-cache:headline graph "json-reclassify"))
               requests)
           (should (equal "PLAN Title" (org-glance-headline-metadata:title held)))
-          (org-glance-test:write (org-glance-config-file:path dir)
-           "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+          (setq org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
           (cl-letf (((symbol-function 'org-glance-cache:reconcile-inventory)
                      (lambda (&rest _) (ert-fail "Timer ran a foreground inventory census")))
                     ((symbol-function 'org-glance-cache:refresh-async)
@@ -294,17 +296,16 @@
                         (vector fingerprint))
       (sqlite-execute db "DELETE FROM configuration_dependency"))))
 
-(ert-deftest org-glance-config-test-reconciliation-preserves-file-bytes ()
-  "Leave the selected configuration untouched on cold and warm pilot refresh."
+(ert-deftest org-glance-config-test-reconciliation-preserves-settings ()
+  "Leave the native settings untouched on cold and warm pilot refresh."
   (with-temp-directory root
     (let* ((org-glance-change-log-pilot-directory root)
-           (path (org-glance-config-file:path root))
-           (bytes "{\"format\":1,\"clients\":{\"glance\":{\"zoomPercent\":80}}}\n"))
-      (org-glance-test:write path bytes)
+           (org-glance-configuration '(("tree" . (("inboxTag" . "queue")))))
+           (before (copy-tree org-glance-configuration t)))
       (unwind-protect
           (dotimes (_ 2)
             (org-glance-cache:refresh-batch root)
-            (should (equal bytes (org-glance-config-file--bytes path))))
+            (should (equal before org-glance-configuration)))
         (remhash (f-full (file-truename root)) org-glance-graph:list)))))
 
 (ert-deftest org-glance-config-test-peer-generation-reconciles-on-read ()
@@ -336,22 +337,69 @@
         (should (= 1 attempts))))
     (should-not (org-glance-cache--configuration-current-p graph))))
 
+(defun org-glance-config-test--gated-worker (graph gate)
+  "Start GRAPH's real refresh worker once the file GATE appears."
+  (let ((command (symbol-function 'org-glance-cache--worker-command)))
+    (cl-letf (((symbol-function 'org-glance-cache--worker-command)
+               (lambda (tree)
+                 (append (list "sh" "-c" "while [ ! -f \"$0\" ]; do sleep 0.02; done; exec \"$@\"" gate)
+                         (funcall command tree)))))
+      (org-glance-cache:refresh-async graph t)
+      (gethash graph org-glance-cache--refresh-processes))))
+
+(ert-deftest org-glance-config-test-worker-copies-propertized-keywords ()
+  "Classify with a keyword whose Emacs text properties are process-local."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
+    (org-glance-cache:reconcile-inventory graph t)
+    (let ((word (propertize "PLAN" 'source (current-buffer))))
+      (setq org-glance-configuration `(("todoCycles" . [(("active" . [,word]))])))
+      (org-glance-config:refresh graph)
+      (let ((worker (gethash graph org-glance-cache--refresh-processes)))
+        (should (processp worker))
+        (with-timeout (30 (ert-fail "Worker timed out reading the keyword"))
+          (while (process-live-p worker) (accept-process-output worker 0.1)))
+        (ert-info ((when (buffer-live-p (process-buffer worker))
+                     (with-current-buffer (process-buffer worker) (buffer-string))))
+          (should (zerop (process-exit-status worker)))))
+      (should (org-glance-cache--configuration-current-p graph))
+      (should (equal "PLAN" (org-glance-headline-metadata:state
+                             (org-glance-cache:headline graph "cached")))))))
+
+(ert-deftest org-glance-config-test-worker-catches-up-after-settings-change ()
+  "Reconcile a mid-flight keyword change without a timer or point read."
+  (org-glance-test:with-graph graph
+    (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
+    (org-glance-cache:reconcile-inventory graph t)
+    (cl-letf (((symbol-function 'org-glance-cache--inventory-tick) #'ignore))
+      (let* ((gate (expand-file-name "release" dir))
+             (first (org-glance-config-test--gated-worker graph gate)))
+        (unwind-protect
+            (progn
+              (should (process-live-p first))
+              (setq org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
+              (org-glance-config:refresh graph)
+              (should-not (org-glance-graph:-config-error graph))
+              (org-glance-test:write gate "release")
+              (with-timeout (30 (ert-fail "Settings refresh did not settle"))
+                (while (gethash graph org-glance-cache--refresh-processes)
+                  (accept-process-output nil 0.1)))
+              (should (org-glance-cache--configuration-current-p graph))
+              (should (equal "PLAN" (org-glance-headline-metadata:state
+                                     (org-glance-cache:headline graph "cached")))))
+          (when-let* ((active (gethash graph org-glance-cache--refresh-processes)))
+            (when (process-live-p active) (delete-process active))))))))
+
 (ert-deftest org-glance-config-test-read-repair-reuses-active-worker ()
   "Serve the committed title while a worker awaits release, then its new row."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
     (org-glance-cache:reconcile-inventory graph t)
     (org-glance-config-test--cache-dependency graph "peer")
-    (org-glance-test:write (org-glance-config-file:path dir)
-     "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+    (setq org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
     (let* ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
-           (command (org-glance-cache--worker-command graph))
-           (process
-            (cl-letf (((symbol-function 'org-glance-cache--worker-command)
-                       (lambda (_graph)
-                         (append '("sh" "-c" "read -r gate && exec \"$@\"" "sh") command))))
-              (org-glance-cache:refresh-async graph t)
-              (gethash graph org-glance-cache--refresh-processes)))
+           (gate (expand-file-name "release" dir))
+           (process (org-glance-config-test--gated-worker graph gate))
            (buffer (process-buffer process)))
       (unwind-protect
           (progn
@@ -359,7 +407,7 @@
               (should (equal "PLAN Title" (org-glance-headline-metadata:title
                                            (org-glance-cache:headline graph "cached")))))
             (should (eq process (gethash graph org-glance-cache--refresh-processes)))
-            (process-send-string process "release\n")
+            (org-glance-test:write gate "release")
             (with-timeout (30 (ert-fail "Worker failed to publish after release"))
               (while (process-live-p process) (accept-process-output process 0.1)))
             (should (zerop (process-exit-status process)))
@@ -459,173 +507,150 @@
       (org-glance-test:await-cache-worker graph)
       (should (org-glance-cache--configuration-current-p graph)))))
 
-(ert-deftest org-glance-config-test-shared-file-reloads-open-trees ()
+(ert-deftest org-glance-config-test-native-settings-reload-open-trees ()
   "Publish valid revisions to observed peers and queue only affected caches."
-  (with-temp-directory root
-    (let ((process-environment (copy-sequence process-environment))
-          (org-glance-graph:list (make-hash-table :test #'equal))
-          (org-glance-cache-classify-on-read t)
-          (shared (expand-file-name "shared.json" root))
-          (separate (expand-file-name "separate.json" root))
-          (initial "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
-          reloads requests)
-      (org-glance-test:write shared initial)
-      (org-glance-test:write separate initial)
-      (setenv "GLANCE_CONFIG_FILE" separate)
-      (org-glance-test:with-graph unrelated
-        (let ((unrelated-settings (org-glance-config:current unrelated)))
-          (setenv "GLANCE_CONFIG_FILE" shared)
-          (org-glance-test:with-graph left
-            (org-glance-test:with-graph right
+  (let ((org-glance-graph:list (make-hash-table :test #'equal))
+        (org-glance-cache-classify-on-read t)
+        (org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
+        reloads requests)
+    (org-glance-test:with-graph left
+      (org-glance-test:with-graph right
+        (dolist (graph (list left right))
+          (dolist (id '("plain" "radio"))
+            (org-glance-version:write-snapshot
+             (org-glance-graph:headline-data-path graph id) id nil "test"
+             (org-glance-test:org-with-id
+              "* PLAN Entry" id (if (equal id "radio") "<<<PLAN>>>" "body")) 0))
+          (org-glance-cache:reconcile-inventory graph t))
+        (let ((held (append (org-glance-cache:headlines left)
+                            (org-glance-cache:headlines right)))
+              (org-glance-config-after-reload-functions
+               (list (lambda (graph) (push graph reloads)))))
+          (should (= 4 (length held)))
+          (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                     (lambda (graph &optional initial) (when initial (push graph requests)))))
+            (setq org-glance-configuration (org-glance-test:config-value "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}],\"template\":\"* New\"}"))
+            (org-glance-config:refresh left)
+            (should (equal (org-glance-config:presentation-key left)
+                           (org-glance-config:presentation-key right)))
+            (should (= 2 (length reloads)))
+            (should-not requests)
+            (cl-letf (((symbol-function 'org-glance-config--publish-peers)
+                       (lambda (&rest _) (ert-fail "An unchanged revision visited peers"))))
+              (org-glance-config:refresh left))
+            (should (= 2 (length reloads)))
+            (should-not requests)
+            (setq org-glance-configuration '(("tree" . [])))
+            (org-glance-config:refresh left)
+            (should (org-glance-graph:-config-error left))
+            (should-not (org-glance-graph:-config-error right))
+            (should (= 2 (length reloads)))
+            (should-not requests)
+            (setq org-glance-configuration nil)
+            (org-glance-config:refresh left)
+            (should (= 4 (length reloads)))
+            (should (= 2 (length requests)))
+            (should (memq left requests))
+            (should (memq right requests))
+            (should-not (eq (org-glance-graph:-config left) (org-glance-graph:-config right)))
+            (cl-letf (((symbol-function 'org-glance-config-state:read)
+                       (lambda (&rest _) (ert-fail "A warm point read opened settings"))))
               (dolist (graph (list left right))
-                (dolist (id '("plain" "radio"))
-                  (org-glance-version:write-snapshot
-                   (org-glance-graph:headline-data-path graph id) id nil "test"
-                   (org-glance-test:org-with-id
-                    "* PLAN Entry" id (if (equal id "radio") "<<<PLAN>>>" "body")) 0))
-                (org-glance-cache:reconcile-inventory graph t))
-              (let ((held (append (org-glance-cache:headlines left)
-                                  (org-glance-cache:headlines right)))
-                    (org-glance-config-after-reload-functions
-                     (list (lambda (graph) (push graph reloads)))))
-                (should (= 4 (length held)))
-                (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
-                           (lambda (graph &optional initial) (when initial (push graph requests)))))
-                  (org-glance-test:write shared
-                   "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}],\"template\":\"* New\"}")
-                  (org-glance-config:refresh left)
-                  (should (equal (org-glance-config:presentation-key left)
-                                 (org-glance-config:presentation-key right)))
-                  (should (= 2 (length reloads)))
-                  (should-not requests)
-                  (cl-letf (((symbol-function 'org-glance-config--publish-peers)
-                             (lambda (&rest _) (ert-fail "An unchanged revision visited peers"))))
-                    (org-glance-config:refresh left))
-                  (should (= 2 (length reloads)))
-                  (should-not requests)
-                  (org-glance-test:write shared "{broken")
-                  (org-glance-config:refresh left)
-                  (should (org-glance-graph:-config-error left))
-                  (should-not (org-glance-graph:-config-error right))
-                  (should (= 2 (length reloads)))
-                  (should-not requests)
-                  (org-glance-test:write shared "{\"format\":1}")
-                  (org-glance-config:refresh left)
-                  (should (= 4 (length reloads)))
-                  (should (= 2 (length requests)))
-                  (should (memq left requests))
-                  (should (memq right requests))
-                  (should (eq unrelated-settings (org-glance-config:current unrelated)))
-                  (should-not (eq (org-glance-graph:-config left) (org-glance-graph:-config right)))
-                  (cl-letf (((symbol-function 'org-glance-config-file:read)
-                             (lambda (&rest _) (ert-fail "A warm point read opened settings"))))
-                    (dolist (graph (list left right))
-                      (should (equal "PLAN Entry" (org-glance-graph:title-or-id graph "plain")))
-                      (should (equal "PLAN" (org-glance-headline-metadata:state
-                                              (org-glance-graph:live-meta graph "radio"))))))
-                  (dolist (metadata held)
-                    (should (equal "PLAN" (org-glance-headline-metadata:state metadata)))))))))))))
+                (should (equal "PLAN Entry" (org-glance-graph:title-or-id graph "plain")))
+                (should (equal "PLAN" (org-glance-headline-metadata:state
+                                        (org-glance-graph:live-meta graph "radio"))))))
+            (dolist (metadata held)
+              (should (equal "PLAN" (org-glance-headline-metadata:state metadata))))))))))
 
 (ert-deftest org-glance-config-test-shared-reload-retries-and-retains-nested-results ()
   "Retry a failed peer and retain the result of a reload from a hook."
   (dolist (scenario '(worker-failure later-revision later-error))
-    (with-temp-directory root
-      (let ((process-environment (copy-sequence process-environment))
-            (org-glance-graph:list (make-hash-table :test #'equal))
-            (shared (expand-file-name "shared.json" root))
-            (failed (eq scenario 'worker-failure)) fired requests)
-        (setenv "GLANCE_CONFIG_FILE" shared)
-        (org-glance-test:write shared "{\"format\":1}")
-        (org-glance-test:with-graph left
-          (org-glance-test:with-graph right
-            (dolist (graph (list left right))
-              (org-glance-cache:reconcile-inventory graph t))
-            (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
-                       (lambda (graph &optional initial)
-                         (when initial
-                           (when (and failed (eq graph right)) (error "Peer scheduling failed"))
-                           (push graph requests)))))
-              (let ((org-glance-config-after-reload-functions
-                     (list (lambda (graph)
-                             (when (and (not fired)
-                                        (or (and (eq scenario 'later-revision) (eq graph left))
-                                            (and (eq scenario 'later-error) (eq graph right))))
-                               (setq fired t)
-                               (org-glance-test:write shared
-                                (if (eq scenario 'later-error) "{broken"
-                                  "{\"format\":1,\"template\":\"* Later\"}"))
-                               (org-glance-config:refresh right))))))
-                (org-glance-test:write shared
-                 "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
-                (should (eq (org-glance-config:refresh left) (org-glance-config:current left)))
-                (pcase scenario
-                  ('worker-failure
-                   (should (org-glance-graph:-config-error right))
-                   (setq failed nil)
-                   (org-glance-config:refresh left)
-                   (should (= 2 (length requests)))
-                   (should-not (org-glance-graph:-config-error right)))
-                  ('later-error
-                   (should fired)
-                   (should (org-glance-graph:-config-error right)))
-                  ('later-revision
-                   (should fired)
-                   (should (equal "* Later"
-                                  (org-glance-settings:template (org-glance-config:current left))))))
-                (should (equal (org-glance-config-file:revision (org-glance-config:snapshot left))
-                               (org-glance-config-file:revision (org-glance-config:snapshot right))))))))))))
+    (let ((org-glance-configuration nil)
+          (org-glance-graph:list (make-hash-table :test #'equal))
+          (failed (eq scenario 'worker-failure)) fired requests)
+      (org-glance-test:with-graph left
+        (org-glance-test:with-graph right
+          (dolist (graph (list left right))
+            (org-glance-cache:reconcile-inventory graph t))
+          (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                     (lambda (graph &optional initial)
+                       (when initial
+                         (when (and failed (eq graph right)) (error "Peer scheduling failed"))
+                         (push graph requests)))))
+            (let ((org-glance-config-after-reload-functions
+                   (list (lambda (graph)
+                           (when (and (not fired)
+                                      (or (and (eq scenario 'later-revision) (eq graph left))
+                                          (and (eq scenario 'later-error) (eq graph right))))
+                             (setq fired t)
+                             (setq org-glance-configuration
+                                   (if (eq scenario 'later-error)
+                                       '(("tree" . []))
+                                     '(("template" . "* Later"))))
+                             (org-glance-config:refresh right))))))
+              (setq org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
+              (should (eq (org-glance-config:refresh left) (org-glance-config:current left)))
+              (pcase scenario
+                ('worker-failure
+                 (should (org-glance-graph:-config-error right))
+                 (setq failed nil)
+                 (org-glance-config:refresh left)
+                 (should (= 2 (length requests)))
+                 (should-not (org-glance-graph:-config-error right)))
+                ('later-error
+                 (should fired)
+                 (should (org-glance-graph:-config-error right)))
+                ('later-revision
+                 (should fired)
+                 (should (equal "* Later"
+                                (org-glance-settings:template (org-glance-config:current left))))))
+              (should (equal (org-glance-config-state:revision (org-glance-config:snapshot left))
+                             (org-glance-config-state:revision (org-glance-config:snapshot right)))))))))))
 
 (ert-deftest org-glance-config-test-shared-retry-reporting ()
   "Deduplicate unchanged scheduling errors and clear them on valid recovery."
   (dolist (scenario '(direct peer revert))
-    (with-temp-directory root
-      (let ((process-environment (copy-sequence process-environment))
-            (org-glance-graph:list (make-hash-table :test #'equal))
-            (shared (expand-file-name "shared.json" root))
-            (initial "{\"format\":1}")
-            (fail t) (attempts 0) warnings)
-        (setenv "GLANCE_CONFIG_FILE" shared)
-        (org-glance-test:write shared initial)
-        (org-glance-test:with-graph left
-          (org-glance-test:with-graph right
-            (dolist (graph (list left right))
-              (org-glance-cache:reconcile-inventory graph t))
-            (let* ((target (if (eq scenario 'direct) left right))
-                   (held (org-glance-graph:-config target)))
-              (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
-                         (lambda (graph &optional initial)
-                           (when (and initial (eq graph target))
-                             (cl-incf attempts)
-                             (when fail (error "Scheduling failed")))))
-                        ((symbol-function 'display-warning)
-                         (lambda (_ message &rest _) (push message warnings))))
-                (org-glance-test:write shared
-                 "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+    (let ((org-glance-configuration nil)
+          (org-glance-graph:list (make-hash-table :test #'equal))
+          (fail t) (attempts 0) warnings)
+      (org-glance-test:with-graph left
+        (org-glance-test:with-graph right
+          (dolist (graph (list left right))
+            (org-glance-cache:reconcile-inventory graph t))
+          (let* ((target (if (eq scenario 'direct) left right))
+                 (held (org-glance-graph:-config target)))
+            (cl-letf (((symbol-function 'org-glance-cache:refresh-async)
+                       (lambda (graph &optional initial)
+                         (when (and initial (eq graph target))
+                           (cl-incf attempts)
+                           (when fail (error "Scheduling failed")))))
+                      ((symbol-function 'display-warning)
+                       (lambda (_ message &rest _) (push message warnings))))
+              (setq org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
+              (org-glance-config:refresh left)
+              (should (org-glance-graph:-config-error target))
+              (should (= 1 (length warnings)))
+              (if (eq scenario 'revert)
+                  (setq org-glance-configuration nil)
                 (org-glance-config:refresh left)
-                (should (org-glance-graph:-config-error target))
-                (should (= 1 (length warnings)))
-                (if (eq scenario 'revert)
-                    (org-glance-test:write shared initial)
-                  (org-glance-config:refresh left)
-                  (should (= 2 attempts))
-                  (should (= 1 (length warnings))))
-                (setq fail nil)
-                (org-glance-config:refresh left)
-                (should-not (org-glance-graph:-config-error target))
-                (when (eq scenario 'revert)
-                  (should (= 1 attempts))
-                  (should (eq held (org-glance-graph:-config target))))
-                (should (equal (org-glance-config:cache-key left)
-                               (org-glance-config:cache-key right)))))))))))
+                (should (= 2 attempts))
+                (should (= 1 (length warnings))))
+              (setq fail nil)
+              (org-glance-config:refresh left)
+              (should-not (org-glance-graph:-config-error target))
+              (when (eq scenario 'revert)
+                (should (= 1 attempts))
+                (should (eq held (org-glance-graph:-config target))))
+              (should (equal (org-glance-config:cache-key left)
+                             (org-glance-config:cache-key right))))))))))
 
-(ert-deftest org-glance-config-test-publication-rejects-changed-json-revision ()
+(ert-deftest org-glance-config-test-publication-rejects-changed-native-revision ()
   (org-glance-test:with-graph graph
     (org-glance-test:publish-config graph "{\"format\":1}")
     (org-glance-cache:reconcile-inventory graph t)
     (let ((org-glance-cache--recovery-publication-hook
            (lambda ()
-             (org-glance-test:write (org-glance-config-file:path dir)
-              "{\"format\":1,\"tree\":{\"inboxTag\":\"changed\"}}"))))
+             (setq org-glance-configuration (org-glance-test:config-value "{\"format\":1,\"tree\":{\"inboxTag\":\"changed\"}}")))))
       (should-error (org-glance-cache:reconcile-inventory graph t)))
     (should (org-glance-cache--configuration-current-p graph))
     (org-glance-config:refresh graph)
@@ -636,11 +661,11 @@
     (org-glance-test:publish-config graph "{\"format\":1}")
     (let ((before (org-glance-config:current graph)))
       (cl-letf (((symbol-function 'org-glance-config:decode)
-                 (lambda (&rest _) (ert-fail "Unchanged JSON decoded again"))))
+                 (lambda (&rest _) (ert-fail "Unchanged settings decoded again"))))
         (should (eq before (org-glance-config:refresh graph)))
         (should-not (org-glance-graph:-config-error graph))))))
 
-(ert-deftest org-glance-config-test-notifications-remain-local-and-capture-uses-json ()
+(ert-deftest org-glance-config-test-notifications-remain-local-and-capture-uses-settings ()
   (org-glance-test:with-graph graph
     (org-glance-test:publish-config graph
      "{\"format\":1,\"template\":\"* PLAN %TITLE% :%TAGS%:\\n#+begin_src org\\n#+TODO: FAKE | FALSE\\n#+end_src\",\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
@@ -842,9 +867,9 @@
         (org-glance--discard-buffer buffer)))))
 
 (defun org-glance-config-test--settings (text)
-  "Decode UTF-8 JSON TEXT into typed settings."
+  "Decode fixture TEXT into typed settings."
   (org-glance-config:decode
-   (org-glance-config-file:decode (encode-coding-string text 'utf-8-unix))))
+   (org-glance-config-state:from-alist (org-glance-test:config-value text))))
 
 (defun org-glance-config-test--snapshot (graph id source)
   "Publish SOURCE as ID's immutable Snapshot in GRAPH and reconcile it."
@@ -880,7 +905,7 @@
 
 (ert-deftest org-glance-config-test-resolves-todo-meaning-once-per-context ()
   "Resolve TODO meaning once for native keywords and each Overview row context."
-  (let* ((settings (org-glance-config:decode (org-glance-config-file:decode "{\"format\":1}")))
+  (let* ((settings (org-glance-config:decode (org-glance-config-state:from-alist nil)))
          (done (make-org-glance-headline-metadata :id "done" :state "DONE" :tags []))
          (todo (make-org-glance-headline-metadata :id "todo" :state "TODO" :tags []))
          (resolve (symbol-function 'org-glance-config:keywords))
@@ -1049,7 +1074,7 @@
                           (when serial (org-glance-test-overview-wait root "old-finished")))
                         (let ((buffer (generate-new-buffer " *overview-peer*")))
                           (push buffer buffers)
-                          (push (make-process :name "overview-peer" :buffer buffer :noquery t
+                          (push (org-glance--make-worker-process (org-glance-config:snapshot graph) :name "overview-peer" :buffer buffer :noquery t
                                               :command (let ((load-path
                                                               (cons (expand-file-name "test/fixtures" default-directory)
                                                                     load-path)))
@@ -1114,7 +1139,7 @@
 					   (receipt (f-read-text spec 'utf-8))
 					   (buffer (generate-new-buffer " *interrupted-overview*"))
 					   (load-path (cons (expand-file-name "test/fixtures" default-directory) load-path))
-					   (process (make-process :name "interrupted-overview" :buffer buffer :noquery t
+					   (process (org-glance--make-worker-process (org-glance-config:snapshot graph) :name "interrupted-overview" :buffer buffer :noquery t
 								  :command (org-glance--batch-worker-command
 									    'org-glance-test-overview-interrupt-peer
 									    (list root filter kind)))))
@@ -1124,7 +1149,9 @@
 					    (delete-process process)
 					    (should (equal receipt (f-read-text spec 'utf-8)))
 					    (should (equal bytes (f-read-text held 'utf-8)))
-					    (org-glance-config:refresh graph)
+					    (if (eq kind 'presentation)
+                                                (org-glance-test-overview-change graph kind)
+                                              (org-glance-config:refresh graph))
 					    (let ((file (org-glance-overview:cached-file graph filter)))
 					      (should (string-search (if (eq kind 'presentation) "PLAN(q)" "Updated")
 								     (f-read-text file 'utf-8)))
@@ -1139,8 +1166,8 @@
       (insert-file-contents path)
       (dolist (entry (append (json-parse-buffer :null-object :null :false-object :false) nil))
         (ert-info ((gethash "name" entry))
-          (let ((snapshot (org-glance-config-file:decode
-                           (org-glance-config-file--serialize (gethash "config" entry)))))
+          (let ((snapshot (org-glance-config-state:from-alist
+                           (org-glance-test:config-value (gethash "config" entry)))))
             (if (eq t (gethash "invalid" entry))
                 (should-error (org-glance-config:decode snapshot) :type 'org-glance-config-error)
               (let* ((settings (org-glance-config:decode snapshot))
@@ -1217,14 +1244,15 @@
       (should (equal before (org-glance-config:keywords settings nil '("book")))))))
 
 (ert-deftest org-glance-config-test-unknown-fields-are-diagnosed-and-retained ()
-  (let* ((snapshot (org-glance-config-file:decode
-                    "{\"format\":1,\"futureSetting\":{\"keep\":true},\"clients\":{\"other\":{\"value\":17}}}"))
-         (before (org-glance-config-file--serialize (org-glance-config-file:object snapshot)))
+  (let* ((snapshot (org-glance-config-state:from-alist
+                    '(("futureSetting" . (("keep" . t)))
+                      ("clients" . (("other" . (("value" . 17))))))))
+         (before (json-serialize (org-glance-config-state:object snapshot)))
          (settings (org-glance-config:decode snapshot)))
     (should (equal (list (concat org-glance-config--unknown-setting-prefix "futureSetting"))
                    (org-glance-settings:diagnostics settings)))
     (org-glance-config:fingerprints settings)
-    (should (equal before (org-glance-config-file--serialize (org-glance-config-file:object snapshot))))))
+    (should (equal before (json-serialize (org-glance-config-state:object snapshot))))))
 
 (ert-deftest org-glance-config-test-overview-refuses-incompatible-scopes ()
   (let* ((settings (org-glance-config-test--settings

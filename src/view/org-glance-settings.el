@@ -1,4 +1,4 @@
-;;; org-glance-settings.el --- Shared JSON settings tables -*- lexical-binding: t -*-
+;;; org-glance-settings.el --- Workflow settings tables -*- lexical-binding: t -*-
 
 (require 'org-glance-config)
 (require 'org-glance-view)
@@ -19,13 +19,13 @@
     value))
 
 (defun org-glance-settings--copy (value)
-  "Copy a decoded JSON VALUE."
+  "Copy a workflow VALUE."
   (json-parse-string (json-serialize value :null-object :null :false-object :false)
                      :null-object :null :false-object :false))
 
 (defun org-glance-settings--scope (snapshot tag)
   "Return SNAPSHOT's known overrides for TAG, nil for system."
-  (let* ((object (org-glance-config-file:object snapshot))
+  (let* ((object (org-glance-config-state:object snapshot))
          (entry (if tag
                     (cdr (cl-find tag (org-glance-config--pairs (or (gethash "tags" object)
                                                                   (make-hash-table :test 'equal)))
@@ -39,17 +39,17 @@
 
 (defun org-glance-settings--observe (graph tag)
   "Prepare a validated settings draft for GRAPH and TAG."
-  (let ((snapshot (org-glance-config-file:read (org-glance-graph:directory graph))))
+  (let ((snapshot (org-glance-config-state:read (org-glance-graph:directory graph))))
     (org-glance-config:decode snapshot)
     (let ((base (org-glance-settings--scope snapshot tag)))
       (org-glance-settings--draft :graph graph :tag tag
-                                 :revision (org-glance-config-file:revision snapshot)
+                                 :revision (org-glance-config-state:revision snapshot)
                                  :base base :values (org-glance-settings--copy base)))))
 
 (defun org-glance-settings--dirty (session)
   "Whether SESSION has an unacknowledged draft or failed live apply."
   (or (org-glance-settings-draft-error session)
-      (not (org-glance-config-file--equal (org-glance-settings-draft-base session)
+      (not (org-glance-config-state--equal (org-glance-settings-draft-base session)
                                          (org-glance-settings-draft-values session)))))
 
 (defun org-glance-settings--lines (text)
@@ -124,9 +124,8 @@
               (cons 'applies (if (org-glance-settings-draft-tag session)
                                 (concat "tag:" (org-glance-settings-draft-tag session)) "whole tree"))
               (cons 'source (if (eq value :missing) org-glance-settings--inherited-label
-                              (concat (org-glance-config-file:path
-                                       (org-glance-graph:directory (org-glance-settings-draft-graph session)))
-                                      "#/" (when (org-glance-settings-draft-tag session)
+                              (concat "org-glance-configuration/"
+                                      (when (org-glance-settings-draft-tag session)
                                               (concat "tags/" (org-glance-settings-draft-tag session) "/")) field)))
               (cons 'state state))))
          (org-glance-config:workflow-fields (org-glance-settings-draft-tag session)))
@@ -308,7 +307,7 @@
                       (org-glance-settings-draft-graph session) (org-glance-settings-draft-tag session)
                       (org-glance-settings-draft-values session)
                       :expected (org-glance-settings-draft-revision session))))
-          (setf (org-glance-settings-draft-revision session) (org-glance-config-file:revision saved))
+          (setf (org-glance-settings-draft-revision session) (org-glance-config-state:revision saved))
           (org-glance-config:refresh (org-glance-settings-draft-graph session))
           (when-let* ((failure (org-glance-graph:-config-error (org-glance-settings-draft-graph session))))
             (user-error "Settings saved; live application failed: %s" failure))
@@ -316,7 +315,7 @@
                 (org-glance-settings--copy (org-glance-settings-draft-values session))
                 (org-glance-settings-draft-error session) nil)
           (org-glance-settings--fill)
-          (message "Settings saved"))
+          (message (if custom-file "Settings saved" "Settings applied for this session")))
       (error
        (setf (org-glance-settings-draft-error session) (error-message-string err))
        (org-glance-settings--fill)
@@ -335,9 +334,9 @@
       (let* ((before (gethash field (org-glance-settings-draft-base old) :missing))
              (draft (gethash field (org-glance-settings-draft-values old) :missing))
              (current (gethash field values :missing)))
-        (unless (org-glance-config-file--equal before draft)
-          (when (or (org-glance-config-file--equal before current)
-                    (org-glance-config-file--equal draft current)
+        (unless (org-glance-config-state--equal before draft)
+          (when (or (org-glance-config-state--equal before current)
+                    (org-glance-config-state--equal draft current)
                     (equal org-glance-settings--draft-label
                            (org-glance-settings--choose
                             (format "%s changed concurrently; keep: " field)
@@ -370,7 +369,7 @@
 (defconst org-glance-settings--graph-prefix-length 12)
 
 (defun org-glance-settings:visit (graph &optional tag)
-  "Open GRAPH's JSON settings for TAG, nil for system, retaining existing drafts."
+  "Open GRAPH's settings for TAG, nil for system, retaining existing drafts."
   (when tag
     (unless (org-glance-config--tag tag) (user-error "Invalid settings tag"))
     (setq tag (org-glance-config--tag-name tag)))

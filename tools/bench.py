@@ -50,7 +50,8 @@ def prepare(destination: Path, revision: str | None = None) -> list[str]:
                     shutil.copyfile(source, target)
     test = destination / 'test'
     test.mkdir(exist_ok=True)
-    for source in [*ROOT.glob('test/bench*.el'), ROOT / 'test/test-helpers.el']:
+    for source in [*ROOT.glob('test/bench*.el'), ROOT / 'test/test-helpers.el',
+                   ROOT / 'test/test-config-env.el']:
         shutil.copyfile(source, test / source.name)
     paths = [destination, destination / 'src/data', destination / 'src/view', test]
     emacs = ['eask', 'emacs', '--batch']

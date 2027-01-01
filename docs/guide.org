@@ -92,7 +92,7 @@ Act on the row/heading at point without opening anything:
 Press =C= to edit a tag's TODO cycles and capture template. Overview and
 table views select the sole filter tag when available. Otherwise, as in
 the transient, choose a tag at the prompt. System and tag settings come
-from the selected JSON file. See
+from =org-glance-configuration=. See
 [[file:settings.org][Settings sources and precedence]] for table layout scopes and Org context.
 
 ** Edit a headline
@@ -276,6 +276,7 @@ Press =l= or =C-c h= in Material to open a past occurrence read-only.
 | Variable                              | Default                       |                                                                                            |
 |---------------------------------------+-------------------------------+--------------------------------------------------------------------------------------------|
 | =org-glance-directory=                  | =org-directory=                 | root of the managed content (store lives in =.org-glance/=)                                  |
+| =org-glance-configuration=              | =nil=                           | string-keyed Lisp alists for graph-wide settings, workflows and layouts                       |
 | =org-glance-overview-default-view=      | =org-glance-table=              | what =o= opens; =org-glance-overview= for org-text                                             |
 | =org-glance-filter-spec=                | active, -archived, -commented | ambient filter every view starts from (=nil= = everything)                                   |
 | =org-glance-view-fill-frame=            | =t=                             | views take the whole frame; =nil= keeps your windows                                         |
@@ -386,9 +387,8 @@ Layout 1 describes the existing Glance-compatible MANIFEST, event and WAL
 formats. Older Glance writers can continue producing those same formats;
 future canonical format migrations must quiesce active writers and require
 version guards in every writer before any format version increases. Portable
-checkpoint inventories include =SCHEMA= and graph-local configuration. A
-shared user configuration outside the graph is bound by its content hash, so
-it can live at a different path on the machine that loads the checkpoint.
+checkpoint inventories include =SCHEMA=. The projection contract binds the
+native settings snapshot revision and the relevant Org settings directly.
 Checkpoints bind the store and cache versions separately.
 
 ** Prepare a stopped legacy store copy
@@ -514,10 +514,10 @@ Conventions, invariants and the build/test commands: [[file:../AGENTS.md][AGENTS
 
 Design wiki, including the local-development setup: [[file:index.org][index.org]].
 
-* Shared JSON table layouts
+* Table layouts
 
-Tables use the [[file:settings.org::*Startup and file selection][selected JSON file]]. Column commands and =C-c C-c=
-use the relevant collections under =clients.orgGlance=.
+Tables use [[file:settings.org::*Startup and settings selection][org-glance-configuration]].
+Column commands and =C-c C-c= use the collections under =clients.orgGlance=.
 
 =tableColumns= maps tag scopes to custom ={property, header}= columns and a
 =hidden= array of built-in column keys. =tableViews= maps filter identities to
@@ -525,27 +525,22 @@ ordered column keys and sort records with =column=, =direction= (=asc=/=desc=),
 and =nulls= (=first=/=last=). =tableRefs= retains scoped columns, hidden keys,
 order, sort and an =applied= timestamp. Title stays mandatory.
 
-Each table pins the revision it opened. If another client saves settings, a
-stale layout save reports a conflict and retains the visible draft. Reopen the
-table to observe peer settings before applying a fresh edit. Explicit apply
-reports busy writers. Automatic saves retain their previous save baseline on
-failure and can retry. Unknown settings and peer-client fields survive writes.
-Nested extensions follow surviving property/column identities through edits and
-reordering. Duplicate identities are refused, and unchanged records retain
-exact bytes. Reference layouts still save only through explicit =C-c C-c= with
-a chosen scope.
+Each table pins the revision it opened. An intervening Emacs settings edit
+makes a stale layout save report a conflict and retain the visible draft.
+Reopen the table to observe current settings before applying a fresh edit.
+Automatic saves retain their previous save baseline on failure and can retry.
+Nested extensions follow surviving property and column identities through
+edits and reordering. Duplicate identities are refused. Unchanged values
+need no save. Reference layouts save through explicit =C-c C-c= with a
+chosen scope.
 
-Without a selected user file, embedded callers can use tree JSON or legacy ELD.
-Once JSON is active, open legacy tables refuse stale ELD writes. Activation
-neither imports nor deletes ELD files. See [[file:settings.org::*Older trees and migration][Older trees and migration]].
-
-* Shared JSON Settings tables
+* Settings tables
 
 Open system Settings with =M-x org-glance-settings= or tag Settings with
 =C= in the transient. The six columns are Setting, Value, Area, Applies to,
 Source and State. Reopening a scope restores its draft after checking the
 scope and canonical tree. System settings and the tag named =system= have
-separate buffers. Opening Settings never imports legacy files.
+separate buffers.
 
 - System and tag Settings both offer TODO cycles and Capture template.
   Open either child table and use =+= or the final row to add an item,
@@ -561,18 +556,17 @@ separate buffers. Opening Settings never imports legacy files.
 
 =R= removes an override. An empty child table explicitly overrides the
 default. =C-c C-c= or =C-x C-s= saves the entire scope in one transaction
-and preserves other scopes and clients.
+and preserves other scopes in =org-glance-configuration=.
 
 A stale save keeps the draft. Press =g= to reread while keeping nonoverlapping
 edits. Choose =current= or =draft= for each overlap. Cancelling preserves
-the entire original draft. Save again after reconciliation. If Settings reports
-that it saved to disk but live application failed, press =C-c C-c= again to
-retry with the saved revision.
+the entire original draft. Save again after reconciliation. If publication
+succeeds but live application fails, press =C-c C-c= again to retry with
+the saved revision.
 
-Writers reject missing observations, even for an absent file. Workflow
-callers pass =:expected nil= for observed absence. Layout callers keep the
-read snapshot with its nil revision. If another client creates the file
-first, the transaction reports a conflict and preserves that client's bytes.
+Edits apply for the current Emacs session with =custom-file= unset. An
+explicit save also persists through Customize when you configure a separate
+=custom-file=. See [[file:settings.org::*Save, refresh and recover][Save, refresh and recover]].
 
 * Measure interactive latency
 
@@ -722,8 +716,7 @@ outside the transaction when it needs a separate observation. In tests,
 =(org-glance-test:with-sqlite (db path) ...)= opens an independent connection
 and closes it on every exit. The test controls its own transaction boundaries.
 
-Development environment options use =OG_= names: =OG_CONFIG_BENCH=,
+Development environment options include =OG_CONFIG_BENCH=,
 =OG_CONFIG_READ_FIXTURE=, =OG_CONFIG_VECTORS=, =OG_CONFIG_SETTINGS_VECTORS=,
-=OG_TEST_XVFB= and =OG_OVERVIEW_FROZEN=. The =GLANCE_CONFIG_= aliases remain
-accepted by the config fixture adapter for the daemon's existing test targets.
-An enabled configuration timing case skips when its optional fixture is absent.
+=OG_TEST_XVFB= and =OG_OVERVIEW_FROZEN=. Configuration fixtures are test
+inputs. An enabled configuration timing case skips without its fixture.

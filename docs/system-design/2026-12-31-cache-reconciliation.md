@@ -53,7 +53,7 @@ for automatic synchronization. The older session reports the newer process
 and continues to serve committed reads.
 
 On a new graph, `org-glance-init` checks ownership before creating the
-graph directory and selecting the shared configuration.
+graph directory. The graph observes the current Lisp configuration.
 
 An inventory tick in the older Emacs withdraws its own worker's ticket,
 which lets the worker discard unpublished changes at its next checkpoint.

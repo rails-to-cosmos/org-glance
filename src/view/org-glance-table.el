@@ -352,21 +352,21 @@ Prompt for passwords, confirming new ones; plaintext cannot be re-keyed."
 ;;; Per-view persistence
 
 (defvar org-glance-table--reading-source nil
-  "Graph and JSON observation shared while constructing a table.")
+  "Graph and observation shared while constructing a table.")
 
 (defvar-local org-glance-table--settings-source nil
-  "Graph and JSON observation against which this table edits layouts.")
+  "Graph and observation against which this table edits layouts.")
 
 (defun org-glance-table--observe-settings (graph)
-  "Observe GRAPH's configuration, refusing an invalid first JSON activation."
+  "Observe GRAPH's configuration, refusing an invalid first activation."
   (org-glance-config:refresh graph)
   (let ((snapshot (org-glance-config:snapshot graph)))
     (when (and (null snapshot) (org-glance-graph:-config-error graph))
       (user-error "%s" (org-glance-graph:-config-error graph)))
     snapshot))
 
-(defun org-glance-table--json-snapshot (graph)
-  "Return GRAPH's observed JSON snapshot for the current layout operation."
+(defun org-glance-table--settings-snapshot (graph)
+  "Return GRAPH's observed snapshot for the current layout operation."
   (cond
    ((eq graph (car-safe org-glance-table--reading-source))
     (cdr org-glance-table--reading-source))
@@ -375,37 +375,36 @@ Prompt for passwords, confirming new ones; plaintext cannot be re-keyed."
    (t (org-glance-table--observe-settings graph))))
 
 (cl-defun org-glance-table--layout-read (graph &key section)
-  "Read GRAPH's layout SECTION from its observed JSON settings."
+  "Read GRAPH's layout SECTION from its observed settings."
   (org-glance-table-config:entries
-   (org-glance-table--json-snapshot graph) :section section))
+   (org-glance-table--settings-snapshot graph) :section section))
 
 (defconst org-glance-table--layout-application-error-format
-  "JSON saved at %s; live application failed: %s")
+  "Layout saved at %s; live application failed: %s")
 
 (cl-defun org-glance-table--layout-application-error-message (&key revision reason)
   "Describe why saved REVISION could not be applied, given REASON."
   (format-message org-glance-table--layout-application-error-format revision reason))
 
-(defun org-glance-table--write-json-layout (graph edits)
+(defun org-glance-table--write-layout (graph edits)
   "Commit GRAPH's layout EDITS and retain their exact saved observation."
-  (let* ((receipt (org-glance-table-config--write
-                   (org-glance-graph:directory graph)
-                   (org-glance-table--json-snapshot graph) edits))
-         (saved (car receipt)))
+  (let ((saved (org-glance-table-config:write
+                (org-glance-graph:directory graph)
+                :snapshot (org-glance-table--settings-snapshot graph) :edits edits)))
     (when (eq graph (car-safe org-glance-table--settings-source))
       (setq org-glance-table--settings-source (cons graph saved)))
     (when (eq graph (car-safe org-glance-table--reading-source))
       (setq org-glance-table--reading-source (cons graph saved)))
-    (org-glance-config:refresh graph receipt)
+    (org-glance-config:refresh graph saved)
     (when (org-glance-graph:-config-error graph)
       (user-error "%s" (org-glance-table--layout-application-error-message
-                        :revision (org-glance-config-file:revision saved)
+                        :revision (org-glance-config-state:revision saved)
                         :reason (org-glance-graph:-config-error graph))))
     saved))
 
 (cl-defun org-glance-table--layout-write (graph &key section key value)
-  "Write GRAPH's JSON layout SECTION/KEY to VALUE."
-  (org-glance-table--write-json-layout graph (list (list section key value))))
+  "Write GRAPH's layout SECTION/KEY to VALUE."
+  (org-glance-table--write-layout graph (list (list section key value))))
 
 
 
@@ -467,7 +466,7 @@ view saves on the spot; a transient one saves nothing (invariant
         (cond
          ((not (org-glance-filter:transient? org-glance-table--spec))
           (org-glance--with-demoted-errors "org-glance: table config save failed: %S"
-            (org-glance-table--save-json-layout org-glance-view--graph layout)))
+            (org-glance-table--save-layout org-glance-view--graph layout)))
          (org-glance-table--context
           (setq org-glance-table--config-snapshot cur)
           (message "Layout modified — C-c C-c to apply it to a scope")))))))
@@ -636,7 +635,7 @@ Runs on `table-view-schema-changed-hook'; transient views skip (invariant 17)."
   (when (and org-glance-view--graph
              (not (org-glance-filter:transient? org-glance-table--spec)))
     (org-glance--with-demoted-errors "org-glance: table schema save failed: %S"
-      (org-glance-table--save-json-layout org-glance-view--graph))))
+      (org-glance-table--save-layout org-glance-view--graph))))
 
 ;;; Scoped reference layouts (invariants 17-18)
 
@@ -710,14 +709,14 @@ the view (`Relation' counts in a relation view), `:order' every live key,
           :order live-keys
           :sort (plist-get layout :sort))))
 
-(defun org-glance-table--save-json-layout (graph &optional layout)
-  "Save GRAPH's LAYOUT or current layout in one JSON transaction."
+(defun org-glance-table--save-layout (graph &optional layout)
+  "Save GRAPH's LAYOUT or current layout in one settings update."
   (let* ((layout (or layout (table-view-layout)))
          (snapshot (org-glance-table--layout-snapshot layout))
          (columns (plist-get snapshot :columns))
          (hidden (plist-get snapshot :hidden))
          (config (org-glance-table--current-config layout)))
-    (org-glance-table--write-json-layout
+    (org-glance-table--write-layout
      graph (list (list "tableColumns" (org-glance-table--schema-key org-glance-table--spec)
                        (and (or columns hidden) (list :columns columns :hidden hidden)))
                  (list "tableViews" (org-glance-filter:identity org-glance-table--spec) config)))
@@ -734,7 +733,7 @@ persistent view saves config and schema now; other views signal `user-error'."
    ((org-glance-filter:transient? org-glance-table--spec)
     (user-error "This view's layout cannot be persisted"))
    (t
-    (org-glance-table--save-json-layout org-glance-view--graph)
+    (org-glance-table--save-layout org-glance-view--graph)
     (message "Layout saved for %s"
              (org-glance-filter:describe org-glance-table--spec)))))
 

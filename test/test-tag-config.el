@@ -1,4 +1,4 @@
-;;; test-tag-config.el --- Shared JSON tag settings -*- lexical-binding: t -*-
+;;; test-tag-config.el --- Native tag settings -*- lexical-binding: t -*-
 (require 'test-helpers)
 
 (cl-defmacro org-glance-test:with-tag-config (target configs &rest body)
@@ -8,8 +8,8 @@
      (let* ((org-glance-graph (or ,target (org-glance-graph config-root)))
             (root (org-glance-graph:directory org-glance-graph))
             (snapshot (org-glance-config:snapshot org-glance-graph)))
-       (org-glance-config-file:write
-        root :expected (org-glance-config-file:revision snapshot)
+       (org-glance-config-state:write
+        root :expected (org-glance-config-state:revision snapshot)
         :change (lambda (object)
                   (let ((tags (make-hash-table :test 'equal)))
                     (dolist (entry ,configs)
@@ -36,7 +36,7 @@
     (should (string= "* Hi%?  :task:" (org-glance-capture:template 'task "Hi")))))
 
 (ert-deftest org-glance-test:tag-config-resolve ()
-  "A per-tag file resolves to a struct; an unknown tag resolves to nil."
+  "Resolve configured tags to structs and unknown tags to nil."
   (org-glance-test:with-tag-config nil (org-glance-test:one-config "book" org-glance-test:book-config)
     (let ((config (org-glance-tag-config:resolve org-glance-graph 'book)))
       (should (org-glance-tag-config? config))
@@ -187,7 +187,7 @@
                                 (org-glance-graph:live-meta graph "review-1")))))))
 
 (ert-deftest org-glance-test:tag-config-system-edit-refreshes-overview ()
-  "A shared JSON edit invalidates a cached Overview at runtime."
+  "Invalidate a cached Overview after a native settings edit."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "work" "* TODO Work :wrike:"))
     (let ((filter '(:tags ("wrike"))))

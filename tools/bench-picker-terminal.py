@@ -227,8 +227,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="org-glance-picker-") as temporary:
         home = Path(temporary)
         env = dict(os.environ, HOME=temporary, TERM="vt100",
-                   XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
-                   GLANCE_CONFIG_FILE=str(home / "config.json"))
+                   XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"))
         for key in list(env):
             if key == "EMACSLOADPATH" or key.startswith("GIT_"):
                 del env[key]
@@ -244,7 +243,8 @@ def main() -> None:
         shutil.copyfile(ROOT / "org-glance.el", checkout / "org-glance.el")
         test = checkout / "test"
         test.mkdir()
-        for name in ("bench-common.el", "bench-graph.el", "bench-picker-terminal.el", "test-helpers.el"):
+        for name in ("bench-common.el", "bench-graph.el", "bench-picker-terminal.el",
+                     "test-helpers.el", "test-config-env.el"):
             shutil.copyfile(ROOT / "test" / name, test / name)
         dependencies = [path for path in sorted(packages.iterdir())
                         if path.is_dir() and path.name != "archives"]

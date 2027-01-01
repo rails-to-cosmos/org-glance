@@ -1,17 +1,15 @@
-;;; org-glance-config.el --- Typed shared settings -*- lexical-binding: t -*-
+;;; org-glance-config.el --- Typed org-glance settings -*- lexical-binding: t -*-
 
-(require 'org-glance-config-file)
+(require 'json)
+(require 'org-glance-config-state)
 (require 'org-glance-tag-config)
 
-(declare-function org-glance-config-migrate:import "org-glance-config-migrate")
 (declare-function org-glance-cache--configuration-current-p "org-glance-cache")
 (declare-function org-glance-cache:refresh-async "org-glance-cache" (graph &optional initial))
 (defvar org-glance-cache--refresh-trigger)
 
-(defvar org-glance-config--migration-offered (make-hash-table :test 'equal)
-  "Directories already offered retired settings migration this session.")
-
 (defconst org-glance-config--default-history-depth 10)
+(defconst org-glance-config--max-depth #x7fffffffffffffff)
 (defconst org-glance-config--default-retention-depth 10)
 (defconst org-glance-config--retention-depth-key "headlineRetentionDepth")
 
@@ -41,7 +39,7 @@
   (signal 'org-glance-config-error (list message)))
 
 (defun org-glance-config--object (value)
-  "Require a JSON object VALUE."
+  "Require an internal settings object VALUE."
   (unless (hash-table-p value) (org-glance-config--error "Expected a settings object"))
   value)
 
@@ -289,8 +287,8 @@ NEL, line/paragraph separators and format characters are excluded.")
 (defconst org-glance-config--unknown-setting-prefix "unknown setting: ")
 
 (defun org-glance-config:decode (snapshot)
-  "Decode SNAPSHOT into typed shared settings without observing the filesystem."
-  (let* ((object (org-glance-config-file--envelope (org-glance-config-file:object snapshot)))
+  "Decode SNAPSHOT into typed settings without observing the filesystem."
+  (let* ((object (org-glance-config--object (org-glance-config-state:object snapshot)))
          (cycles (org-glance-config--cycles
                   (org-glance-config--field object "todoCycles" #'vectorp [])))
          (tree (org-glance-config--object
@@ -306,13 +304,13 @@ NEL, line/paragraph separators and format characters are excluded.")
       (puthash "headlineHistoryDepth"
                (org-glance-config--field
                 tree "headlineHistoryDepth"
-                (lambda (v) (and (integerp v) (<= 0 v org-glance-config-file:max-integer)))
+                (lambda (v) (and (integerp v) (<= 0 v org-glance-config--max-depth)))
                 org-glance-config--default-history-depth)
                values)
       (puthash org-glance-config--retention-depth-key
                (org-glance-config--field
                 tree org-glance-config--retention-depth-key
-                (lambda (v) (and (integerp v) (<= 0 v org-glance-config-file:max-integer)))
+                (lambda (v) (and (integerp v) (<= 0 v org-glance-config--max-depth)))
                 org-glance-config--default-retention-depth)
                values)
       (puthash "repositoryAutosync" (org-glance-config--field tree "repositoryAutosync"
@@ -347,7 +345,7 @@ NEL, line/paragraph separators and format characters are excluded.")
                                              :todo (mapconcat (lambda (cycle) (string-join
                                                                                (append (car cycle) '("|") (cdr cycle)) " ")) tag-cycles "\n"))
                       tag-cycles) tags))))
-    (maphash (lambda (key _) (unless (member key '("format" "tree" "todoCycles" "tags" "views"
+    (maphash (lambda (key _) (unless (member key '("tree" "todoCycles" "tags" "views"
                                                    "template" "stateColors" "application" "actions" "datasets" "clients"
                                                    "workflowGraphTags"))
                                (push (concat org-glance-config--unknown-setting-prefix key)
@@ -402,7 +400,7 @@ NEL, line/paragraph separators and format characters are excluded.")
                                             (mapcar decorate (cdr keywords))) " ") "\n")))
 
 (defun org-glance-config--fingerprint (value)
-  "Hash VALUE with Aeson's control escapes; exact file revisions stay separate."
+  "Hash VALUE with Aeson's control escapes; settings revisions stay separate."
   (secure-hash
    'sha256
    (replace-regexp-in-string
@@ -412,7 +410,12 @@ NEL, line/paragraph separators and format characters are excluded.")
             ((equal escape "\\f") "\\u000c")
             ((string-prefix-p "\\u" escape) (downcase escape))
             (t escape)))
-    (substring (org-glance-config-file--serialize value) 0 -1) t t)))
+    (encode-coding-string
+     (condition-case nil
+         (json-serialize value :null-object :null :false-object :false)
+       (wrong-type-argument
+        (let ((json-null :null) (json-false :false))
+          (json-encode value)))) 'utf-8-unix) t t)))
 
 (defun org-glance-config:fingerprints (settings)
   "Return SETTINGS' semantic dependency fingerprints separately from revisions."
@@ -634,13 +637,7 @@ REUSE allows private source parsers to share declaration-free cycles."
 
 (cl-defstruct (org-glance-config--observation
                (:constructor org-glance-config--observe))
-  snapshot settings key presentation path)
-
-(defun org-glance-config--observed-path (observation)
-  "Return OBSERVATION's settings path, including after a source upgrade."
-  (when (and (org-glance-config--observation-p observation)
-             (> (length observation) (cl-struct-slot-offset 'org-glance-config--observation 'path)))
-    (org-glance-config--observation-path observation)))
+  snapshot settings key presentation)
 
 (defvar org-glance-config-after-reload-functions nil
   "Functions called with GRAPH after a valid configuration replacement.")
@@ -665,14 +662,14 @@ REUSE allows private source parsers to share declaration-free cycles."
                       (org-glance-graph:-config ,graph)))))))))
 
 (defun org-glance-config:current (graph)
-  "Return GRAPH's JSON settings, including defaults before first save."
+  "Return GRAPH's observed Lisp settings, including defaults."
   (pcase graph
     ((cl-struct org-glance-graph (-config observation))
      (org-glance-config--observation-value
       graph observation #'org-glance-config--observation-settings))))
 
 (defun org-glance-config:snapshot (graph)
-  "Return GRAPH's observed JSON write snapshot, including absent revision."
+  "Return GRAPH's observed settings snapshot for writes."
   (org-glance-config--observation-value
    graph (org-glance-graph:-config graph) #'org-glance-config--observation-snapshot))
 
@@ -686,54 +683,31 @@ REUSE allows private source parsers to share declaration-free cycles."
   (org-glance-config--observation-value
    graph (org-glance-graph:-config graph) #'org-glance-config--observation-presentation))
 
-(defun org-glance-config--prepare (snapshot path &optional validated)
-  "Prepare SNAPSHOT from PATH, reusing compatible VALIDATED settings."
-  (let* ((settings (if (org-glance-config--compatible-settings-p validated)
-                       validated
-                     (org-glance-config:decode snapshot)))
+(defun org-glance-config--validated (snapshot)
+  "Return the typed settings of SNAPSHOT, validating a new value once."
+  (let ((cached (org-glance-config-state:validated snapshot)))
+    (if (org-glance-config--compatible-settings-p cached)
+        cached
+      (setf (org-glance-config-state:validated snapshot)
+            (org-glance-config:decode snapshot)))))
+
+(defun org-glance-config:worker-snapshot (graph)
+  "Return detached settings for GRAPH's worker, retaining a valid observation."
+  (let ((held (org-glance-config:snapshot graph)))
+    (condition-case err
+        (let ((current (org-glance-config-state:read (org-glance-graph:directory graph) held)))
+          (org-glance-config--validated current)
+          current)
+      (org-glance-config-error (or held (signal (car err) (cdr err)))))))
+
+(defun org-glance-config--prepare (snapshot)
+  "Prepare SNAPSHOT with its typed settings and dependency keys."
+  (let* ((settings (org-glance-config--validated snapshot))
          (fingerprints (org-glance-config:fingerprints settings)))
     (org-glance-config--observe
-     :snapshot snapshot :settings settings :path path
+     :snapshot snapshot :settings settings
      :presentation (nth 3 fingerprints)
      :key (secure-hash 'sha256 (prin1-to-string (cl-subseq fingerprints 0 2))))))
-
-(defun org-glance-config--retired-inputs-p (root)
-  "Return non-nil when ROOT still contains retired settings inputs."
-  (cl-labels ((input-p (path)
-                (or (file-symlink-p path)
-                    (not (file-directory-p path))
-                    (cl-some #'input-p
-                             (directory-files path t directory-files-no-dot-files-regexp)))))
-    (let ((directory (expand-file-name ".org-glance/config" root)))
-      (and (file-directory-p directory) (input-p directory)))))
-
-(defun org-glance-config--offer-migration (root snapshot)
-  "Offer ROOT's retired settings migration once and return a JSON SNAPSHOT.
-Warn and retain SNAPSHOT on decline or batch startup."
-  (if (or (org-glance-config-file:revision snapshot)
-          (not (org-glance-session:current-p root))
-          (gethash root org-glance-config--migration-offered)
-          (not (org-glance-config--retired-inputs-p root)))
-      snapshot
-    (puthash root t org-glance-config--migration-offered)
-    (if (and (not noninteractive)
-             (condition-case nil
-                 (yes-or-no-p
-                  (format "Migrate retired settings in %s to config.json (keep originals)? " root))
-               ((error quit) nil)))
-        (condition-case err
-            (progn
-              (require 'org-glance-config-migrate)
-              (org-glance-config-migrate:import root))
-          (error
-           (display-warning
-            'org-glance
-            (format "Settings migration failed: %s; retired settings ignored"
-                    (error-message-string err)))
-           (org-glance-config-file:read root)))
-      (display-warning
-       'org-glance "Retired settings ignored; using config.json defaults")
-      snapshot)))
 
 (cl-defun org-glance-config--publish (graph next previous &key validated)
   "Publish NEXT in place of PREVIOUS in GRAPH and return its settings.
@@ -777,25 +751,24 @@ any prior reload failure after scheduling succeeds."
     failure))
 
 (defun org-glance-config--publish-peers (graph next)
-  "Publish GRAPH's validated observation NEXT to peers of the same file."
+  "Publish GRAPH's validated observation NEXT to initialized peer graphs."
   (let ((failed (gethash graph org-glance-config--peer-retries))
-        (path (org-glance-config--observation-path next))
-        (revision (org-glance-config-file:revision
+        (revision (org-glance-config-state:revision
                    (org-glance-config--observation-snapshot next))))
     (remhash graph org-glance-config--peer-retries)
     (dolist (entry failed)
       (let* ((peer (car entry)) (previous (org-glance-graph:-config peer)))
         (when (and (eq (cdr entry) (org-glance-graph:-config-error peer))
                    (eq peer (gethash (org-glance-graph:directory peer) org-glance-graph:list))
-                   (equal path (org-glance-config--observed-path previous))
-                   (equal revision (org-glance-config-file:revision
+                   (org-glance-config--observation-p previous)
+                   (equal revision (org-glance-config-state:revision
                                     (org-glance-config--observation-snapshot previous))))
           (setf (org-glance-graph:-config-error peer) nil))))
     (dolist (peer (hash-table-values org-glance-graph:list))
       (let ((previous (org-glance-graph:-config peer)))
         (when (and (not (eq graph peer)) (eq next (org-glance-graph:-config graph))
-                   (equal path (org-glance-config--observed-path previous))
-                   (not (equal revision (org-glance-config-file:revision
+                   (org-glance-config--observation-p previous)
+                   (not (equal revision (org-glance-config-state:revision
                                          (org-glance-config--observation-snapshot previous)))))
           (let ((candidate (copy-org-glance-config--observation next)))
             (condition-case err
@@ -809,31 +782,24 @@ any prior reload failure after scheduling succeeds."
                            (gethash graph org-glance-config--peer-retries)))))))))))))
 
 (defun org-glance-config:refresh (graph &optional saved)
-  "Observe GRAPH's JSON configuration and return its current settings.
+  "Observe GRAPH's Lisp configuration and return its current settings.
 Reload errors retain usable previous settings and warn, or signal.
-SAVED is a private (snapshot . validated-settings) receipt, reused only with
-a compatible layout and a matching exact byte revision."
+Reuse the SAVED snapshot only when its source still matches."
   (let* ((held (org-glance-graph:-config graph))
          (previous (unless (eq held :unread) held))
          (previous-snapshot (and previous (org-glance-config--observation-snapshot previous)))
-         (previous-path (org-glance-config--observed-path previous))
          (compatible (and previous (org-glance-config--compatible-settings-p
                                     (org-glance-config--observation-settings previous))))
          candidate)
     (condition-case err
         (let* ((root (org-glance-graph:directory graph))
-               (path (file-truename (org-glance-config-file:path root)))
-               (snapshot (org-glance-config-file:read root (car saved)))
-               (snapshot (org-glance-config--offer-migration root snapshot))
-               (revision (org-glance-config-file:revision snapshot)))
+               (snapshot (org-glance-config-state:read root (or saved previous-snapshot)))
+               (revision (org-glance-config-state:revision snapshot)))
           (setq candidate
-                (if (and compatible (equal path previous-path)
-                         (equal revision (org-glance-config-file:revision previous-snapshot)))
+                (if (and compatible
+                         (equal revision (org-glance-config-state:revision previous-snapshot)))
                     previous
-                  (org-glance-config--prepare
-                   snapshot path (and saved
-                                      (equal revision (org-glance-config-file:revision (car saved)))
-                                      (cdr saved)))))
+                  (org-glance-config--prepare snapshot)))
           (org-glance-config--publish graph candidate previous :validated t)
           (when (and (or (not (eq candidate previous))
                          (gethash graph org-glance-config--peer-retries))
@@ -846,7 +812,7 @@ a compatible layout and a matching exact byte revision."
            (let ((fallback (if compatible previous
                              (when previous-snapshot
                                (condition-case nil
-                                   (org-glance-config--prepare previous-snapshot previous-path)
+                                   (org-glance-config--prepare previous-snapshot)
                                  (org-glance-config-error nil))))))
              (unless fallback (signal (car err) (cdr err)))
              (org-glance-config--warn-reload graph err)
@@ -858,20 +824,20 @@ a compatible layout and a matching exact byte revision."
   (org-glance-config:current graph)
   (unless (member key org-glance-config--known-tree-fields)
     (org-glance-config--error "Unknown tree setting"))
-  (let ((saved (org-glance-config-file:write
+  (let ((saved (org-glance-config-state:write
                 (org-glance-graph:directory graph) :expected expected
                 :change (lambda (object)
                           (let ((tree (gethash "tree" object)))
-                            (unless tree
-                              (setq tree (make-hash-table :test 'equal))
-                              (puthash "tree" tree object))
-                            (if (eq value :reset) (remhash key tree) (puthash key value tree))
-                            (org-glance-config:decode
-                             (org-glance-config-file--make :object object))
+                            (if (eq value :reset)
+                                (when tree (remhash key tree))
+                              (unless tree
+                                (setq tree (make-hash-table :test 'equal))
+                                (puthash "tree" tree object))
+                              (puthash key value tree))
                             object)))))
-    (org-glance-config:refresh graph)
+    (org-glance-config:refresh graph saved)
     (when (org-glance-graph:-config-error graph)
-      (user-error "JSON saved but live application failed: %s"
+      (user-error "Settings saved but live application failed: %s"
                   (org-glance-graph:-config-error graph)))
     saved))
 
@@ -892,7 +858,7 @@ Return the saved snapshot; the caller applies it and retains its retry receipt."
     (setq tag (org-glance-config--tag-name tag)))
   (org-glance-config--object values)
   (org-glance-config--known values (org-glance-config:workflow-fields tag))
-  (org-glance-config-file:write
+  (org-glance-config-state:write
    (org-glance-graph:directory graph) :expected expected
    :change
    (lambda (object)
@@ -913,20 +879,17 @@ Return the saved snapshot; the caller applies it and retains its retry receipt."
            (when tags (remhash key tags)))
          (if (and tags (> (hash-table-count tags) 0)) (puthash "tags" tags object)
            (remhash "tags" object)))
-       (org-glance-config:decode (org-glance-config-file--make :object object))
        object))))
 
-(defun org-glance-config-set-tree-setting (key json-value)
-  "Set KEY to JSON-VALUE in the current tree's JSON configuration."
+(defun org-glance-config-set-tree-setting (key value)
+  "Set KEY to Lisp VALUE for org-glance, or use :reset to remove it."
   (interactive
    (list (completing-read "Tree setting: " org-glance-config--known-tree-fields nil t)
-         (read-string "JSON value (or reset): ")))
+         (let ((read-circle nil)) (read (read-string "Lisp value (or :reset): ")))))
   (let* ((graph (org-glance-ensure-init))
          (snapshot (org-glance-config:snapshot graph)))
     (org-glance-config:set-tree-setting
-     graph key (if (equal json-value "reset") :reset
-                 (json-parse-string json-value :null-object :null :false-object :false))
-     :expected (and snapshot (org-glance-config-file:revision snapshot)))))
+     graph key value :expected (and snapshot (org-glance-config-state:revision snapshot)))))
 
 (provide 'org-glance-config)
 ;;; org-glance-config.el ends here

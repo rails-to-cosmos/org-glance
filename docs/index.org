@@ -4,12 +4,13 @@ Follow [[file:roadmap.org][the roadmap]] for priorities and progress. The [[file
 tracks planned and completed changes. Use =YYYY-MM-DD-slug.proposed.org=
 until implementation, then rename to =….done.org=. Older proposals use Markdown.
 
-[[file:settings.org][Settings sources and precedence in org-glance and Glance]]
+[[file:settings.org][Native org-glance settings and Glance interop]]
 
 * System design
 
 [[file:system-design/][System design walkthroughs]] explain how implemented features work.
 
+- [[file:system-design/2027-01-01-native-emacs-configuration.md][Configuring org-glance in Emacs Lisp]] covers settings drafts, Custom saves, worker inputs and checkpoint admission.
 - [[file:system-design/2026-12-31-org-glance-status.md][Following maintenance in the status report]]
 - [[file:system-design/2026-12-31-ert-suite-discovery.md][Finding ordinary ERT suites]]
 - [[file:system-design/2026-12-31-cache-reconciliation.md][Retrying incomplete families during cache reconciliation]]
@@ -67,6 +68,8 @@ With =straight.el= (also needs recipes for [[https://github.com/rails-to-cosmos/
 * Done
 
 Newest first.
+
+- [[file:proposals/2027-01-01-native-emacs-configuration.done.org][Use native Emacs configuration]] — independent settings with continued Org interop.
 
 - [[file:proposals/2026-12-31-org-glance-status.done.org][Follow maintenance in org-glance-status]] — live progress, committed diagnostics and recovery actions.
 

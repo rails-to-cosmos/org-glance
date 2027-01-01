@@ -107,8 +107,8 @@ MANIFEST repair before graph open schedules refresh.
    =src/data/org-glance-cache.el:406= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L406][commit 681ff1d]]).
 2. The key hashes TODO cycles, tag cycles and role cycles:
    =src/data/org-glance-config.el:374= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-config.el#L374][commit 681ff1d]]).
-   The shared =config.json= serves Glance, org-glance and every tree, so a
-   Glance Settings save that touches workflow tags or cycles changes the key.
+   At that revision the shared =config.json= served both clients and every
+   tree. A Glance Settings save could change the Emacs key.
 3. The read handler prints the message and repairs synchronously:
    =src/data/org-glance-cache.el:281= ([[https://github.com/rails-to-cosmos/org-glance/blob/681ff1d048fb7f46ac7f5ea4ae41e37ab191d1a5/src/data/org-glance-cache.el#L281][commit 681ff1d]]).
    =--repair-configuration= busy-waits on the background worker with no timeout,
@@ -169,7 +169,7 @@ Start with managed families. Immutable family events and source bytes determine 
 O2 and G2 can proceed independently after shared O1/G1 acceptance. O3 and G3 are prerequisites for the two-way pilot. O4 is a separate parser and query change. Retirement depends on cross-client pilot results, performance budgets and an accepted compatibility cutoff.
 
 ** O4 result on 2026-12-16
-[[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org][Classification and cross-client verification]] delivered the opt-in reader and shared settings invalidation. The Glance service already observes the shared file. org-glance refreshes open trees using that file and publishes each dependent generation independently. Since 1.67.0.0.20261216.0 the reader is enabled by default. Setting =org-glance-cache-classify-on-read= to =nil= retains receipt-free publication. Admission, radio links, older rows and damaged projections still require generation verification. Retain the fingerprint. [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][First-change latency, memory and storage]] document the costs of enabling this path. The change-log rollout stays separate.
+[[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org][Classification and cross-client verification]] delivered the opt-in reader and settings invalidation. Since 1.67.0.0.20261216.0 the reader is enabled by default. Org-glance now refreshes initialized graphs from [[file:2027-01-01-native-emacs-configuration.done.org][native Emacs configuration]] and publishes each dependent cache generation independently. Setting =org-glance-cache-classify-on-read= to =nil= retains receipt-free publication. Admission, radio links, older rows and damaged projections still require generation verification. Retain the fingerprint. [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][First-change latency, memory and storage]] document the costs of enabling this path. The change-log rollout stays separate.
 
 * Existing-store migration gate before O5/G4
 

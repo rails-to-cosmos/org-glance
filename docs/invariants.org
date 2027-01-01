@@ -38,9 +38,8 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
    A portable checkpoint is an explicit immutable release artifact below
    =.org-glance/checkpoints/=. Its descriptor binds the exact authority
    inventory, effective configuration, parser, producer and cache schema.
-   The projection contract binds shared configuration outside the graph by
-   content hash. Sealing checks the observed configuration revision against
-   disk, and hydration rechecks the configuration digest before commit.
+   The projection contract binds the current Lisp settings revision and relevant Org settings directly.
+   Sealing compares the current revision with the observed snapshot. Hydration rechecks the configuration digest before commit.
    Compressed logical tables carry portable rows. Hydration retains admitted local events, reconciles local sources, and restores relations involving local rows. Producer version 2 admits this scope. Pinned by =checkpoint-omits-local-families=.
    Normal edits never write checkpoint files; failed admission or hydration
    leaves authority untouched and selects replay.
@@ -66,23 +65,18 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
    Two Emacsen folding one =EXTERNAL.jsonl= need no lock: inv 34 leaves them nothing to
    serialise.
 
-   JSON configuration transactions serialize with Glance through
-   the selected user file’s adjacent =config.json.lock= and compare exact-byte SHA-256 revisions.
-   New and changed =config.json= files use sorted object keys, two-space indentation and a final newline (=org-glance-config-file-test-formatted-publication=).
-   Reconciliation preserves existing configuration bytes (=org-glance-config-test-reconciliation-preserves-file-bytes=).
-   Configuration accepts exact integers and shortest round-trip finite decimals; both native and large-integer write paths preserve their mathematical values. Pinned by the shared config vectors and =org-glance-config-file-test-fractional-write=.
+   Emacs owns =org-glance-configuration= and observes detached snapshots.
+   Layout and workflow edits validate a private copy and compare the expected revision before and after preparation.
+   Unchanged saves return the observed snapshot. A stale edit retains its draft and the new live value.
+   A separate =custom-file= enables explicit persistence through Customize. Otherwise saves apply in the session.
+   Warm reads reuse a compatible observation while its Lisp source is unchanged and perform no settings file I/O.
+   Cache and reindex workers receive nonempty settings over their private stdin pipe and inherit built-ins when the setting is empty.
    Tree validation, writes, completion and the =policy/1= fingerprint share one ordered list of keys.
-   JSON edits prepare once before acquisition; locked path/revision admission
-   precedes publication and exact no-op return, with exclusion through rename.
-   Legacy table-layout writers share this lock and refuse publication after
-   JSON activation. Layout refresh reuses validated settings only after an exact
-   current-byte digest match and a compatible record layout; saved receipts survive failed application.
-   Live settings layout changes rebuild the observation and its dependency keys from current JSON, or restore a usable last-good snapshot on reload failure.
+   Layout refresh reuses validated settings after a matching current revision and a compatible record layout. Saved receipts survive failed application.
+   A reload failure retains a usable last-good snapshot.
    Typed settings records append slots. Invalidating changes that preserve record length require an explicit compatibility marker.
-   A validated revision refreshes open trees observing the same settings file. Each tree queues reconciliation only when its parsing dependencies change. The initiating tree retries a failed peer on the next validated refresh.
-   Other legacy configuration writers await
-   the coordinated JSON cutover; see
-   [[file:proposals/2026-10-18-json-settings-share-one-file.partial.org][the partial migration]].
+   A validated revision refreshes initialized graphs in the current Emacs session. Each graph queues reconciliation only when parsing dependencies change. The initiating graph retries a failed peer on the next validated refresh.
+   Pinned by =org-glance-config-state-test-warm-read-work=, =org-glance-config-state-test-checks-revision-before-and-after-callback= and =org-glance-config-state-test-startup-and-save-ignore-glance-files=.
 
    Cold open performs one WAL fold.  Healing derives the maximum storage
    ordinal and seeds the read cache from that same decoded state; the first
@@ -1094,7 +1088,7 @@ three saves per fixture. Baseline:
 - =perf-start-report-is-outside-the-measurement= injects two seconds and one collection into each report and verifies a 250 ms command retains only its own 100 ms/one-collection GC cost.
 - =perf-registration-is-idempotent-and-lazy= loads a previously undefined stage and counts exactly two calls; =perf-custom-options-refresh-enabled-advice= checks live option replacement; malformed registrations mutate no timing lists.
 - Core timing names live in defcustoms; plugins append owned commands, stages and continuations through =org-glance-perf:register=; provider libraries remain lazy.
-- =org-glance-config-file-test-benchmark-without-fixture-skips= verifies an enabled timing case skips without its fixture; =org-glance-config-file-test-environment-prefers-OG= verifies canonical options precede daemon aliases.
+- =org-glance-config-state-test-warm-read-work= forbids file I/O and snapshot reconstruction on repeated unchanged reads.
 - The material harness records family observations and GC for each operation batch; its runner oracle requires zero open/lookup observations and six observations across three saves.
 - Cold-fold timing across six compiled process pairs has mean paired delta +0.523 ms with an exact-bootstrap 95% interval of −3.652 to +4.792 ms; its full-projection work is unchanged.
 - Five compiled process pairs against =530d439= retain zero family observations for editor open/lookup and two per save; exact-bootstrap 95% intervals for all six plain/crypt lifecycle timing differences include zero.
@@ -1314,7 +1308,7 @@ three saves per fixture. Baseline:
 - =classified-frame-isolates-nested-point-parser= preserves held, nested and later rows across parser reentry.
 - =classified-picker-reuses-committed-receipts= requires one scratch buffer on first reclassification, zero metadata conversions and zero repeat parses.
 - [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][10000-family measurements]] show 60.507 ms median for alternating workflow picker reads, 423.2–479.1 ms on first recognition and 13.974 ms for warm tag selection.
-- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/inventory.org][Cross-client checks]] cover shared settings, file-local declarations, priority, COMMENT and state filters before and after restart.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/inventory.org][Cross-client checks]] cover equivalent workflows, file-local declarations, priority, COMMENT and state filters before and after restart.
 - =graph-write-analysis-work-contract= resolves one native workflow for eight same-scope writes. Ordered tag changes, settings replacement and file-local declarations retain their own semantics.
 - =source-context-returns-caller-owned-cycles= protects later parses from caller mutations of workflow lists and tokens.
 - [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.

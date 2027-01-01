@@ -1,79 +1,67 @@
-#+TITLE: Which setting wins in org-glance and Glance?
+#+TITLE: Settings in org-glance and Glance
 #+OPTIONS: toc:2
 
-If clients disagree, check the graph, settings file and operation in order. Changing =org-todo-keywords= in Emacs leaves shared JSON unchanged.
+Configure org-glance in Emacs Lisp. Configure Glance separately. Both clients
+can open the same Org documents and use equivalent settings when you give
+each client matching rules.
 
 * Check a running Emacs
 
-After initialization, evaluate this read-only expression with =M-:=.
+After initialization, evaluate this expression with =M-:=.
 
 #+begin_src emacs-lisp
 (list :graph (and org-glance-graph
                   (org-glance-graph:directory org-glance-graph))
       :configured-directory org-glance-directory
-      :settings (getenv "GLANCE_CONFIG_FILE")
+      :settings org-glance-configuration
+      :custom-file custom-file
       :plugins org-glance-plugins
       :library (symbol-file 'org-glance-init))
 #+end_src
 
-Compare both paths with Glance's launch arguments and environment. The
-loaded library can differ from your checkout. In the affected buffer,
-use =C-h v= to compare =org-todo-keywords= and =org-done-keywords= with
-=(default-value 'org-todo-keywords)=.
+The loaded library can differ from your checkout. In an affected Org buffer,
+use =C-h v= to inspect =org-todo-keywords= and =org-done-keywords=, and compare
+with =(default-value 'org-todo-keywords)=. Resolve any graph selection
+separately from settings. See the [[https://gitlab.com/rails-to-cosmos/glance/-/blob/master/docs/settings.md][Glance settings guide]] for its startup rules.
 
-* Startup and file selection
+* Startup and settings selection
 
-Use the first applicable source in each row, from left to right.
-
-| Selection | Priority |
-|-----------+----------|
-| Emacs graph | Explicit directory passed to =org-glance-init= → =org-glance-directory= (initially =org-directory=) |
-| Glance serve or desktop graph | =--dir= → nonempty =GLANCE_DIR= → saved directory in XDG =glance/launcher.json= → =~/.org= |
-| Emacs settings | Nonempty =GLANCE_CONFIG_FILE= → XDG user file |
-| Glance settings | =--config FILE= → nonempty =GLANCE_CONFIG_FILE= → XDG user file |
-
-An absolute =XDG_CONFIG_HOME= selects =$XDG_CONFIG_HOME/glance/config.json=.
-Otherwise the user file is =~/.config/glance/config.json=. Syncing the graph
-alone leaves the default user file on its host.
-
-Both clients write =config.json= with two-space indentation, sorted object
-keys and a final newline. Array order stays intact. Reads, cache
-reconciliation and saves with unchanged values preserve the existing bytes.
-
-Set both paths before [[file:../org-glance.el][org-glance-init]]. For example, to use a private file,
-start Glance with =--dir ~/sync/views --config ~/.config/glance/personal.json=
-and put these forms in your Emacs initialization sequence.
+Emacs uses the explicit directory passed to =org-glance-init=, or
+=org-glance-directory=, initially =org-directory=. Each open org-glance graph
+uses the current value of =org-glance-configuration= in its Emacs session.
+Its default =nil= uses built-in settings. Set the value before initialization.
+Use nested alists with string keys, vectors for ordered collections, =t= for
+true and =:false= for false.
 
 #+begin_src emacs-lisp
-(setenv "GLANCE_CONFIG_FILE" (expand-file-name "~/.config/glance/personal.json"))
-(setq org-glance-directory (expand-file-name "~/sync/views"))
+(setq org-glance-directory (expand-file-name "~/sync/views")
+      org-glance-configuration
+      '(("tree" . (("inboxTag" . "inbox")
+                  ("repositoryAutosync" . :false)))
+        ("todoCycles" . [(("active" . ["PLAN(p!)"]) ("inactive" . ["DONE"]))])
+        ("tags" . (("book" . (("title" . "Books")
+                              ("storage" . "local")))))))
 (org-glance-init)
 #+end_src
 
-Each client sets =GLANCE_CONFIG_FILE= in its own process. Later shell changes
-leave a running Emacs server unchanged. Assigning =org-glance-directory=
-leaves the open graph in place. Switching graphs keeps the selected file.
-
-[[file:../src/data/org-glance-config-file.el][Emacs initialization]] ensures the settings file exists before loading plugins
-and opening the graph. It creates missing directories and starts a missing
-file with ={"format":1}=. Glance writes more explicit defaults on creation.
-Both preserve existing files and use decoder defaults for missing fields.
+Emacs ignores Glance settings, =GLANCE_CONFIG_FILE=, Haskell configuration
+and revisions, and old settings files in the tree. Opening a tree creates
+no settings files. Switching trees keeps the Emacs settings selection.
 
 * What belongs where?
 
-In Emacs, the last assignment in init forms, =use-package= or the Custom
-file wins unless a buffer or command binds its own value. A later init form
-can override saved Customize values. See [[file:guide.org::*Customize][Customize]].
+In Emacs the last assignment in init forms, =use-package= or the Custom file
+wins unless a buffer or command binds its own value. A later init form can
+override saved Customize values. See [[file:guide.org::*Customize][Customize]].
 
 | Concern | Effective source |
 |---------+------------------|
-| Plugins | =org-glance-plugins= at startup. Interactive changes persist through Customize. Disabled plugins stay loaded for this session. |
+| Plugins | =org-glance-plugins= at startup. Disabled plugins stay loaded for this session. |
 | Overview | =org-glance-overview-default-view= selects table or Org text. View filters supplement =org-glance-filter-spec=. |
-| [[file:../src/view/org-glance-table.el][Table]] badge color | =org-glance-table-state-colors= → foreground from =org-todo-keyword-faces= → =org-glance-table-default-state-color=. Glance JSON colors apply only in Glance. |
-| [[file:guide.org::*Shared JSON table layouts][Table layouts]] | Under =clients.orgGlance=, =tableColumns= by tag, =tableViews= by filter and =tableRefs= by reference scope. Title stays visible. |
-| Glance UI | =clients.glance= for preferences, =application= for launch choices and =views= for saved queries. |
+| [[file:../src/view/org-glance-table.el][Table]] badge color | =org-glance-table-state-colors= → foreground from =org-todo-keyword-faces= → =org-glance-table-default-state-color=. |
+| [[file:guide.org::*Table layouts][Table layouts]] | In =org-glance-configuration=, under =clients.orgGlance=. =tableColumns= is by tag, =tableViews= by filter and =tableRefs= by reference scope. Title stays visible. |
 | Visible Headline history | =tree.headlineHistoryDepth= defaults to ten generations. Zero shows all. |
-| Active generations after an edit | =tree.headlineRetentionDepth= defaults to ten. Zero disables archiving and purge. Upgrade both readers before editing a shared graph. |
+| Active generations after an edit | =tree.headlineRetentionDepth= defaults to ten. Zero disables archiving and purge. |
 | [[file:../src/view/org-glance-material.el][Completed repeats]] | Drawer property =ORG_GLANCE_REPEAT_HISTORY_DEPTH= → =org-glance-repeat-history-depth= → 0. |
 | [[file:../src/data/org-glance-graph.el][Storage on creation]] | The exact =notification= tag or any matching tag with =storage= set to =local= requires local storage. Policy changes leave existing families in place. |
 
@@ -102,7 +90,7 @@ org-glance sessions. See the
 
 * Workflow and Org context
 
-The [[file:../src/data/org-glance-config.el][shared decoder]] reads =todoCycles=, =tags= and =workflowGraphTags=.
+The [[file:../src/data/org-glance-config.el][Emacs settings decoder]] reads =todoCycles=, =tags= and =workflowGraphTags=.
 For a recognized keyword, the [[file:../src/data/org-glance-tag-config.el][resolver]] uses the first scope that defines
 its meaning.
 
@@ -137,35 +125,24 @@ fails to render, reset the override to restore fallback. See the
 * Save, refresh and recover
 
 Use =M-x org-glance-settings= for system settings or
-=M-x org-glance-tag-config-edit= for one tag. Both offer TODO cycles
-and Capture template. Tag Settings also offers Title and Storage.
-=R= removes an override. An explicit empty collection can have a different
-meaning. Save with =C-c C-c= or =C-x C-s=.
+=M-x org-glance-tag-config-edit= for one tag. Both offer TODO cycles and
+Capture template. Tag Settings also offers Title and Storage. =R= removes
+an override. An explicit empty collection can have a different meaning.
+Save with =C-c C-c= or =C-x C-s=.
 
-Both clients check the observed revision under a lock directory beside the
-file (the filename plus =.lock=) and publish atomically.
+Settings and layout saves validate and update =org-glance-configuration=.
+With a separate =custom-file=, an explicit settings save also uses Emacs
+Customize to persist the value. Load that file during your usual Emacs
+startup to recover the saved value. With =custom-file= unset, edits apply
+for the current session. Startup and ordinary refresh never save settings.
+The settings writer leaves your init file and Glance configuration untouched.
 
-- For stale [[file:guide.org::*Shared JSON Settings tables][Settings]], press =g=, resolve overlapping fields and save again.
-- For a stale [[file:guide.org::*Shared JSON table layouts][layout]], reopen the table before reapplying the edit.
-- If Settings reports that it saved to disk but live application failed,
-  press =C-c C-c= again to retry with the saved revision.
-- If graph refresh cannot reload changed settings, it warns and keeps the
-  previous usable settings or signals an error if none exist. Check
-  =*Messages*= and the selected path.
+- For stale [[file:guide.org::*Settings tables][Settings]], press =g=, resolve overlapping fields and save again.
+- For a stale [[file:guide.org::*Table layouts][layout]], reopen the table before reapplying the edit.
+- If publication succeeds but live application fails, press =C-c C-c= again
+  to retry the saved settings.
+- When graph refresh fails to validate a changed setting, org-glance keeps
+  previous usable settings and warns in =*Messages*=. It signals an error
+  if there is no usable snapshot. Repair the Lisp value and refresh again.
 
-* Older trees and migration
-
-Without a selected user file, embedded callers can use
-=<root>/.org-glance/config.json=. Startup selects one file and never merges
-the two. Legacy inputs under =.org-glance/config/= include =system.org=,
-=tags/*.org= and =table-{columns,views,refs}.eld=.
-
-The [[file:../src/data/org-glance-config-migrate.el][importer]] requires an absent JSON destination and refuses an unsaved
-destination draft. It preserves originals. If the old system file supplies
-no cycles, import can copy global =org-todo-keywords= once.
-
-Graph refresh can offer migration while JSON is absent. Normal startup
-creates the user file first, so compare and preserve existing settings
-before initialization if you plan to import.
-
-See the [[file:../test/test-config-file.el][file tests]] and [[file:../test/test-config.el][workflow tests]].
+See the [[file:../test/test-config-state.el][settings state tests]] and [[file:../test/test-config.el][workflow tests]].

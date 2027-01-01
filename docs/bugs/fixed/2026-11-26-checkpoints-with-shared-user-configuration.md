@@ -2,6 +2,9 @@
 
 **Status** Fixed
 
+Historical report. The checkpoint now binds the native settings revision
+directly. See the [native settings walkthrough](../../system-design/2027-01-01-native-emacs-configuration.md).
+
 [The shared configuration change](https://github.com/rails-to-cosmos/org-glance/commit/7eed19fc07d4a859eee05a174e6406ea3559c93f)
 made checkpoint sealing fail after ordinary initialization. The portable authority inventory requires graph-relative paths. The selected
 user configuration lies outside the graph. Both inventory readers now include graph-local

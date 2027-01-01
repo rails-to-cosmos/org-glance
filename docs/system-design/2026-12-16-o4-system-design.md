@@ -8,11 +8,12 @@ can reclassify eligible headings. Other headings still need reconciliation.
 ## 1. Architecture
 
 ```text
-       Immutable versions and shared config.json
-               │                       │
-               ▼                       ▼
-        org-glance                  Glance
-        private SQLite             private SQLite
+                 Shared immutable versions
+                             │
+               ┌─────────────┴─────────────┐
+               ▼                           ▼
+        org-glance                      Glance
+        private SQLite                 private SQLite
                │                       │
                ▼                       ▼
         Reader interprets          Service prepares a Store
@@ -22,8 +23,8 @@ can reclassify eligible headings. Other headings still need reconciliation.
              Emacs                 Web and MCP
 ```
 
-Both clients own their private caches. The diagram shows their independent
-default paths. The Emacs reader uses the settings visible to its read. Glance
+Both clients own their private caches and configuration. The Emacs reader
+uses the native settings visible to its read. Glance
 0.7.36.0 enables live workflow changes unless disabled at startup with `GLANCE_CLASSIFY_ON_READ=0`. A settings
 save or watcher notification can prepare a replacement Store. Each request
 reads a single published Store.
@@ -86,7 +87,7 @@ See `org-glance-cache--context-record` in [org-glance-cache.el](../../src/data/o
 Suppose you add `PLAN` to your workflow.
 
 ```text
-config.json changes
+org-glance-configuration changes
         │
         ▼
 Read and validate configuration
@@ -94,27 +95,29 @@ Read and validate configuration
         ▼
 Publish new settings in memory
         │
-        ├── Update other open trees sharing this file
+        ├── Update other initialized graphs in the Emacs session
         ├── Invalidate affected views
         └── Schedule necessary background reconciliation
 ```
 
-For example, consider three open trees.
+For example, two trees in one Emacs session observe the same Lisp value.
 
 ```text
 ~/sync/views     ──┐
-                   ├── shared config.json
+                   ├── org-glance-configuration in this Emacs session
 ~/sync/work      ──┘
-
-~/sync/private   ───── separate config.json
 ```
 
-Refreshing settings through `views` also updates `work`. The private tree remains unaffected. Each tree independently determines whether its parsing dependencies have changed and whether it needs reconciliation.
+Refreshing settings through `views` also updates `work`. Each graph
+independently determines whether its parsing dependencies have changed
+and whether it needs reconciliation. Glance and separate Emacs sessions
+keep their own settings.
 
-A settings change writes sorted, two-space JSON with a final newline.
-The file revision hashes these exact bytes. Dependency fingerprints use
-compact JSON, so indentation alone leaves the parsing dependencies intact.
-Reconciliation reads the file and preserves its formatting.
+A settings change publishes a detached native snapshot. Its revision
+identifies the settings value. Dependency fingerprints still track
+recognition, classification, policy and presentation independently.
+See the [native settings walkthrough](2027-01-01-native-emacs-configuration.md)
+for Custom saves and worker inputs.
 
 If a reload fails, org-glance retains the previous usable settings and reports the failure. If scheduling reconciliation for a peer fails, a later validated refresh retries that peer. A nested callback that publishes newer settings takes precedence over the earlier refresh.
 
@@ -272,9 +275,10 @@ boundaries.
 
 The [cross-client test](../../test/classification-peer.py) reads twelve
 Emacs point results and compares their IDs and fields with the Glance HTTP
-listing. It compares five state filters and checks ordering before a settings
-edit, after the running service observes it and after restarting Glance and
-reconciling org-glance. Source digests must stay unchanged. Glance includes
+listing. It initializes equivalent rules in each client, then compares five
+state filters and checks ordering before and after independent settings
+changes. It repeats the checks after restarting Glance and reconciling
+org-glance. Source digests must stay unchanged. Glance includes
 COMMENT in the displayed title. org-glance returns a separate flag.
 
 The fixture uses the Emacs default and inherits the Glance switch from
@@ -307,7 +311,7 @@ Older rows keep their committed interpretation until refreshed.
 
 | Behavior | Default | With classification disabled |
 |---|---|---|
-| Shared settings propagation | Yes | Yes |
+| Settings propagation to initialized graphs in the Emacs session | Yes | Yes |
 | Write new heading receipts | Yes | No |
 | Immediate reclassification of eligible headings | Yes | No |
 | Background reconciliation | Yes | Yes |

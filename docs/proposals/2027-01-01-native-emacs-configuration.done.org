@@ -1,0 +1,50 @@
+#+TITLE: Configure org-glance in Emacs Lisp
+#+DATE: 2027-01-01
+
+* Decision
+
+Use =org-glance-configuration= as the Emacs settings source. It holds nested
+alists with string keys, vectors for collections and =:false= for false.
+An empty value uses built-in defaults. Glance owns its configuration
+independently. Both clients keep using the established Org interchange.
+
+This decision supersedes [[file:2026-11-26-shared-user-configuration.done.org][shared user configuration]] and the
+[[file:2026-10-18-json-settings-share-one-file.done.org][JSON settings rollout]]. Existing files can remain on disk. Fresh settings
+come from Emacs Lisp and defaults. Org-glance retires JSON settings selection,
+startup seeding, import and publication.
+
+* Settings and persistence
+
+Convert the Lisp value into a detached, validated settings snapshot. The
+revision represents the value, independent of alist key order. Preserve
+ordered vectors. Check that the observed revision still matches before and
+after preparing an explicit edit. Keep existing Settings and layout drafts
+available after conflicts. A valid change refreshes initialized graphs in
+this Emacs session. Graphs reconcile when parsing dependencies change.
+
+Save through Customize only when a separate =custom-file= is configured.
+Otherwise keep the change in the session. A save retains the old value if
+publication fails. A failed graph activation can retry a successful save.
+Startup and plain reads create no settings file. See the
+[[file:../../src/data/org-glance-config-state.el][snapshot owner]] and
+[[file:../../src/data/org-glance-config.el][workflow and graph settings]].
+
+* Workers and checkpoints
+
+Pass nonempty settings to cache and reindex workers over their private
+stdin pipe. An empty value follows the default worker invocation. Check
+configuration freshness before publishing reconciled projections. Use the
+native snapshot revision in the checkpoint configuration digest alongside
+relevant Org variables. Configuration contents belong to the owning Emacs
+session. See the [[file:../../src/data/org-glance-core.el][worker launcher]],
+[[file:../../src/data/org-glance-cache.el][cache publication]] and
+[[file:../../src/data/org-glance-checkpoint.el][checkpoint contract]].
+
+* Verification contracts
+
+- Use direct Lisp settings changes to verify snapshot reuse, stale edits, session-only saves, Custom restoration in a fresh Emacs and immunity to Glance settings files.
+- Change workflow scopes on an already observed graph and exercise point reads, generated headers and actual worker reconciliation.
+- Open two clients on the same fixture with divergent settings, then configure equivalent rules independently and compare classification and canonical Org saves.
+- Check checkpoint reuse under matching settings and refusal when the settings revision differs.
+
+See the [[file:../system-design/2027-01-01-native-emacs-configuration.md][system design walkthrough]].

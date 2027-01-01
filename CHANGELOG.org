@@ -5,6 +5,16 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.76.0.0.20270101.0
+
+** Changed
+
+- =org-glance-configuration= sets workflows, tree preferences and layouts in Emacs Lisp. Explicit Settings saves persist through a separate =custom-file= when configured and otherwise apply for the session.
+
+** Removed
+
+- Removed shared JSON settings selection, creation and import from =org-glance-init=. Glance and org-glance continue to exchange Org data with independent configuration.
+
 * 1.75.0.0.20261231.0
 
 ** Added

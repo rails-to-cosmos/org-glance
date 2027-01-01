@@ -1,4 +1,4 @@
-;;; org-glance-table-config.el --- JSON table layout records -*- lexical-binding: t -*-
+;;; org-glance-table-config.el --- table layout records -*- lexical-binding: t -*-
 
 ;;; Commentary:
 ;; Native table layouts in the shared configuration file.
@@ -7,7 +7,7 @@
 
 (require 'cl-lib)
 (require 'org-glance-config)
-(require 'org-glance-config-file)
+(require 'org-glance-config-state)
 (require 'table-view)
 
 (defconst org-glance-table-config--collections
@@ -85,7 +85,7 @@
     result))
 
 (defun org-glance-table-config:encode (section value)
-  "Encode native layout VALUE for SECTION as JSON data."
+  "Encode native layout VALUE for SECTION as settings data."
   (unless (proper-list-p value)
     (org-glance-config--error "Layout must be a finite property list"))
   (let ((fields (org-glance-table-config--fields section))
@@ -145,12 +145,12 @@
   object)
 
 (cl-defun org-glance-table-config:entries (snapshot &key section)
-  "Read native SECTION entries from the observed JSON SNAPSHOT."
+  "Read native SECTION entries from the observed SNAPSHOT."
   (let (entries)
     (maphash (lambda (key value)
                (push (cons key (org-glance-table-config--decode section value)) entries))
              (org-glance-table-config--collection
-              (org-glance-config-file:object snapshot) section))
+              (org-glance-config-state:object snapshot) section))
     (sort entries (lambda (a b) (string< (car a) (car b))))))
 
 (defun org-glance-table-config--extensions (encoded old known)
@@ -184,35 +184,27 @@
   encoded)
 
 (cl-defun org-glance-table-config:write (root &key snapshot edits)
-  "Apply layout EDITS and return the exact saved snapshot."
-  (car (org-glance-table-config--write root snapshot edits)))
-
-(defun org-glance-table-config--write (root snapshot edits)
-  "Return (SNAPSHOT . SETTINGS) after validated layout EDITS in ROOT.
-Each edit is (SECTION KEY VALUE); nil VALUE removes that override."
-  (unless (org-glance-config-file-p snapshot)
+  "Apply layout EDITS in ROOT against SNAPSHOT and return the new snapshot.
+Each edit is (SECTION KEY VALUE).  A nil VALUE removes the override."
+  (unless (org-glance-config-state-p snapshot)
     (user-error "Native layouts require an observed configuration snapshot"))
-  (let* (settings
-         (saved
-          (org-glance-config-file:write
-           root :expected (org-glance-config-file:revision snapshot)
-           :change
-           (lambda (object)
-             (dolist (edit edits)
-               (pcase-let ((`(,section ,key ,value) edit))
-                 (unless (stringp key) (org-glance-config--error "Layout key must be a string"))
-                 (let ((parent (org-glance-table-config--collection object section :create value)))
-                   (if value
-                       (puthash key (org-glance-table-config--merge
-                                     section (org-glance-table-config:encode section value)
-                                     (gethash key parent)) parent)
-                     (remhash key parent)))))
-             (let ((candidate (org-glance-config-file--make :object object)))
-               (dolist (collection org-glance-table-config--collections)
-                 (org-glance-table-config:entries candidate :section (car collection)))
-               (setq settings (org-glance-config:decode candidate)))
-             object))))
-    (cons saved settings)))
+  (org-glance-config-state:write
+   root :expected (org-glance-config-state:revision snapshot)
+   :change
+   (lambda (object)
+     (dolist (edit edits)
+       (pcase-let ((`(,section ,key ,value) edit))
+         (unless (stringp key) (org-glance-config--error "Layout key must be a string"))
+         (let ((parent (org-glance-table-config--collection object section :create value)))
+           (if value
+               (puthash key (org-glance-table-config--merge
+                             section (org-glance-table-config:encode section value)
+                             (gethash key parent)) parent)
+             (remhash key parent)))))
+     (let ((candidate (org-glance-config-state--make :object object)))
+       (dolist (collection org-glance-table-config--collections)
+         (org-glance-table-config:entries candidate :section (car collection))))
+     object)))
 
 (provide 'org-glance-table-config)
 ;;; org-glance-table-config.el ends here

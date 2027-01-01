@@ -63,6 +63,27 @@ in-place package upgrade."
            (prin1-to-string
             (list 'apply (list 'function entry-point) (list 'quote args)))))))
 
+(declare-function org-glance-config-state:source "org-glance-config-state")
+
+(defun org-glance--make-worker-process (snapshot &rest options)
+  "Start a batch worker with OPTIONS, passing SNAPSHOT over its pipe."
+  (if (null (org-glance-config-state:source snapshot))
+      (apply #'make-process options)
+    (let* ((command (plist-get options :command))
+           (print-escape-newlines t)
+           (print-escape-control-characters t)
+           (float-output-format nil)
+           (print-length nil)
+           (print-level nil)
+           (line (concat (prin1-to-string (org-glance-config-state:source snapshot)) "\n"))
+           (input '("--eval" "(setq org-glance-configuration (read (read-string \"\")))"))
+           (process (apply #'make-process
+                           (plist-put options :command
+                                      (append (butlast command 2) input (last command 2))))))
+      (condition-case err
+          (progn (process-send-string process line) process)
+        (error (delete-process process) (signal (car err) (cdr err)))))))
+
 (defcustom org-glance-overview-default-view 'org-glance-table
   "Which view `org-glance-overview' opens by default.
 `org-glance-table' (table dashboard) or `org-glance-overview' (org text); `T'

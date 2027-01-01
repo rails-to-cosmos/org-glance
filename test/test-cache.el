@@ -2008,6 +2008,8 @@
     (let* ((org-glance-cache--refresh-processes (make-hash-table :test #'eq))
            (org-glance-cache--refresh-observations (make-hash-table :test #'eq))
            (org-glance-cache--refresh-failed-at (make-hash-table :test #'eq))
+           (revision (org-glance-config-state:revision
+                      (org-glance-config:snapshot graph)))
            (notifications 0)
            (org-glance-graph-after-commit-functions
             (list (lambda (committed changed)
@@ -2017,6 +2019,9 @@
            (process 'fake-process))
       (puthash graph process org-glance-cache--refresh-processes)
       (cl-letf (((symbol-function 'process-status) (lambda (_process) 'exit))
+                ((symbol-function 'process-get)
+                 (lambda (_process key)
+                   (when (eq key 'configuration) revision)))
                 ((symbol-function 'process-exit-status) (lambda (_process) 0)))
         (org-glance-cache--refresh-finished graph process "finished\n")
         (puthash graph 42 org-glance-cache--refresh-failed-at)
@@ -3158,8 +3163,7 @@ body
   "Publish the fresh schema even when the rebuild discovers new settings."
   (org-glance-test:with-graph graph
     (org-glance-graph:add graph (org-glance-test:headline "cached" "* PLAN Title"))
-    (org-glance-test:write (org-glance-config-file:path dir)
-     "{\"format\":1,\"todoCycles\":[{\"active\":[\"PLAN\"]}]}")
+    (setq org-glance-configuration '(("todoCycles" . [(("active" . ["PLAN"]))])))
     (let ((org-glance-cache--recovery-publication-hook
            (lambda ()
              (when (gethash graph org-glance-cache--refresh-processes)

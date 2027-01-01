@@ -1,6 +1,9 @@
 #+TITLE: JSON settings share one file with Glance
 #+DATE: 2026-10-18
 
+Historical decision. Org-glance now uses [[file:2027-01-01-native-emacs-configuration.done.org][native Emacs configuration]].
+
+
 * Status
 
 The live configuration cutover, native package activation, runtime checks and

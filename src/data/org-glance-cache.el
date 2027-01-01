@@ -5,6 +5,8 @@
 
 ;;; Code:
 
+(declare-function org-glance-config:worker-snapshot "org-glance-config")
+(declare-function org-glance--make-worker-process "org-glance-core")
 (declare-function org-glance--batch-worker-command "org-glance-core")
 (declare-function org-glance-config:current "org-glance-config")
 (declare-function org-glance-config:native-keywords "org-glance-config")
@@ -20,7 +22,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'org-glance-change-log)
-(require 'org-glance-config-file)
+(require 'org-glance-config-state)
 (require 'sqlite)
 (require 'url-util)
 
@@ -2146,9 +2148,9 @@ When PUBLISH-IF is supplied, publish only if it accepts THUNK's result."
                   (setq org-glance-cache--publication-check
                         (lambda ()
                           (when prior (funcall prior))
-                          (unless (equal (and configuration (org-glance-config-file:revision configuration))
-                                         (org-glance-config-file:revision
-                                          (org-glance-config-file:read (org-glance-graph:directory graph))))
+                          (unless (equal (and configuration (org-glance-config-state:revision configuration))
+                                         (org-glance-config-state:revision
+                                          (org-glance-config-state:read (org-glance-graph:directory graph))))
                             (error "org-glance: configuration changed before publication")))))
                 (when (or (not publish-if) (funcall publish-if result))
                   (org-glance-cache--check-cancel)
@@ -2406,9 +2408,6 @@ Paths are sorted, distinct, relative to GRAPH, and exclude local cache state."
              (let ((schema (expand-file-name "SCHEMA" (org-glance-graph:meta-path graph))))
                (when (file-regular-p schema) (list schema)))
              (org-glance-graph--live-segments graph)
-             (when-let* ((configuration (org-glance-config-file:portable-path
-                                         (org-glance-graph:directory graph))))
-               (list configuration))
              (mapcar #'car (sqlite-select db "SELECT path FROM source"))
              (mapcar #'car
                      (sqlite-select
@@ -3756,6 +3755,11 @@ Inherit SESSION and recheck all families when RETRY is non-nil."
            (remhash graph org-glance-cache--refresh-failed-at)
            (remhash graph org-glance-cache--refresh-cancelled-at)
            (org-glance-config:refresh graph)
+           (when (and (not (equal (process-get process 'configuration)
+                                  (org-glance-config-state:revision (org-glance-config:snapshot graph))))
+                      (not (org-glance-cache--configuration-current-p graph)))
+             (let ((org-glance-cache--refresh-trigger 'configuration))
+               (org-glance-cache:refresh-async graph t)))
            (let ((stamp (org-glance-cache--refresh-stamp graph))
                  (pilot (org-glance-change-log:pilot-p (org-glance-graph:directory graph)))
                  (projected (or (plist-get counters :projected) 0)))
@@ -3886,12 +3890,14 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
               (unless initial
                 (puthash graph now org-glance-cache--refresh-requested-at))
               (setq buffer (org-glance-cache--refresh-buffer graph))
-              (let* ((ticket (make-temp-file "org-glance-reconcile-"))
+              (let* ((snapshot (org-glance-config:worker-snapshot graph))
+                     (ticket (make-temp-file "org-glance-reconcile-"))
                      (org-glance-cache--worker-ticket ticket)
                      process)
                 (unwind-protect
                     (setq process
-                          (make-process
+                          (org-glance--make-worker-process
+                           snapshot
                            :name "org-glance-cache-refresh"
                            :buffer buffer
                            :command (org-glance-cache--worker-command graph)
@@ -3908,6 +3914,7 @@ INITIAL bypasses the normal interval for startup and known stale dependencies."
                   (unless (processp process) (delete-file ticket)))
                 (when (processp process)
                   (remhash graph org-glance-cache--refresh-prompt-retries)
+                  (process-put process 'configuration (org-glance-config-state:revision snapshot))
                   (process-put process 'prompt-retry prompt-retry)
                   (process-put process 'ticket ticket)
                   (process-put process 'routine (not initial))

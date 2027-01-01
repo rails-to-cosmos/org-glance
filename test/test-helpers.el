@@ -9,6 +9,8 @@
 (setq load-prefer-newer t)
 
 (require 'ert)
+(require 'test-config-env
+         (expand-file-name "test-config-env.el" (file-name-directory load-file-name)))
 (require 's)
 (require 'org-glance)
 
@@ -39,6 +41,8 @@
           (abbreviated-home-dir nil)
           (org-glance-session--leases (make-hash-table :test #'equal))
           (org-glance-directory (expand-file-name "graph" root))
+          (org-glance-configuration nil)
+          (custom-file nil)
           (org-glance-graph nil))
       (setenv "HOME" root)
       (setenv "GLANCE_CONFIG_FILE" nil)
@@ -70,11 +74,23 @@
   (f-mkdir-full-path (f-dirname path))
   (f-write-text text 'utf-8 path))
 
-(cl-defun org-glance-test:publish-config (graph text)
-  "Publish JSON TEXT in GRAPH and refresh its live observation."
-  (org-glance-test:write
-   (org-glance-config-file:path (org-glance-graph:directory graph)) text)
+(defun org-glance-test:publish-config (graph text)
+  "Install fixture TEXT and refresh GRAPH's live settings."
+  (setq org-glance-configuration (org-glance-test:config-value text))
   (org-glance-config:refresh graph))
+
+(defmacro org-glance-test:count-custom-saves (expected &rest body)
+  "Check that BODY saves the native settings EXPECTED times."
+  (declare (indent 1))
+  `(let ((custom-file (expand-file-name "custom.el" org-glance-directory))
+         (saves 0))
+     (cl-letf (((symbol-function 'customize-save-variable)
+                (lambda (variable value &rest _)
+                  (should (eq variable 'org-glance-configuration))
+                  (cl-incf saves)
+                  (set variable value))))
+       ,@body)
+     (should (= ,expected saves))))
 
 (cl-defun org-glance-test:conflict-open (ours theirs)
   "Return text git left conflict-marked with OURS over THEIRS.
@@ -84,9 +100,9 @@ OURS and THEIRS are newline-terminated line strings; the sole marker speller."
 (cl-defmacro org-glance-test:session (&rest body)
   (declare (indent 0))
   `(with-temp-directory org-glance-directory
-     (let ((process-environment (copy-sequence process-environment)))
-       (setenv "GLANCE_CONFIG_FILE"
-               (expand-file-name ".org-glance/config.json" org-glance-directory))
+     (let ((process-environment (copy-sequence process-environment))
+           (org-glance-configuration nil)
+           (custom-file nil))
        (org-glance-init org-glance-directory)
        ,@body)))
 

@@ -58,6 +58,12 @@
                            (org-glance-test:org-with-id "* Kept" "residue"))
     (org-glance-test--migration-refusal graph "residue")))
 
+(defun org-glance-test--detach-cache (path &optional target)
+  "Close the fixture WAL before moving PATH to TARGET or removing it."
+  (org-glance-test:with-sqlite (db path)
+    (should (equal (sqlite-select db "PRAGMA journal_mode=DELETE") '(("delete")))))
+  (if target (rename-file path (f-join (f-dirname path) target)) (delete-file path)))
+
 (defun org-glance-test--migration-lost-event (authority)
   "Lose an admitted Snapshot while preserving AUTHORITY's private evidence."
   (org-glance-test:with-graph graph
@@ -65,15 +71,15 @@
     (let ((event (org-glance-test--migration-snapshot graph))
           (cache (org-glance-cache:path graph)))
       (pcase authority
-        ('glance (rename-file cache (f-join (f-dirname cache) "glance-index.sqlite3")))
+        ('glance (org-glance-test--detach-cache cache "glance-index.sqlite3"))
         ('shared
          (org-glance-test:with-sqlite (db cache)
            (sqlite-execute db "PRAGMA user_version=6"))
-         (rename-file cache (f-join (f-dirname cache) "glance.sqlite3")))
+         (org-glance-test--detach-cache cache "glance.sqlite3"))
         ('checkpoint
          (should (org-glance-checkpoint:seal graph "writer"))
          (org-glance-cache:close-readers graph)
-         (delete-file cache)))
+         (org-glance-test--detach-cache cache)))
       (delete-directory event t)
       (org-glance-test--migration-refusal graph "retained"))))
 

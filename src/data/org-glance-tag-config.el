@@ -17,14 +17,13 @@
 (declare-function org-glance-config:native-keywords "org-glance-config")
 (declare-function org-glance-settings:tags "org-glance-config")
 (declare-function org-glance-settings:visit "org-glance-settings" (graph &optional tag))
-(declare-function org-glance-config-file:path "org-glance-config-file")
 
 
 
 (cl-defstruct (org-glance-tag-config (:predicate org-glance-tag-config?)
                                      (:constructor org-glance-tag-config)
                                      (:conc-name org-glance-tag-config:))
-  "A tag's optional configuration, projected from shared JSON settings."
+  "A tag's optional configuration, projected from Lisp settings."
   (tag nil :read-only t :type symbol)                   ; the configured tag
   (title nil :read-only t :type (or null string))       ; `#+TITLE:' human label, or nil
   (todo nil :read-only t :type (or null string))        ; `#+TODO:'-style cycle, or nil
@@ -79,7 +78,7 @@ With EMITTING, only those a rendered buffer emits."
 
 
 (cl-defun org-glance-tag-config--by-tag (graph)
-  "Return GRAPH's tag configurations projected from JSON settings."
+  "Return GRAPH's tag configurations projected from Lisp settings."
   (let ((table (make-hash-table :test 'eq)))
     (when (org-glance-graph? graph)
       (dolist (entry (org-glance-settings:tags (org-glance-config:current graph)))
@@ -198,26 +197,17 @@ Org derives them, so the split matches what a `#+TODO:' header produces."
                      (org-glance-graph:tags graph metas)
                    (org-glance-graph:tags graph))))))
 
-(cl-defun org-glance-tag-config--cycle-sources
-    (graph filter &optional (metas nil metas-supplied-p))
-  "Return effective TODO cycles and their JSON source for FILTER in GRAPH."
-  (when (org-glance-graph? graph)
-    (let* ((settings (org-glance-config:current graph))
-           (tags (mapcar #'symbol-name
-                         (if metas-supplied-p
-                             (org-glance-tag-config--tags-for-filter graph filter metas)
-                           (org-glance-tag-config--tags-for-filter graph filter))))
-           (cycles (org-glance-config:native-keywords settings nil tags))
-           (path (org-glance-config-file:path (org-glance-graph:directory graph))))
-      (mapcar (lambda (cycle) (list (string-join (cdr cycle) " ") path)) cycles))))
-
 (cl-defun org-glance-tag-config:cycles-for-filter
     (graph filter &optional (metas nil metas-supplied-p))
-  "Return system then distinct tag TODO sequences for FILTER in GRAPH."
-  (mapcar #'car
-          (if metas-supplied-p
-              (org-glance-tag-config--cycle-sources graph filter metas)
-            (org-glance-tag-config--cycle-sources graph filter))))
+  "Return system then distinct tag TODO sequences for FILTER in GRAPH.
+Use precomputed METAS when supplied."
+  (when (org-glance-graph? graph)
+    (let ((tags (mapcar #'symbol-name
+                        (if metas-supplied-p
+                            (org-glance-tag-config--tags-for-filter graph filter metas)
+                          (org-glance-tag-config--tags-for-filter graph filter)))))
+      (mapcar (lambda (cycle) (string-join (cdr cycle) " "))
+              (org-glance-config:native-keywords (org-glance-config:current graph) nil tags)))))
 
 (cl-defun org-glance-tag-config:cycle-for-filter
     (graph filter &optional (metas nil metas-supplied-p))
@@ -239,28 +229,16 @@ Use precomputed METAS when supplied."
 (cl-defun org-glance-tag-config:preamble-for-filter
     (graph filter &optional source-comments (metas nil metas-supplied-p))
   "Return separate `#+TODO:' lines for system and FILTER's tags in GRAPH.
-With SOURCE-COMMENTS, prefix each line with comments naming its config files.
+With SOURCE-COMMENTS, identify the configuration variable.
 Use precomputed METAS when supplied."
   (if source-comments
-      (when-let* ((groups
-                   (if metas-supplied-p
-                       (org-glance-tag-config--cycle-sources graph filter metas)
-                     (org-glance-tag-config--cycle-sources graph filter))))
-        (apply
-         #'concat
-         (mapcar
-          (lambda (group)
-            (concat
-             (mapconcat
-              (lambda (source)
-                (format "# TODO source: %s"
-                        (if (org-glance-graph? graph)
-                            (file-relative-name
-                             source (org-glance-graph:store-path graph))
-                          (abbreviate-file-name source))))
-              (cdr group) "\n")
-             "\n#+TODO: " (org-glance-tag-config--org-cycle (car group)) "\n"))
-          groups)))
+      (when-let* ((cycles (if metas-supplied-p
+                              (org-glance-tag-config:cycles-for-filter graph filter metas)
+                            (org-glance-tag-config:cycles-for-filter graph filter))))
+        (mapconcat (lambda (cycle)
+                     (concat "# TODO source: org-glance-configuration\n#+TODO: "
+                             (org-glance-tag-config--org-cycle cycle) "\n"))
+                   cycles ""))
     (org-glance-tag-config--preamble-lines
      (mapcar (lambda (cycle) (cons "TODO" cycle))
              (org-glance-tag-config:cycles-for-filter graph filter)))))

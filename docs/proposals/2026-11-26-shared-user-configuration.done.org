@@ -7,6 +7,9 @@
 both clients. Missing configuration starts with ={"format":1}=, selecting the
 existing production defaults. Valid existing bytes remain unchanged.
 
+Historical decision. Org-glance now uses [[file:2027-01-01-native-emacs-configuration.done.org][native Emacs configuration]].
+
+
 As of 2026-12-24, org-glance formats new files and changed settings like
 Glance so that a single preference edit produces a small Git diff.
 Dependency fingerprints retain their compact encoding.

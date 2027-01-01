@@ -145,7 +145,7 @@ def main():
         alias.symlink_to(root)
         env = dict(os.environ, HOME=tmp, XDG_RUNTIME_DIR=tmp,
                    XDG_CACHE_HOME=str(home / "cache"), XDG_CONFIG_HOME=str(home / "config"),
-                   XDG_STATE_HOME=str(home / "state"), GLANCE_CONFIG_FILE=str(home / "config/glance/config.json"))
+                   XDG_STATE_HOME=str(home / "state"))
         sessions = [Daemon(stack, home, env, paths, name) for name in ("old", "middle", "young")]
         exercise(*sessions, root, alias)
     print("PASS three daemons, late open, alias, warnings, write and refresh ownership, crash and normal exit")

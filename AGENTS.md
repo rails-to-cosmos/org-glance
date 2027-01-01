@@ -12,7 +12,7 @@ Fix unexplained latency or work-counter regressions before committing. Only expl
 | Point reads | `graph-point-read-work-contract`, `cache-point-addresses-use-indexes` | `make bench-graph`, `make bench-readers` |
 | Editors or pickers | `virtual-save-family-work-contract`, `cache-decodes-equal-payloads-once-per-snapshot`, `material-candidates-linear-label-counting` | `make bench-material`, `make bench-interactive` |
 | Completion | `picker-projection-reuses-unchanged-snapshots`, `picker-projection-keeps-pinned-snapshots`, `overview-selection-restores-gc-before-prompt` | `uv run --locked python tools/bench.py interactive --baseline COMMIT --quick --samples 5 --pairs 3` |
-| Configuration reads | `org-glance-config-file-test-warm-read-work` | Optional timing with `OG_CONFIG_BENCH=1 OG_CONFIG_READ_FIXTURE=FILE eask run command test` |
+| Configuration reads | `org-glance-config-state-test-warm-read-work` | Optional timing with `OG_CONFIG_BENCH=1 OG_CONFIG_READ_FIXTURE=FILE eask run command test` |
 | Extraction | `extract-table-warm-work-contract` | Compare clipboard latency with `uv run --locked python test/bench-clipboard.py --baseline COMMIT` |
 
 For Overview, Materialize and Open, compare results through entry to `completing-read`. Require identical candidate fingerprints and no unexplained latency or decode-count regression.
@@ -49,7 +49,7 @@ Preserve [all invariants](docs/invariants.org). The numbered entries govern exce
 4. Schema tables control field order and encoding. Append fields and vectorize lists.
 5. Compute metadata before writing. Publish canonical blobs before WAL. Rebuild derived indexes.
 6. Validate IDs before filesystem access. Preserve spelling.
-7. Compare full store snapshots. Lock JSON transactions with shared mkdir/revision locking.
+7. Compare full store snapshots. Check the observed Lisp settings revision before publishing settings.
 8. Union-merge Git conflicts using the WAL allowlist and per-index merge rules.
 9. Demote auxiliary failures. Propagate explicit plugin enable and family projection failures. Leave failed publications retryable.
 10. Flag stale views and refresh on demand. Rebuild when uncertain.

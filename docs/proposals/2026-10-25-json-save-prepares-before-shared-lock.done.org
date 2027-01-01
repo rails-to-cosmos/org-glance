@@ -2,6 +2,9 @@
 #+DATE: 2026-10-25
 #+STATUS: done
 
+Historical decision. Org-glance now uses [[file:2027-01-01-native-emacs-configuration.done.org][native Emacs configuration]].
+
+
 * Contract
 Pin exact source bytes and the expected SHA-256 revision. Run the callback,
 validate the envelope, encode and strictly decode before acquiring

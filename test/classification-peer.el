@@ -22,10 +22,10 @@
     (cl-labels
         ((settings (words)
            (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore))
-             (org-glance-test:publish-config
-              graph (format (concat "{\"format\":1,\"todoCycles\":[{\"active\":[%s]}],"
-                                    "\"tags\":{\"book\":{\"todoCycles\":[{\"inactive\":[\"BOOKCYCLE\"]}]}}}")
-                            words))))
+             (setq org-glance-configuration
+                   `(("todoCycles" . [(("active" . ,words))])
+                     ("tags" . (("book" . (("todoCycles" . [(("inactive" . ["BOOKCYCLE"]))])))))))
+             (org-glance-config:refresh graph)))
          (point-row (id)
            (let* ((m (org-glance-graph:live-meta graph id))
                   (priority (org-glance-headline-metadata:priority m)))
@@ -42,7 +42,7 @@
                            (vconcat (mapcar #'filtered '("PLAN" "DROP" "GAINS" "LOCAL" "COMMENT"))))))
            (terpri)
            (read-string "")))
-      (settings "\"PLAN\",\"DROP\",\"COMMENT\"")
+      (settings ["PLAN" "DROP" "COMMENT"])
       (cl-mapc (lambda (id src)
                  (org-glance-version:write-snapshot
                   (org-glance-graph:headline-data-path graph id) id nil "test"
@@ -50,7 +50,7 @@
                ids sources)
       (org-glance-cache:reconcile-inventory graph t)
       (observe)
-      (settings "\"PLAN\",\"GAINS\"")
+      (settings ["PLAN" "GAINS"])
       (cl-letf (((symbol-function 'org-glance-cache:refresh-async) #'ignore)) (observe))
       (org-glance-cache:reconcile-inventory graph t)
       (observe))))

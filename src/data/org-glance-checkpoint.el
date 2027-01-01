@@ -152,14 +152,12 @@ OMIT-HELD excludes retained families without a current inventory proof."
   "Return GRAPH's independently observed portable authority path set."
   (let* ((root (file-name-as-directory (org-glance-graph:directory graph)))
          (data (org-glance-graph:data-path graph))
-         (configuration (org-glance-config-file:portable-path root))
          (paths
           (append
            (list (org-glance-graph--manifest-path graph))
            (let ((schema (expand-file-name "SCHEMA" (org-glance-graph:meta-path graph))))
              (when (file-regular-p schema) (list schema)))
-           (org-glance-graph--live-segments graph)
-           (when configuration (list configuration)))))
+           (org-glance-graph--live-segments graph))))
     (cl-flet ((record (path)
                 (when (or (file-regular-p path) (file-symlink-p path))
                   (push path paths))))
@@ -190,17 +188,16 @@ OMIT-HELD excludes retained families without a current inventory proof."
     (graph &optional (observed (org-glance-config:snapshot graph) verify))
   "Hash GRAPH's configuration, checking the OBSERVED revision if given."
   (let* ((revision
-          (org-glance-config-file:revision
-           (org-glance-config-file:read (org-glance-graph:directory graph) observed)))
-         (files (if revision (vector `((path . "config.json") (sha256 . ,revision))) []))
+          (org-glance-config-state:revision
+           (org-glance-config-state:read (org-glance-graph:directory graph) observed)))
          (configuration
-          `((files . ,files)
+          `((settings . ,(or revision ""))
             (todoKeywords . ,(prin1-to-string org-todo-keywords))
             (propertyInheritance . ,(prin1-to-string org-use-property-inheritance))
             (tagInheritanceExclusions
              . ,(prin1-to-string org-tags-exclude-from-inheritance)))))
     (when (and verify
-               (not (equal revision (and observed (org-glance-config-file:revision observed)))))
+               (not (equal revision (and observed (org-glance-config-state:revision observed)))))
       (error "org-glance: refresh configuration before sealing a checkpoint"))
     (secure-hash 'sha256 (org-glance-checkpoint--encode configuration))))
 

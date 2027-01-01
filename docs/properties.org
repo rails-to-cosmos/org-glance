@@ -42,12 +42,8 @@ Set in a headline's =:PROPERTIES:= drawer.
 
 * TODO configuration
 
-Confirmed startup migration reads =config/system.org= and =config/tags/<tag>.org=
-through =org-glance-config-migrate--org= and writes their TODO sequences, titles
-and templates to =config.json=. Runtime readers use JSON and source declarations.
-
-JSON-present trees resolve TODO context from shared settings and source
-declarations. Native Overview emits compatible resolved sequences from cached
+org-glance resolves TODO context from =org-glance-configuration= and
+the current document's Org declarations. Native Overview emits compatible resolved sequences from cached
 Row receipts; incompatible contexts require separate exports. Generated
 headers stay outside canonical Snapshot bytes. Configured Message and Gate tags
 contribute =TODO | DONE= and =WAITING | DONE= respectively. Existing authored

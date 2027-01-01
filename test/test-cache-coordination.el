@@ -395,7 +395,7 @@
     (org-glance-test--newer-session
      graph
      (lambda ()
-       (let* ((revision (org-glance-config-file:revision (org-glance-config:snapshot graph)))
+       (let* ((revision (org-glance-config-state:revision (org-glance-config:snapshot graph)))
               (notice (org-glance-graph:external-path graph))
               (original (org-glance-graph:get-content graph "held"))
               (spent (f-join (org-glance-graph--external-spent-path graph) "old.jsonl"))
@@ -423,7 +423,7 @@
          (should (org-glance-graph--external-pending-p graph))
          (should-not (org-glance-graph:get-content graph "blocked"))
          (should (equal original (org-glance-graph:get-content graph "held")))
-         (should (equal revision (org-glance-config-file:revision
+         (should (equal revision (org-glance-config-state:revision
                                   (org-glance-config:snapshot graph)))))))))
 
 (ert-deftest org-glance-test:older-session-write-material-draft ()
@@ -561,17 +561,12 @@
         (org-glance-test--newer-session
          graph
          (lambda ()
-           (let ((process-environment (copy-sequence process-environment))
-                 (control (f-join root "new-control")))
-             (setenv "GLANCE_CONFIG_FILE" (f-join control "config.json"))
-             (should-error (org-glance-config-file:initialize alias) :type 'user-error)
-             (should-not (file-exists-p control)))
            (org-glance-test:write metadata "legacy")
            (org-glance-test:write (f-join legacy "data.org")
                                   (org-glance-test:org-with-id "* Legacy" "legacy"))
            (delete-file (f-join meta "SCHEMA"))
            (let (allowed)
-             (dolist (call (list (list #'org-glance-config-file:write alias :expected nil :change #'identity)
+             (dolist (call (list (list #'org-glance-config-state:write alias :expected nil :change #'identity)
                                  (list #'org-glance-migrate alias)
                                  (list #'org-glance-change-log:append-put alias nil "held"
                                        (org-glance-version:id event))

@@ -72,15 +72,26 @@ org-glance indexes the link as a typed edge and can show it as a table column.
 
 * Customize
 
+Set =org-glance-configuration= in Emacs Lisp for workflows, tree settings
+and saved table layouts. Glance has its own settings. Both clients can
+edit the same Org documents.
+
 #+begin_src emacs-lisp
 (setq org-glance-overview-default-view 'org-glance-overview
       org-glance-filter-spec nil
-      org-glance-repeat-history-depth 365)
+      org-glance-repeat-history-depth 365
+      org-glance-configuration
+      '(("todoCycles" . [(("active" . ["PLAN(p!)"]) ("inactive" . ["DONE"]))])))
 #+end_src
 
 - =org-glance-overview-default-view= chooses the table or Org-text overview.
 - =org-glance-filter-spec= sets the filter applied to every view.
 - =org-glance-repeat-history-depth= controls retained occurrence snapshots.
+
+Save from Settings or a table to update =org-glance-configuration=.
+A separate =custom-file= lets org-glance save these edits through
+Customize. Otherwise they last for the Emacs session. See the
+[[file:docs/settings.org][settings guide]] for the value format and recovery.
 
 ** Immediate workflow updates
 

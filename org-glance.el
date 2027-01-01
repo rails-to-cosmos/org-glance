@@ -6,7 +6,7 @@
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.75.0.0.20261231.0
+;; Version: 1.76.0.0.20270101.0
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance
@@ -71,6 +71,8 @@
 (require 'org-glance-status)
 
 (declare-function org-glance--batch-worker-command "org-glance-core")
+(declare-function org-glance-config:worker-snapshot "org-glance-config")
+(declare-function org-glance--make-worker-process "org-glance-core")
 
 (defcustom org-glance-plugins nil
   "Optional org-glance plugins to load at init, as feature-name suffixes.
@@ -149,7 +151,6 @@ Use `condition-case': `with-demoted-errors' re-raises under `debug-on-error'."
   "Initialize org-glance in DIRECTORY after loading `org-glance-plugins'.
 Open its graph store and warn when legacy metadata awaits `org-glance-migrate'."
   (load-library "org-element.el")  ;; temp fix https://github.com/doomemacs/doomemacs/issues/7347
-  (require 'org-glance-config-file)
   (org-glance-session:with-registration
    directory
    (lambda ()
@@ -157,7 +158,6 @@ Open its graph store and warn when legacy metadata awaits `org-glance-migrate'."
        (when (and current (not (file-directory-p directory)))
          (org-glance-session:require-current directory)
          (f-mkdir-full-path directory))
-       (org-glance-config-file:initialize directory (not current))
        (org-glance--load-plugins)
        (setq org-glance-graph (org-glance-graph directory))
        (when current (org-glance-migrate-maybe directory))))))
@@ -441,7 +441,8 @@ Inherit SESSION, check TICKET for cancellation and report every STEP families."
                 (progn
                   (setq ticket (make-temp-file "org-glance-index-")
                         process
-                        (make-process
+                        (org-glance--make-worker-process
+                         (org-glance-config:worker-snapshot graph)
                          :name "org-glance-reindex"
                          :buffer buffer
                          :command
