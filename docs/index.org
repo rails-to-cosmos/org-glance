@@ -22,6 +22,10 @@ until implementation, then rename to =….done.org=. Older proposals use Markdow
 - [[file:system-design/2026-12-16-legacy-cache-migration.md][Read-only migration of legacy SQLite caches]]
 - [[file:system-design/2026-12-16-one-change-log-system-design.md][Managed-family change-log wire]]
 
+* Release reports
+
+- [[file:reports/2027-01-02-org-glance-status.org][Org Glance system status release report]]
+
 * Rules of the codebase
 
 - [[file:invariants.org][Global invariants]] specify rules, enforcement and failure modes. [[file:invariants.org::*Known hazards][Known hazards]] record costs, remedies and rationale. [[file:../AGENTS.md][AGENTS.md]] indexes the rules.

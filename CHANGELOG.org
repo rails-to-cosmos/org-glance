@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.81.0.0.20270102.0
+
+** Added
+
+- The [[file:docs/reports/2027-01-02-org-glance-status.org][system status release report]] records the six dashboard releases, operator commands and verification results.
+
 * 1.81.0.0.20270101.0
 
 ** Added

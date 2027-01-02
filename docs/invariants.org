@@ -1255,6 +1255,22 @@ three saves per fixture. Baseline:
 - =python3 tools/bench.py interactive --baseline 7c44409 --quick --sizes 100 --samples 5 --pairs 3= retains equal candidate fingerprints and decode counts; all paired intervals include zero.
 - =OG_BENCH_QUICK=1 OG_BENCH_SIZES=100 OG_BENCH_SAMPLES=3 make bench-readers= reports zero opens and 100 deserializations per batch, median 0.124 ms/read.
 
+* System status release verification
+
+- [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][1.81 release]] compiled 42 production files without warnings and ran 1,182 ERT tests with 1,175 passes, zero failures and seven skips.
+- Six casefold skips passed separately on Linux casefold tmpfs with Emacs detection overridden.
+- The macOS clipboard case remained untested on Linux.
+- Independent review passed 59 focused checks and 32 probes and detected all 17 injected faults.
+- The paired Linux gate against [[https://github.com/rails-to-cosmos/glance/commit/85575dce2ee507fa8f17d324b1d3688d877ece1c][Glance 85575dc]] passed eight title checks and 45 integration cases.
+- The release passed 76 wire checks, 16 casefold checks and three-daemon checks.
+- The [[https://github.com/rails-to-cosmos/org-glance/blob/dc2043e325a49409e8e2f879b024ec0483430063/test/test-status.el][status suite]] exercises passive reads, runtime recovery, redaction, inventory verification, payload changes and worker retirement.
+- Six alternating source Elisp process pairs on the same synthetic 100-family graph compared [[https://github.com/rails-to-cosmos/org-glance/commit/f9d3312][the 1.75 baseline]] with [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][the 1.81 release]] in batch Emacs 31.1.90 on a fixed CPU.
+- Median warm redraw rose from 1.05845 to 1.75540 ms per call over batches of 100 unchanged refills.
+- Median explicit refresh rose from 2.55075 to 3.66790 ms per call over batches of 20 =g= actions.
+- Work counters recorded zero diagnostic rereads on unchanged ticks and one committed snapshot per explicit refresh, with zero freshness scans or worker launches.
+- Eight fixed-CPU alternating pairs on 100 families measured the quick check from startup through completion at 613.15 to 618.40 ms from [[https://github.com/rails-to-cosmos/org-glance/commit/dcee5918e6e5872fa8da14deee4647f89c6f5d69][1.80]] to [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][1.81]].
+- Four packaged Doctor runs on a disposable 100-family graph took 1.87–2.01 s including startup and preserved file content and metadata.
+
 * Conflict resolution and external publications
 
 - Validation: 809 ERT tests, 803 passes, six platform/fixture skips and zero failures; eight focused review cases pass; all 33 production files compile warning-free.

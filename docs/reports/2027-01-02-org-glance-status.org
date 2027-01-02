@@ -1,0 +1,55 @@
+#+title: Org Glance system status release report
+#+date: 2027-01-02
+
+* Shipped
+
+Six releases turned the maintenance view into a system health dashboard.
+The [[file:../proposals/2027-01-01-org-glance-system-status.done.org][completed proposal]] records the scope and the [[file:../system-design/2026-12-31-org-glance-status.md][walkthrough]] shows the evidence behind each row.
+
+| Release | What the dashboard added |
+|---------+--------------------------|
+| [[https://github.com/rails-to-cosmos/org-glance/commit/fddc62a431d347b3186f13eaabfa0d1f07773f0d][1.76]] | Mixed-installation detection, missing API details and restart guidance |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/6e49eefcce93c223f7b5aaa3bf4ae1a7814ab33c][1.77]] | Committed cache, rebuild request, accepted settings, scheduler and session ownership |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/038875f535fc94adbc502ac3ba76a731b613f778][1.78]] | Drafts, pending publications, stale views, observed locks and synchronization |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/34fb39f5ecf2369b83bf91a5abfb4446e4a919fe][1.79]] | Scheduler decisions, triggers, retained outcomes and repeated reconciliation |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/dcee5918e6e5872fa8da14deee4647f89c6f5d69][1.80]] | Redacted Org report and explicit background inventory verification |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][1.81]] | Doctor, recorded graph statistics, plugin health and registered graph selector |
+
+* Operate
+
+Open =M-x org-glance-status= or click the active Glance mode-line indicator.
+Start with Health summary. Inspect individual rows with =RET= and review
+the selected worker's log or recent runs with =l= and =h=.
+
+- =C= or =M-x org-glance-status-check= checks committed projection, directory inventory and rebuild evidence.
+- =D= or =M-x org-glance-doctor= also checks the SQLite database and canonical event ancestry, envelopes and payload digests.
+- =c= requests cancellation at the next checkpoint. =r= repeats the selected Check or Doctor operation read-only. On other rows, =r= can launch maintenance or reconciliation. Use =RET= to inspect the row first.
+- =R= or =M-x org-glance-status-report= opens shareable Org text with closed states, counts and guidance. Copy it manually.
+- =G= lists registered graphs from in-memory evidence. =RET= opens the selected dashboard.
+- =g= refreshes dashboard observations. =q= closes the table.
+
+See the [[file:../guide.org::*Follow maintenance][maintenance guide]] for retry and recovery actions.
+
+* Read the evidence
+
+An unchanged dashboard reuses committed diagnostics and does not start
+graph maintenance. Observations can be unknown or stale. Statistics come
+from the last Doctor run, and the directory inventory check can pass
+after an in-place payload edit. Doctor checks actual payload bytes and
+leaves repairs to the operator. The shareable report excludes graph
+paths, identifiers, authored text and raw errors. A mixed installation
+requires restarting Emacs with a single Org Glance installation.
+
+* Verified
+
+The final release compiled 42 files without warnings and ran 1,182 ERT
+tests with 1,175 passes, zero failures and seven skips. The six casefold
+cases passed separately on Linux. The macOS clipboard case remained
+untested on Linux. The paired Linux gate, wire checks and three-daemon
+checks passed. Packaged checks and terminal smoke tests used disposable
+graphs. Installation and checks against a live graph are separate.
+
+Across all six releases, median warm redraw rose from 1.06 to 1.76 ms
+and explicit refresh rose from 2.55 to 3.67 ms on a 100-family fixture.
+The packaged Doctor runs took 1.87–2.01 s including startup.
+See the [[file:../invariants.org::*System status release verification][verification record]] for the comparison revisions, work counters and quick-check timings.
