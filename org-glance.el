@@ -2,11 +2,11 @@
 
 ;;; org-glance.el --- Org-mode projections
 
-;; Copyright (C) 2018-2026 Dmitry Akatov
+;; Copyright (C) 2018-2027 Dmitry Akatov
 
 ;; Author: Dmitry Akatov <dmitry.akatov@protonmail.com>
 ;; Created: 29 September, 2018
-;; Version: 1.81.0.0.20270102.3
+;; Version: 1.81.0.0.20270102.4
 ;; Package-Requires: ((emacs "29.1") (org) (aes) (dash) (f) (s) (transient) (table-view "0"))
 ;; Keywords: org-mode, outlines, data, database, store, projections
 ;; Homepage: https://github.com/rails-to-cosmos/org-glance

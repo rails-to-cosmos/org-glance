@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.81.0.0.20270102.4
+
+** Changed
+
+- Update the package copyright notice through 2027.
+
 * 1.81.0.0.20270102.3
 
 ** Added
