@@ -46,14 +46,14 @@ jobs:
               (error "Expected Emacs %s with SQLite, found %s"
                      (getenv "EMACS_VERSION") emacs-version))'
           npm install --global @emacs-eask/cli@0.12.9
-          eask install-deps 2>&1 | tee /tmp/org-glance-install.log
+          eask install-deps --no-color 2>&1 | tee /tmp/org-glance-install.log
           if grep -Ei '(^|[[:space:]])error:|failed to (download|install)' /tmp/org-glance-install.log; then
             exit 1
           fi
 
       - name: Byte-compile without warnings
         run: |
-          eask recompile --strict 2>&1 | tee /tmp/org-glance-compile.log
+          eask recompile --strict --no-color 2>&1 | tee /tmp/org-glance-compile.log
           if grep -Ei '(Warning|Error):' /tmp/org-glance-compile.log; then
             exit 1
           fi
@@ -64,7 +64,7 @@ jobs:
 
       - name: Run ERT and work-counter checks
         run: |
-          xvfb-run -a eask run command test 2>&1 | tee /tmp/org-glance-ert.log
+          xvfb-run -a eask run command test --no-color 2>&1 | tee /tmp/org-glance-ert.log
           awk '
             /^Skip reason / { reasons++ }
             /^Ran [1-9][0-9]* tests?, [1-9][0-9]* results? as expected, 0 unexpected(, [0-9]+ skipped)? \(/ {

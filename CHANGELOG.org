@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.81.0.0.20270102.2
+
+** Fixed
+
+- The GitHub Actions Emacs checks workflow uses plain Eask logs so it can validate compilation and test summaries on hosted runners.
+
 * 1.81.0.0.20270102.1
 
 ** Added
