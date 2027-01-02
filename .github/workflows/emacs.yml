@@ -1,0 +1,82 @@
+name: Emacs checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  emacs:
+    name: Emacs ${{ matrix.emacs }}
+    runs-on: ubuntu-24.04
+    container: silex/emacs:${{ matrix.emacs }}
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs: ['29.1', '31.1']
+    defaults:
+      run:
+        shell: bash
+    env:
+      EMACS_VERSION: ${{ matrix.emacs }}
+      GIT_AUTHOR_NAME: Org Glance CI
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: Org Glance CI
+      GIT_COMMITTER_EMAIL: ci@example.invalid
+
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends nodejs npm python3 ca-certificates git xvfb xauth
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Eask and package dependencies
+        run: |
+          emacs -Q --batch --eval '
+            (unless (and (equal emacs-version (getenv "EMACS_VERSION"))
+                         (sqlite-available-p))
+              (error "Expected Emacs %s with SQLite, found %s"
+                     (getenv "EMACS_VERSION") emacs-version))'
+          npm install --global @emacs-eask/cli@0.12.9
+          eask install-deps 2>&1 | tee /tmp/org-glance-install.log
+          if grep -Ei '(^|[[:space:]])error:|failed to (download|install)' /tmp/org-glance-install.log; then
+            exit 1
+          fi
+
+      - name: Byte-compile without warnings
+        run: |
+          eask recompile --strict 2>&1 | tee /tmp/org-glance-compile.log
+          if grep -Ei '(Warning|Error):' /tmp/org-glance-compile.log; then
+            exit 1
+          fi
+          if ! grep -Eq '^\(Total of [1-9][0-9]* files compiled, 0 skipped\)$' /tmp/org-glance-compile.log; then
+            echo "Missing complete compilation summary" >&2
+            exit 1
+          fi
+
+      - name: Run ERT and work-counter checks
+        run: |
+          xvfb-run -a eask run command test 2>&1 | tee /tmp/org-glance-ert.log
+          awk '
+            /^Skip reason / { reasons++ }
+            /^Ran [1-9][0-9]* tests?, [1-9][0-9]* results? as expected, 0 unexpected(, [0-9]+ skipped)? \(/ {
+              summaries++
+              total = $2
+              passed = $4
+              skipped = ($11 == "skipped" ? $10 : 0)
+            }
+            END {
+              if (summaries != 1 || total != passed + skipped || reasons != skipped) {
+                print "Missing or inconsistent ERT summary or skip reasons" > "/dev/stderr"
+                exit 1
+              }
+            }
+          ' /tmp/org-glance-ert.log

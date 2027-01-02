@@ -43,7 +43,12 @@
       (setenv "HOME" root)
       (setenv "GLANCE_CONFIG_FILE" nil)
       (setenv "XDG_CONFIG_HOME" (expand-file-name "config" root))
-      (unwind-protect (funcall run test)
+      (unwind-protect
+          (let ((result (funcall run test)))
+            (when (ert-test-skipped-p result)
+              (message "Skip reason %s: %S" (ert-test-name test)
+                       (ert-test-result-with-condition-condition result)))
+            result)
         (org-glance-session--release-all)))))
 
 (defun org-glance-test:run-suite (&optional selector)

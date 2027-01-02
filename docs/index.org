@@ -35,6 +35,10 @@ until implementation, then rename to =….done.org=. Older proposals use Markdow
 
 See [[file:../AGENTS.md][AGENTS.md]] for build and test commands. Use Eask for development and testing. Package users can run org-glance without it.
 
+The [[file:../.github/workflows/emacs.yml][Emacs checks workflow]] runs the Eask test suite on Linux with
+Emacs 29.1 and 31.1. Its job logs show test totals and skip reasons. The
+[[file:system-design/2026-12-16-one-change-log-system-design.md][paired Linux gate]] remains a separate pre-merge requirement.
+
 To load a checkout, add the root, =src/data= and =src/view= to =load-path=.
 Install [[https://github.com/rails-to-cosmos/table-view][table-view]] and [[https://github.com/rails-to-cosmos/agnostic-llm][agnostic-llm]] from the =rails-to-cosmos= ELPA archive.
 Install =dash=, =f=, =s=, =aes= and =transient= from MELPA.
@@ -160,6 +164,8 @@ Each is part of the [[file:proposals/2026-07-06-performance-audit.org][performan
 - [[file:proposals/2026-07-06-table-paging.proposed.org][Table paging / windowing]] — render a screen-sized page at a time.
 
 * Proposed — other
+
+- [[file:proposals/2027-01-02-emacs-checks.proposed.org][Run Emacs checks on GitHub Actions]] — test supported Emacs versions and show the result in the README.
 
 
 - [[file:proposals/2026-07-30-outbox-calendar.proposed.org][The outbox protocol, calendar first]] — a save enqueues a coarse "reconcile

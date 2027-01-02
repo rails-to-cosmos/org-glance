@@ -1,0 +1,43 @@
+#+TITLE: Run Emacs checks on GitHub Actions
+#+DATE: 2027-01-02
+#+STATUS: proposed
+
+[[file:../index.org::*Proposed — other][Proposal index]]
+
+* Goal
+
+Give contributors a reproducible check on each pull request and show
+readers whether the default branch passes. The [[file:../../README.org][README]] already
+shows the minimum Emacs version and the package release. Add a linked
+=Emacs checks= badge ahead of them once the workflow passes on =master=.
+
+* Workflow
+
+Run =.github/workflows/emacs.yml= on pushes to =master= and on pull
+requests targeting it. Use separate Linux jobs for Emacs 29.1, the
+minimum declared in [[file:../../org-glance.el][the package header]], and Emacs 31.1.
+Keep both results visible when one job fails.
+
+Each job starts with a clean checkout and Emacs profile. Pin the Eask
+version and use the package sources declared in [[file:../../Eask][Eask]]. The job must
+work without a sibling checkout, private credentials or personal Org data.
+
+1. Run =eask install-deps= and fail if a dependency cannot be installed.
+2. Run =eask recompile= and fail on compiler warnings or errors.
+3. Run =eask run command test= to exercise the existing
+   [[file:2026-11-08-generalize-ert-suite-discovery.done.org][ERT discovery]] and work-counter checks. Report test totals and
+   skipped cases with their reasons. Fail on unexpected results.
+
+Keep the [[file:../system-design/2026-12-16-one-change-log-system-design.md][paired Linux gate]] as a separate pre-merge requirement.
+Run =make pre-merge GLANCE_HOME=/path/to/glance= on the exact source
+pair and retain both hashes. A green badge covers the Emacs jobs only.
+
+* Acceptance
+
+- A clean pull request passes both jobs. A temporary compiler warning
+  and a failing ERT assertion each turn the relevant job red in separate
+  trials. Removing each fault restores a passing run.
+- A newly added ordinary ERT suite runs without editing the workflow.
+- After the first successful default-branch run, verify the published
+  badge image and its link to the workflow history. The existing
+  compatibility and release badges still match the package header.

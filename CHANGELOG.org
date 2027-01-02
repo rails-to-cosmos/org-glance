@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.81.0.0.20270102.1
+
+** Added
+
+- The GitHub Actions Emacs checks workflow compiles and tests the project on Emacs 29.1 and 31.1 and reports why tests skip.
+
 * 1.81.0.0.20270102.0
 
 ** Added
