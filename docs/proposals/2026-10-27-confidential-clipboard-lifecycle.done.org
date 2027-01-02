@@ -3,13 +3,13 @@
 
 * Failures
 
-The [[https://github.com/rails-to-cosmos/org-glance/commit/772981f][initial release]]
+The [[https://github.com/rails-to-cosmos/org-glance/commit/90d93fb][initial release]]
 passed plaintext to =wl-copy= through stdin, treated survival for 50 ms as success, and expired Linux ownership through Emacs timers.  The
 [[https://github.com/bugaevc/wl-clipboard/blob/v2.3.0/src/wl-copy.c#L248][wl-copy stdin path]]
 spools into a temporary file.  Ordinary Emacs yank can also retain a copied
 value after clipboard expiry.
 
-The [[https://github.com/rails-to-cosmos/org-glance/commit/9ea4ae0][first hardening pass]]
+The [[https://github.com/rails-to-cosmos/org-glance/commit/5dbbd77][first hardening pass]]
 left a plaintext copy in Xlib's output buffer and used a macOS check followed
 by unconditional pasteboard clearing.  The transport-copy and cleanup-race
 regressions reproduced both failures before the fixes below.
@@ -110,7 +110,7 @@ and desktop/compositor comparisons remain unmeasured.
 
 #+begin_src sh
 ORG_GLANCE_TEST_XVFB=/path/to/Xvfb python3 -B test/test-clipboard-native.py -v
-ORG_GLANCE_TEST_XVFB=/path/to/Xvfb python3 -B test/bench-clipboard.py --baseline 9ea4ae0
+ORG_GLANCE_TEST_XVFB=/path/to/Xvfb python3 -B test/bench-clipboard.py --baseline 5dbbd77
 eask emacs --batch -l test/test-helpers.el -l test/test-clipboard.el -f ert-run-tests-batch-and-exit
 #+end_src
 

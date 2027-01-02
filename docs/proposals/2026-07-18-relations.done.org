@@ -67,7 +67,7 @@ navigation.
 
 The former overlay display in =src/view/org-glance-material.el=, function
 =org-glance-material--refresh-derived-relations=, is recorded in
-[[https://github.com/rails-to-cosmos/org-glance/commit/83e55dce79e004fd1ecfd75b4064afa2524c61ac][commit 83e55dc]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/9d5aa497d0f7c0b8cfa0ba9608f5ba5d454c105c][commit 9d5aa49]].
 
 ** =@= in the material buffer
 

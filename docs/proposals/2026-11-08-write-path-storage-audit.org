@@ -170,7 +170,7 @@ These distinct representations explain the footprint comparison. The former
 shared database remains untouched under invariant 35; foreign WAL checkpointing
 belongs to the owning Glance connection lifecycle.
 
-Three alternating compiled process pairs against =ef1e388= measure inserts
+Three alternating compiled process pairs against =53d62f9= measure inserts
 1,651→1,016 ms and reindex 1,518→570 ms at N=100; plain/crypt saves fall
 22.1/23.4→8.9/9.0 ms. Cold property fill improves 470→432 ms. These are
 synthetic warm-filesystem measurements; the real store was inspected read-only.
@@ -207,12 +207,12 @@ the real store holds eight live segments.
 
 A reviewer session verified the 2026-11-09 implementation claims against the
 repository and ran a defect pass over the landed change.  Current
-[[https://github.com/rails-to-cosmos/org-glance/commit/113814b][113814b]], baseline
-[[https://github.com/rails-to-cosmos/org-glance/commit/ef1e388][ef1e388]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/fdc7061][fdc7061]], baseline
+[[https://github.com/rails-to-cosmos/org-glance/commit/53d62f9][53d62f9]].
 
 ** Reproduced
 
-=python3 tools/bench.py graph --baseline ef1e388 --quick --sizes 100 --samples 3
+=python3 tools/bench.py graph --baseline 53d62f9 --quick --sizes 100 --samples 3
 --pairs 2=, Linux, Emacs 31.1.90:
 
 | Operation, N = 100       | Baseline ms | Current ms | Ratio |
@@ -241,7 +241,7 @@ zero on insert.  Items 1 and 2 hold as implemented.
    contract ladder stops an order of magnitude below the live store.*  The proof
    table holds =data.org= and =meta.json= per version, and
    =version--observation-current-p= re-stats every entry on each reuse —
-   [[https://github.com/rails-to-cosmos/org-glance/commit/113814b][113814b]],
+   [[https://github.com/rails-to-cosmos/org-glance/commit/fdc7061][fdc7061]],
    =src/data/org-glance-version.el= line 358.  Measured proof size and
    revalidation cost:
 
@@ -270,7 +270,7 @@ zero on insert.  Items 1 and 2 hold as implemented.
    35% of an insert at 2.3 ms per headline, which is payload inode creation and
    belongs to item 5.  A later write-path pass starts here.
 3. *=tools/bench.py= measures the working tree for the current label* —
-   [[https://github.com/rails-to-cosmos/org-glance/commit/113814b][113814b]],
+   [[https://github.com/rails-to-cosmos/org-glance/commit/fdc7061][fdc7061]],
    =tools/bench.py= lines 38-43 — and samples =dirty= once before measuring,
    line 182, without warning or refusing.  A =bench.py readers= run during this
    review died with =Invalid read syntax= against a concurrently written

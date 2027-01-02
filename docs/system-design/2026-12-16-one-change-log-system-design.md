@@ -325,7 +325,7 @@ GLANCE_BIN="$(cabal list-bin exe:glance)" OG_HOME=/path/to/org-glance node test/
 
 ## Prepare an existing store copy
 
-The first migration rehearsal uses org-glance `6c26ccb` and Glance
+The first migration rehearsal uses org-glance `03b65da` and Glance
 `aa42006c` as legacy writers. Use the same supported store formats and cache
 event columns on a stopped copy. Abort on a missing admitted event or disputed
 source and recover the original bytes before proceeding.
@@ -385,14 +385,14 @@ Reconcile from the intact current source and History and check that every
 post-cutover Snapshot and Tombstone remains visible. Keep both compatibility
 frontiers and the updated private evidence during the rollback window.
 Restoring only the pre-import backup would omit later writes.
-The rehearsal with org-glance `6c26ccb` and Glance `aa42006c` preserves
+The rehearsal with org-glance `03b65da` and Glance `aa42006c` preserves
 new edits and deletions under legacy delivery. Both older clients can hide a
 previously admitted missing-payload recovery row on subsequent warm opens.
 Use the updated clients when verifying recovery visibility in rollback.
 
 | Rehearsal | Store and delivery | Check |
 | --- | --- | --- |
-| Legacy baseline | org-glance `6c26ccb` and Glance `aa42006c` populate the stopped fixture | Capture original WAL/EXTERNAL, source, checkpoint and private evidence before changing the copy. |
+| Legacy baseline | org-glance `03b65da` and Glance `aa42006c` populate the stopped fixture | Capture original WAL/EXTERNAL, source, checkpoint and private evidence before changing the copy. |
 | Offline preparation | Updated importer, no clients running | Preview is read-only. Apply publishes each attested legacy-only deletion once, including after an interrupted receipt. |
 | Cold and warm verification | Updated clients on the imported copy, with private caches rebuilt after evidence capture | Retain History and distinguish deletion from unknown. Show admitted missing recovery on warm and cold opens. Hold unresolved offsets. |
 | Legacy delivery rollback | Updated clients on the latest post-write graph, with legacy delivery enabled | Keep new edits and deletions visible. Preserve both frontiers and the private evidence. The older writer pair provides a separate compatibility control for those writes. |

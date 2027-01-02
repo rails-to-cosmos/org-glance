@@ -11,7 +11,7 @@ alist once for every label. The running Emacs collected repeatedly during those
 allocations: scripted materialize and LLM menu traces took roughly 1.2–1.5 s,
 with roughly 1.0–1.3 s in GC.
 
-Baseline source: [[https://github.com/rails-to-cosmos/org-glance/commit/02aecbdcd8e056d13ad80427ecfb1646c5a0faaf][02aecbd]],
+Baseline source: [[https://github.com/rails-to-cosmos/org-glance/commit/ba2ccfb2e4043f25fe367a7fa2c1decd19c7d9de][ba2ccfb]],
 =src/data/org-glance-cache.el= line 1142 and
 =src/view/org-glance-material.el= line 48.
 

@@ -13,7 +13,7 @@ before it reports progress or notices a withdrawn cancellation ticket.
 2. Withdraw the worker ticket at the first intermediate version update.
 3. Observe whether reconciliation stops before reading the whole family.
 
-On [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-version.el#L538][org-glance-version.el:538 at fc5473c]], the directory loop reads every
+On [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/src/data/org-glance-version.el#L538][org-glance-version.el:538 at ea5d3c6]], the directory loop reads every
 candidate before returning to the family counter. The
 =cache-cold-history-progress-and-cancel= regression in
 [[file:../../../test/test-cache.el][test-cache.el]] finished without a cancellation opportunity.

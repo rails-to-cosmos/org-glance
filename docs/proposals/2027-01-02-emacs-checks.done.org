@@ -1,8 +1,8 @@
 #+TITLE: Run Emacs checks on GitHub Actions
 #+DATE: 2027-01-02
-#+STATUS: proposed
+#+STATUS: done
 
-[[file:../index.org::*Proposed — other][Proposal index]]
+[[file:../index.org::*Done][Proposal index]]
 
 * Goal
 
@@ -41,3 +41,11 @@ pair and retain both hashes. A green badge covers the Emacs jobs only.
 - After the first successful default-branch run, verify the published
   badge image and its link to the workflow history. The existing
   compatibility and release badges still match the package header.
+
+* Verification
+
+- The [[https://github.com/rails-to-cosmos/org-glance/actions/runs/53276075402][first passing hosted master run]] passed both Emacs jobs.
+- The [[https://github.com/rails-to-cosmos/org-glance/actions/workflows/emacs.yml/badge.svg][default-branch badge]] returned a passing SVG and its README link targets the [[https://github.com/rails-to-cosmos/org-glance/actions/workflows/emacs.yml][workflow history]].
+- In isolated Linux containers, clean runs passed, temporary compiler warnings failed compilation on Emacs 29.1 and 31.1, and a temporary failing ERT assertion failed the Emacs 29.1 test job.
+- Both container versions discovered a temporary ordinary ERT suite without changing the workflow.
+- A live pull-request run was skipped by request.

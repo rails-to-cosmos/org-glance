@@ -13,7 +13,7 @@ Retrying =org-glance-graph:migrate-versions= can publish those bytes again under
 4. Expect the original event alone, the verified residue removed and =Article= readable.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] passes the directory spelling to the legacy migrator.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] passes the directory spelling to the legacy migrator.
 The regression =org-glance-test:family-case-retry-migration= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] found =b2f912c7-ff2f-5c5e-8993-c67ab8aebd0c= alongside the original =7b6703fd-9e3f-5fa6-9fce-9a8b98601dfe=.
 
 * Resolution

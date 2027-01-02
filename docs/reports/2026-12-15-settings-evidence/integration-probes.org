@@ -29,7 +29,7 @@ command is expected to fail.
 
 #+begin_src sh
 R=$(mktemp -d)
-git show a5158a12a40741c62814d524a59af76793f9f567:src/data/org-glance-config.el > "$R/new-origin.el"
+git show a3ef1f0caaef52e30164ce53a229180058e6a612:src/data/org-glance-config.el > "$R/new-origin.el"
 cp src/data/org-glance-config.el "$R/"
 cp docs/reports/2026-12-15-settings-evidence/integration-debugger.el "$R/debug-count.el"
 python3 - "$R" <<'PY'

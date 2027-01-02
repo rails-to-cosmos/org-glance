@@ -13,7 +13,7 @@ their syntax error precedence. Atomic replacement, file fsync, permissions and
 cancellation cleanup retain the existing owner and lock through publication.
 
 * Owners
-[[https://github.com/rails-to-cosmos/org-glance/blob/4f785b17c875d1476822af64248cf5aa5be2e925/src/data/org-glance-config-file.el][Baseline file transaction owner]]; candidate in
+[[https://github.com/rails-to-cosmos/org-glance/blob/0563f5ad48f7a71a0c24369792ac7b223cf12944/src/data/org-glance-config-file.el][Baseline file transaction owner]]; candidate in
 =src/data/org-glance-config-file.el=, with focused boundaries in
 =test/test-config-file.el=. The serialized before-image remains the callback
 mutation guard. The rejected generic-copy experiment remains deferred.

@@ -5,14 +5,14 @@
 The initial repair passes the [[file:2026-12-15-settings-03-receipt-red.org][three regressions]].
 Remove one redundant caller read and fix work tests that pass incorrectly.
 Defer acceptance until the next candidate and timing comparison.
-The baseline is [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]].
+The baseline is [[https://github.com/rails-to-cosmos/org-glance/commit/fa30652b78317752548e99b14650cbd3b9ba4478][fa30652]].
 
 - [[file:../../src/data/org-glance-config.el][Settings owner]] SHA-256 =8047cb9c65511970ad9c4bd0f4c78d835d1fb538193ed6ad4eddc9a7ec981001=.
 - [[file:../../test/test-config.el][Tests]] SHA-256 =f976934956a883bf6b261cfe39fb9b170d5b3558dcc702ef2f79daca3eefe677=.
 
 * Independent checks
 - The exact regression command passed 3/3. Ten neighboring contracts passed, including both sibling JSON vector files, native Org context, cold and reload errors, unchanged typed reads, the file warm work contract and three layout receipt cases.
-- Loading the [[https://github.com/rails-to-cosmos/org-glance/blob/820372a12b8064728a50a63284c02d79a78113d6/src/data/org-glance-config.el#L12-L14][earlier decoder]] in batch Emacs and opening an editable Material produced the original eight-field record. Reloading the compiled baseline failed at slot 9 in the existing Org context. Reloading this repair preserved the dirty draft, point, authored PLAN state and local storage, restored WAITING and completed SQLite reconciliation.
+- Loading the [[https://github.com/rails-to-cosmos/org-glance/blob/e25846a74ebe80fa8196ced07624f8b5b3ca3c50/src/data/org-glance-config.el#L12-L14][earlier decoder]] in batch Emacs and opening an editable Material produced the original eight-field record. Reloading the compiled baseline failed at slot 9 in the existing Org context. Reloading this repair preserved the dirty draft, point, authored PLAN state and local storage, restored WAITING and completed SQLite reconciliation.
 - Across 1,000 repetitions each, the settings, snapshot and two fingerprint accessors returned their existing objects with zero calls to file read, typed decode or fingerprint preparation.
 - The [[file:2026-12-15-settings-05-patterns.org][caller review]] identifies one discarded read before the interactive command requests its snapshot. Remove that read. Retain the direct setter guard and the layout editor's defensive refusal at its own boundary.
 

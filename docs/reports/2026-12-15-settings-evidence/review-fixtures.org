@@ -7,7 +7,7 @@ disposable directory. From the reviewed checkout, run =eask recompile= before
 the commands below.
 
 #+begin_src sh
-git show 820372a12b8064728a50a63284c02d79a78113d6:src/data/org-glance-config.el > "$R/old-config.el"
+git show e25846a74ebe80fa8196ced07624f8b5b3ca3c50:src/data/org-glance-config.el > "$R/old-config.el"
 cp src/data/org-glance-config.el src/data/org-glance-config.elc "$R/"
 OG_TEST_LIBRARY="$R/org-glance-config.elc" eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l "$R/live.el"
 eask exec emacs -Q --batch -L . -L src/data -L src/view -L test -l "$R/fields.el"

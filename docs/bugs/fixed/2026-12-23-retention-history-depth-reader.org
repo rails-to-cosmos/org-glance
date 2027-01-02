@@ -11,7 +11,7 @@ After importing a History depth, a caller could no longer read it with
 2. Repeat through the legacy settings import with a depth of zero.
 3. Run =org-glance-config-test-runtime-authority-and-errors= and =org-glance-settings-test-unmigrated-input-confirm-imports=.
 
-The initial split removed [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-graph.el#L1085][the reader at org-glance-graph.el:1085]] when changing the writer to the new setting.
+The initial split removed [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/src/data/org-glance-graph.el#L1085][the reader at org-glance-graph.el:1085]] when changing the writer to the new setting.
 
 * Resolution
 The graph exposes History depth separately from retention depth.

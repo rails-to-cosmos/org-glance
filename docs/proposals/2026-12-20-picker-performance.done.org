@@ -11,7 +11,7 @@ entry, before rendering and input.
 
 Exploratory runs on one graph used separate macOS terminal Emacs 29.2 processes
 and invoked each command directly through forced first Vertico redisplay. The
-experiment source corresponds to [[https://github.com/rails-to-cosmos/org-glance/commit/58f305d3c6e3aa98cd1829062d64de32d29d4752][58f305d]] apart from the package version header.
+experiment source corresponds to [[https://github.com/rails-to-cosmos/org-glance/commit/13e98fb098f22bd18184fe2ccd63e2c3e80ab988][13e98fb]] apart from the package version header.
 Byte compilation reduced warm delay for all three commands. Experimental reuse
 of final candidates improved warm response further. Materialize still collected
 garbage in most reuse-only samples. Combining reuse with a higher GC threshold

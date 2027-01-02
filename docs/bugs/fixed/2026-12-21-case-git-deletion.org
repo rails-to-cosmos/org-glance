@@ -12,7 +12,7 @@ Deleting a family in Git can leave a stale current inventory proof when the dire
 4. Expect the original owner and event retained as recovery evidence with no current proof, as after a complete census.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1439-L1461][src/data/org-glance-cache.el:1439]] identifies changed families from Git paths.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-cache.el#L1439-L1461][src/data/org-glance-cache.el:1439]] identifies changed families from Git paths.
 The regression =org-glance-test:family-case-clean-git-deletion= in [[file:../../../test/test-cache.el][test/test-cache.el]] found that a missing directory left the exact owner's verified proof current on both macOS and Linux.
 
 * Resolution

@@ -14,7 +14,7 @@ The baseline correctly returned nil.
 * Evidence
 The first candidate's =org-glance-graph--headline-data-path= in =src/data/org-glance-graph.el= returned the constructed spelling after failing to match a directory entry by ASCII key.
 The filesystem resolved that fallback as an alias.
-The [[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L864-L878][original exact component checks at src/data/org-glance-graph.el:864]] guarded against this.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L864-L878][original exact component checks at src/data/org-glance-graph.el:864]] guarded against this.
 The regression is =org-glance-test:family-case-unicode-legacy= in [[file:../../../test/test-graph.el][test/test-graph.el]].
 
 * Resolution

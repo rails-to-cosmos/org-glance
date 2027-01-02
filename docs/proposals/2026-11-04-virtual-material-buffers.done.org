@@ -18,7 +18,7 @@ transient stale-buffer behavior was not reproduced; its cause remains unknown.
 
 * Previous implementation and preserved constraints
 
-At [[https://github.com/rails-to-cosmos/org-glance/commit/1f32cbefbc069ab406ad041d7fa7686c6488dafa][1f32cbe]],
+At [[https://github.com/rails-to-cosmos/org-glance/commit/237c142198b3ae25a7fd7595d5c7d0aee5f671a5][237c142]],
 =src/view/org-glance-material.el:273= writes a temporary serialization, calls
 =graph:put-content= and changes the visited file. =material:sync= at line 318
 reads that file and appends metadata in =after-save-hook=. =material:open= at
@@ -309,14 +309,14 @@ filename and defers refresh while publication or receipt recovery is active.
 Other views retain their own refresh policies.
 
 Initial consumer inventory at
-[[https://github.com/rails-to-cosmos/org-glance/commit/1f32cbefbc069ab406ad041d7fa7686c6488dafa][1f32cbe]]:
+[[https://github.com/rails-to-cosmos/org-glance/commit/237c142198b3ae25a7fd7595d5c7d0aee5f671a5][237c142]]:
 
 | Consumer | Migration |
 |----------+-----------|
-| [[https://github.com/rails-to-cosmos/org-glance/blob/1f32cbefbc069ab406ad041d7fa7686c6488dafa/src/view/org-glance-material.el#L921][material:open]] | Resolve the logical editor before consulting current storage; separate exact-row preview. |
-| [[https://github.com/rails-to-cosmos/org-glance/blob/1f32cbefbc069ab406ad041d7fa7686c6488dafa/src/view/org-glance-material.el#L1015][change-todo-live / set-todo-bulk]] | Determine ownership and dirty state through the registry; retain deferred note markers. |
-| [[https://github.com/rails-to-cosmos/org-glance/blob/1f32cbefbc069ab406ad041d7fa7686c6488dafa/src/view/org-glance-material.el#L1162][assert-blob-clean / replace-headline / delete]] | Guard logical drafts; transform in place; tombstone before teardown. |
-| [[https://github.com/rails-to-cosmos/org-glance/blob/1f32cbefbc069ab406ad041d7fa7686c6488dafa/src/view/org-glance-view.el#L121][refresh-when-stale]] | Apply material dirty-state protection independently of visited files. |
+| [[https://github.com/rails-to-cosmos/org-glance/blob/237c142198b3ae25a7fd7595d5c7d0aee5f671a5/src/view/org-glance-material.el#L921][material:open]] | Resolve the logical editor before consulting current storage; separate exact-row preview. |
+| [[https://github.com/rails-to-cosmos/org-glance/blob/237c142198b3ae25a7fd7595d5c7d0aee5f671a5/src/view/org-glance-material.el#L1015][change-todo-live / set-todo-bulk]] | Determine ownership and dirty state through the registry; retain deferred note markers. |
+| [[https://github.com/rails-to-cosmos/org-glance/blob/237c142198b3ae25a7fd7595d5c7d0aee5f671a5/src/view/org-glance-material.el#L1162][assert-blob-clean / replace-headline / delete]] | Guard logical drafts; transform in place; tombstone before teardown. |
+| [[https://github.com/rails-to-cosmos/org-glance/blob/237c142198b3ae25a7fd7595d5c7d0aee5f671a5/src/view/org-glance-view.el#L121][refresh-when-stale]] | Apply material dirty-state protection independently of visited files. |
 
 Capture's temporary file and overview's cached file have their own lifecycles;
 their file-buffer lookups remain appropriate.

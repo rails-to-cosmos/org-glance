@@ -15,7 +15,7 @@ needs only its structural leaf in a linear History.
 3. Check all 31 stored event IDs and parent links, then replace the oldest
    payload with different bytes. Rebuild and check its availability again.
 
-On [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-cache.el#L1129][org-glance-cache.el:1129 at fc5473c]], the historical fast path requires a
+On [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/src/data/org-glance-cache.el#L1129][org-glance-cache.el:1129 at ea5d3c6]], the historical fast path requires a
 previous digest from a compatible database. The fresh stage starts without
 that proof. The =cache-cold-history-parses-only-leaves= regression in
 [[file:../../../test/test-cache.el][test-cache.el]] counted 31 metadata parses for one visible Snapshot.

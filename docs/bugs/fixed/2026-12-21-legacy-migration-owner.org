@@ -15,7 +15,7 @@ An unrelated stored ID can also be published under the physical spelling.
 6. With an unrelated ID, expect refusal and preservation of the original file.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] passes the directory spelling to the legacy migrator.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] passes the directory spelling to the legacy migrator.
 The compatibility vector =org-glance-test:family-case-fresh-migration= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] instead produced =article-case= and =b1508618-e1f9-5da1-a371-c1993fa8a9bb=.
 
 * Resolution

@@ -8,7 +8,7 @@ In S16, a verified ten-event family had a correct current Snapshot but lacked
 both shared and producer projections. Synchronous graph startup
 returned no title even though all authoritative events and payloads existed.
 
-At [commit 1e9eee6](https://github.com/rails-to-cosmos/org-glance/commit/1e9eee6),
+At [commit 8217dc0](https://github.com/rails-to-cosmos/org-glance/commit/8217dc0),
 `src/data/org-glance-cache.el:1274` checks projection coherence
 only when the directory proof is current. With a stale proof, incremental
 reconciliation trusts the unchanged event inventory and skips the missing Row.

@@ -12,10 +12,10 @@ a public API’s O(N²) read escape detection despite recorded timings.
 ** A point read costs a full cache scan
 
 =org-glance-graph:get-headline=
-([[https://github.com/rails-to-cosmos/org-glance/commit/39ac2bc12337e6acaa30b1f6ef8149c54b1fc394][39ac2bc]],
+([[https://github.com/rails-to-cosmos/org-glance/commit/6c12d192b502dbc807ed5bf0ba89dbda83a2d924][6c12d19]],
 =src/data/org-glance-graph.el= lines 914-945) calls =org-glance-cache:authority=
 once per id.  Authority
-([[https://github.com/rails-to-cosmos/org-glance/commit/39ac2bc12337e6acaa30b1f6ef8149c54b1fc394][39ac2bc]],
+([[https://github.com/rails-to-cosmos/org-glance/commit/6c12d192b502dbc807ed5bf0ba89dbda83a2d924][6c12d19]],
 =src/data/org-glance-cache.el= lines 1999-2019) is uncached: two full-table
 =SELECT=s, =--decode-metadata= on *every* projection Row, then =assoc= and
 =cl-remove-if-not= over the two returned lists.  A loop over ids is =O(N²)=.
@@ -86,7 +86,7 @@ superseded label algorithm, as its baseline arm; it duplicates
 next legitimate change to candidate building fails its "equal projection" check
 for a reason unrelated to latency.  =bench-cache-readers= fakes its baseline by
 binding =org-glance-cache--staging-path=.  =test/bench-clipboard.py= has the
-durable form: =--baseline 9ea4ae0=, measured against a real commit.
+durable form: =--baseline 5dbbd77=, measured against a real commit.
 
 ** The gate's latency arm cannot fail
 
@@ -107,7 +107,7 @@ contract either, which is how the scan above stayed invisible.
 
 =org-glance-perf--command= captures =start=, =gc-start= and =gc-count=, then calls
 =(message "… start")= inside the measured region
-([[https://github.com/rails-to-cosmos/org-glance/commit/39ac2bc12337e6acaa30b1f6ef8149c54b1fc394][39ac2bc]],
+([[https://github.com/rails-to-cosmos/org-glance/commit/6c12d192b502dbc807ed5bf0ba89dbda83a2d924][6c12d19]],
 =src/data/org-glance-perf.el= lines 68-76).  The trailing report is already
 excluded: =end= and =gc-seconds= are captured before it.  Every reported command
 total carries one =message= plus, interactively, its echo-area redisplay.
@@ -237,7 +237,7 @@ plugin baseline passed 21 tests. Lint commands completed with existing checkdoc
 diagnostics. The initial quick row overlapped lint's bytecode cleanup and mixed library load
 modes. It supplies no accepted before/after ratio. The commit driver compiles
 both revisions in isolation. At N=1,000, three alternating process pairs against
-=530d439= measure 100 compatibility lookups at 1,607.66 → 15.96 ms and 100
+=b40fb75= measure 100 compatibility lookups at 1,607.66 → 15.96 ms and 100
 SQLite UI lookups at 21.27 → 10.92 ms.
 
 Items 4–7 are implemented. Named Make/Eask commands run all four harnesses or
@@ -346,18 +346,18 @@ runs all four synthetic harnesses, emitting 17 measurement records.
 
 The implemented proposal, simplification cleanup and generalization review are
 committed separately. The follow-up proposal remains unimplemented. At the
-independent review, =origin/master= contained =a7c58ed=.
+independent review, =origin/master= contained =9427dee=.
 
 * Independent review
 
 A reviewer session verified the implementation claims against the repository and
 ran a defect pass over the landed change.  Current
-[[https://github.com/rails-to-cosmos/org-glance/commit/a7c58ed][a7c58ed]], baseline
-[[https://github.com/rails-to-cosmos/org-glance/commit/530d439][530d439]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/9427dee][9427dee]], baseline
+[[https://github.com/rails-to-cosmos/org-glance/commit/b40fb75][b40fb75]].
 
 ** Reproduced
 
-=python3 tools/bench.py graph --baseline 530d439 --quick= at the reviewed driver's default
+=python3 tools/bench.py graph --baseline b40fb75 --quick= at the reviewed driver's default
 sampling (=--samples 7 --pairs 1=), Linux, Emacs 31.1.90:
 
 | Operation, N = 1,000      | Baseline ms | Current ms |   Ratio |
@@ -386,7 +386,7 @@ with their reproduction command.
    =graph:get-headline= and nil from =graph:live-meta= and =cache:headline=;
    =role=rejected= returns nil from all three.  Three role sets answer one
    question —
-   [[https://github.com/rails-to-cosmos/org-glance/commit/a7c58ed][a7c58ed]],
+   [[https://github.com/rails-to-cosmos/org-glance/commit/9427dee][9427dee]],
    =src/data/org-glance-cache.el= line 1909 (=current,recovery=), line 1886
    (=current,conflict,recovery=) and line 2047 (all four).  Narrowing
    =get-headline= from four roles to three makes =rejected= agree across readers,
@@ -407,7 +407,7 @@ with their reproduction command.
 4. The =1.57.6.0.20261108.0= changelog section separates some bullets with a blank
    line and others without.
 5. =Final gate='s closing line "no commit is pushed" is stale: =origin/master=
-   carries =a7c58ed=.
+   carries =9427dee=.
 
 ** Withdrawn
 

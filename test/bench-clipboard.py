@@ -11,7 +11,7 @@ import statistics
 import time
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--baseline', default='9ea4ae0')
+parser.add_argument('--baseline', default='5dbbd77')
 parser.add_argument('--samples', type=int, default=30)
 parser.add_argument('--reads', type=int, default=50)
 args = parser.parse_args()

@@ -9,12 +9,12 @@ Run =org-glance-cache:reconcile-inventory= with a complete census. Read
 =headline_event.envelope= for =tombstone=. The new producer has replaced
 the admitted producer while the position remains committed.
 
-The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L2377-L2389][evidence query in src/data/org-glance-cache.el:2382]] excludes deleted
-families. The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L2423-L2429][publication path in src/data/org-glance-cache.el:2427–2428]] then
+The [[https://github.com/rails-to-cosmos/org-glance/blob/47856b84a398a3cf65459a5c126159440a6c638a/src/data/org-glance-cache.el#L2377-L2389][evidence query in src/data/org-glance-cache.el:2382]] excludes deleted
+families. The [[https://github.com/rails-to-cosmos/org-glance/blob/47856b84a398a3cf65459a5c126159440a6c638a/src/data/org-glance-cache.el#L2423-L2429][publication path in src/data/org-glance-cache.el:2427–2428]] then
 projects the changed event without comparing its previous envelope.
 
 For the upgrade case, temporarily remove the family before the old census.
-The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L1168-L1178][old projection in src/data/org-glance-cache.el:1175]] clears =verified=
+The [[https://github.com/rails-to-cosmos/org-glance/blob/47856b84a398a3cf65459a5c126159440a6c638a/src/data/org-glance-cache.el#L1168-L1178][old projection in src/data/org-glance-cache.el:1175]] clears =verified=
 and retains the accepted Tombstone and cursor. Restore the family with the
 altered producer. The next census must protect the admitted envelope even
 after that loss of verification.

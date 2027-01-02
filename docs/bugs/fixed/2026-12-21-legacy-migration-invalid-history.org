@@ -13,7 +13,7 @@ The command then publishes a new immutable root and removes the legacy file.
 4. Expect refusal, the original legacy bytes and no additional event.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] delegates publication to the version writer without validating each existing envelope.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L1108-L1118][src/data/org-glance-graph.el:1108]] delegates publication to the version writer without validating each existing envelope.
 The regression =org-glance-test:family-case-invalid-migration-history= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] found that migration still accepted an unrelated event after the first ownership repair.
 
 * Resolution

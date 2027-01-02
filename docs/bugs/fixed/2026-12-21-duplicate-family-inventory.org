@@ -11,7 +11,7 @@ The first ownership repair scanned the event directories once to select the owne
 3. The first candidate enumerated the same versions directory twice instead of once in all three cases.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/test/test-cache.el#L985-L1049][test/test-cache.el:985]] and [[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/test/test-graph.el#L251-L266][test/test-graph.el:251]] count directory visits before and after the change.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/test/test-cache.el#L985-L1049][test/test-cache.el:985]] and [[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/test/test-graph.el#L251-L266][test/test-graph.el:251]] count directory visits before and after the change.
 Reuse observations within an operation and revalidate the directory before reuse.
 
 * Resolution

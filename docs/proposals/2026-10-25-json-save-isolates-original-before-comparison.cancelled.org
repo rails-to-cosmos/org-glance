@@ -3,7 +3,7 @@
 * Status
 The generic-copy candidate passed correctness checks. Increased object work
 and no-op collections without a measured benefit led to cancellation.
-The independent review recommends deferral and restoring the existing writer. Base [[https://github.com/rails-to-cosmos/org-glance/commit/a4da58d][a4da58d]]. Shared cutover and other Stage6A gates remain separate.
+The independent review recommends deferral and restoring the existing writer. Base [[https://github.com/rails-to-cosmos/org-glance/commit/1cf4197][1cf4197]]. Shared cutover and other Stage6A gates remain separate.
 
 * Contract
 The generic JSON writer retains its validated decoded original and gives edit
@@ -28,7 +28,7 @@ collectors and must remain explicitly unmeasured.
 
 * Disposition
 The candidate and evidence remain frozen in the sibling Glance
-[[file:../../../glance/docs/reports/done/2026-10-25-configuration-save-native-noop-01-independent-review.md][independent review]]. Production, tests and invariants are restored to a4da58d.
+[[file:../../../glance/docs/reports/done/2026-10-25-configuration-save-native-noop-01-independent-review.md][independent review]]. Production, tests and invariants are restored to 1cf4197.
 The existing serialized before-image preserves persisted bytes on callback
 failure. Internal snapshot isolation was an additional proposed guarantee;
 its deferral does not weaken that persisted-byte contract. Outside-lock

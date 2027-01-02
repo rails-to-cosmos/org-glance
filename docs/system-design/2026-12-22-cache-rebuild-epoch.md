@@ -102,7 +102,7 @@ batch. The caller retains the counts and log of each job after it exits.
 ## Refresh cost
 
 For 100 families in batch Emacs, median ordinary warm refresh increased
-from 0.69 ms at `611ebb65` to 0.99 ms. A new request caused 100 payload
+from 0.69 ms at `fc45eb44` to 0.99 ms. A new request caused 100 payload
 reads and took 247.46 ms. Reusing the receipt took 1.23 ms with no
 payload reads. These [12 paired runs](../invariants.org) measure refresh
 inside Emacs and exclude launching the worker and displaying the result.

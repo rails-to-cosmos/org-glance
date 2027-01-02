@@ -32,4 +32,4 @@ Avoid source scans, graph initialization and writes on display.
 Keep plaintext and raw error details out of progress records.
 Verify fragmented output, concurrent workers, ownership loss, recovery,
 navigation, silent no-ops, migration cleanup and packaged operation.
-Compare against =662d6568= and run the paired release checks.
+Compare against =75611e7e= and run the paired release checks.

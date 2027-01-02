@@ -8,7 +8,7 @@ Status: *done*
 Previously, the warm reader opened SQLite, set query-only mode and a busy
 timeout, began a transaction, validated schema/configuration, called its consumer,
 committed and closed the connection for every operation. Baseline:
-[[https://github.com/rails-to-cosmos/org-glance/commit/39ac2bc12337e6acaa30b1f6ef8149c54b1fc394][39ac2bc]],
+[[https://github.com/rails-to-cosmos/org-glance/commit/6c12d192b502dbc807ed5bf0ba89dbda83a2d924][6c12d19]],
 =src/data/org-glance-cache.el= line 211.
 
 This change retains connections across reads. Serialized-payload decoding remains
@@ -86,7 +86,7 @@ the material picker and restores the caller's policy before input. The
 interactive harness measures each command through entry to =completing-read=;
 its existing full materialize measurement still includes editor creation.
 
-Baseline: [[https://github.com/rails-to-cosmos/org-glance/commit/2f97cfa][2f97cfa]],
+Baseline: [[https://github.com/rails-to-cosmos/org-glance/commit/7e12cf0][7e12cf0]],
 =src/data/org-glance-cache.el= line 1878 and
 =src/view/org-glance-view.el= line 47. Work and timing evidence lives in
 [[file:../invariants.org::*Warm interactive measurement contracts][the interactive contracts]].

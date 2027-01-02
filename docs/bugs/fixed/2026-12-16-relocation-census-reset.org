@@ -16,7 +16,7 @@ The explicit segment reader retains a verified Snapshot during a partial move. A
 
 * Evidence and acceptance
 
-The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L2126-L2131][inventory reconciliation at src/data/org-glance-cache.el:2126]] publishes a [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L1268-L1310][replacement generation at src/data/org-glance-cache.el:1268]]. The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L843][family fold at src/data/org-glance-cache.el:843]] admits a damaged current candidate. The [[file:../../system-design/2026-12-16-one-change-log-system-design.md][new private cursor contract]] deliberately drops inherited positions when publishing a staged generation.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/079a3b2e85bba3eec2a6bac27e2aaa63c00fdd37/src/data/org-glance-cache.el#L2126-L2131][inventory reconciliation at src/data/org-glance-cache.el:2126]] publishes a [[https://github.com/rails-to-cosmos/org-glance/blob/079a3b2e85bba3eec2a6bac27e2aaa63c00fdd37/src/data/org-glance-cache.el#L1268-L1310][replacement generation at src/data/org-glance-cache.el:1268]]. The [[https://github.com/rails-to-cosmos/org-glance/blob/079a3b2e85bba3eec2a6bac27e2aaa63c00fdd37/src/data/org-glance-cache.el#L843][family fold at src/data/org-glance-cache.el:843]] admits a damaged current candidate. The [[file:../../system-design/2026-12-16-one-change-log-system-design.md][new private cursor contract]] deliberately drops inherited positions when publishing a staged generation.
 
 * Repair
 

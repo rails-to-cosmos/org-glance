@@ -5,7 +5,7 @@
 * Pattern
 
 Tree validation, policy fingerprinting, writes and completion duplicate six
-key names in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-config.el#L273][=src/data/org-glance-config.el=]].
+key names in [[https://github.com/rails-to-cosmos/org-glance/blob/a7d00830ae05ac805d3fdb9e25f584ec56792b34/src/data/org-glance-config.el#L273][=src/data/org-glance-config.el=]].
 
 * Change
 
@@ -19,7 +19,7 @@ Adding a key then requires one declaration and its own decoding rule.
 Default and populated =policy/1= fingerprints and decoded values match the
 baseline byte for byte. Six configuration contracts pass, including the shared
 vectors and tree-setting writes. The completion list retains its order.
-The ordered metadata schema in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/data/org-glance-graph.el#L88][=src/data/org-glance-graph.el=]] is a precedent.
+The ordered metadata schema in [[https://github.com/rails-to-cosmos/org-glance/blob/a7d00830ae05ac805d3fdb9e25f584ec56792b34/src/data/org-glance-graph.el#L88][=src/data/org-glance-graph.el=]] is a precedent.
 
 The source change adds nine lines and removes nine lines. Future fields add
 their name to one list.

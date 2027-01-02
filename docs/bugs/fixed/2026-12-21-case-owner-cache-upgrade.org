@@ -13,7 +13,7 @@ Unchanged directory stamps can hide the actual owner even after installing a cor
    Both should see the original title.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L2138-L2148][src/data/org-glance-cache.el:2141]] uses the dependency format when deciding whether to reuse committed evidence.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-cache.el#L2138-L2148][src/data/org-glance-cache.el:2141]] uses the dependency format when deciding whether to reuse committed evidence.
 Keeping format 2 fails =org-glance-test:family-case-warm-upgrade= in [[file:../../../test/test-cache-readers.el][test/test-cache-readers.el]].
 
 * Resolution

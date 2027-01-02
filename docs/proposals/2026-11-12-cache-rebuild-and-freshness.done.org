@@ -8,7 +8,7 @@ Status: *done*.
 Explicit reconciliation restored a headline missing from a laptop cache. The
 precise remote cause remains unknown.  Inspection found
 three reproducible freshness gaps in the baseline at
-[[https://github.com/rails-to-cosmos/org-glance/commit/7c44409][7c44409]]:
+[[https://github.com/rails-to-cosmos/org-glance/commit/9478c26][9478c26]]:
 
 - A clean-Git proof identified the checkout without binding the database it
   described.  A replaced nonempty database could omit an entire family while

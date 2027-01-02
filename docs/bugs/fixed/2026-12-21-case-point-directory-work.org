@@ -13,7 +13,7 @@ The returned names grew with the number of unrelated Headline directories.
    The reader should request only names matching the point lookup.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L855-L864][src/data/org-glance-graph.el:855]] limited exact point lookup to the requested entry.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L855-L864][src/data/org-glance-graph.el:855]] limited exact point lookup to the requested entry.
 The regression in =org-glance-test:family-case-point-work-contract= in [[file:../../../test/test-perf.el][test/test-perf.el]] checks the names returned to Lisp.
 
 * Resolution

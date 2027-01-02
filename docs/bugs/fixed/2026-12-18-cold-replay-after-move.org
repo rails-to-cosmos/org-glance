@@ -7,7 +7,7 @@ Snapshot only to local storage. Supply its old portable put to
 =org-glance-cache:consume-log-segment=. The reader returns nil and cannot
 reach the later delete even though History verifies the local Snapshot.
 
-The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-cache.el#L369-L377][scope check in src/data/org-glance-cache.el:369–377]] allows only a delete to use
+The [[https://github.com/rails-to-cosmos/org-glance/blob/47856b84a398a3cf65459a5c126159440a6c638a/src/data/org-glance-cache.el#L369-L377][scope check in src/data/org-glance-cache.el:369–377]] allows only a delete to use
 the opposite authority. A cold census must establish the verified prefix
 and the reconstructed rows together. Missing source alone cannot prove a move.
 

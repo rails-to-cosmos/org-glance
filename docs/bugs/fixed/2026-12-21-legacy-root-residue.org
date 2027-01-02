@@ -13,7 +13,7 @@ An initial discovery repair treated the directory spelling as a competing owner 
 4. Change the compatibility file to contain a different owner and expect refusal.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-version.el#L648-L697][src/data/org-glance-version.el:653]] computes the root from the exact owner and digest before removing the legacy file.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-version.el#L648-L697][src/data/org-glance-version.el:653]] computes the root from the exact owner and digest before removing the legacy file.
 The first discovery candidate rejected the identical copy in =org-glance-test:family-case-published-legacy-root= in [[file:../../../test/test-version.el][test/test-version.el]].
 
 * Resolution

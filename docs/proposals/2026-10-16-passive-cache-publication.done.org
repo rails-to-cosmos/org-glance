@@ -38,7 +38,7 @@ second producer database is required.
 
 Production owners are =src/data/org-glance-cache.el:112=, =:158=, =:713= and
 =src/data/org-glance-checkpoint.el:433= in
-[[https://github.com/rails-to-cosmos/org-glance/commit/45d86998f0fa7116fcc9a02e5b0c4f6e7246908a][commit 45d8699]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/5641fe295fcb9762c0fa6fb18743a91b93c64fef][commit 5641fe2]].
 
 * Verification
 

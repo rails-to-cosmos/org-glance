@@ -11,7 +11,7 @@ The error reported that the checkpoint payload lacked a current digest.
 2. Run =org-glance-test:family-retention-checkpoint= to seal and hydrate the checkpoint.
 3. Repeat with a purge receipt in place of the archived bytes.
 
-The initial retention candidate inherited [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-checkpoint.el#L175][the active-only manifest at org-glance-checkpoint.el:175]].
+The initial retention candidate inherited [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/src/data/org-glance-checkpoint.el#L175][the active-only manifest at org-glance-checkpoint.el:175]].
 It omitted both =data.archive= and =payload-purged.json= from the authority inventory.
 
 * Resolution

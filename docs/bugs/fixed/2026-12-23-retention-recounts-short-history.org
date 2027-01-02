@@ -8,7 +8,7 @@ whole family fit inside the active window.
 
 * Reproduction
 1. Add a Headline and publish an edit to the same family.
-2. Count directory censuses with [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-graph.el#L251][the versioned write test at test-graph.el:251]].
+2. Count directory censuses with [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/test/test-graph.el#L251][the versioned write test at test-graph.el:251]].
 
 The draft at =src/data/org-glance-version.el:866= took a fresh inventory
 before consulting the number of admitted events in the available observation.

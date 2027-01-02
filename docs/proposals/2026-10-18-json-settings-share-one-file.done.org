@@ -36,7 +36,7 @@ An unsaved JSON draft prevents migration publication.
 
 The former cold-open refusal in =src/data/org-glance-config.el=, function
 =org-glance-config:refresh=, is recorded in
-[[https://github.com/rails-to-cosmos/org-glance/commit/b8b6b9ed37e178548adfd8fa740e190474f8c5e2][commit b8b6b9e]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/1477890b52344dfbb16336580ffaab481f4a73b3][commit 1477890]].
 Import conversion lives in =src/data/org-glance-config-migrate.el=; layout
 validation reuses =org-glance-table-config:encode=. Unknown input files remain
 in place and produce a warning. Invalid, circular or multi-form layouts refuse
@@ -59,11 +59,11 @@ restore the retained snapshot if it passes the current decoder. See the
 
 The former foreground refusal in =src/data/org-glance-cache.el=, function
 =org-glance-cache--read-db=, is recorded in
-[[https://github.com/rails-to-cosmos/org-glance/commit/f423c7db142c595d974e87c2d5ed96033f7674bc][commit f423c7d]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/90b7b9872c5177af3b6926fea3b4bf1ada345665][commit 90b7b98]].
 
 The previous worker order in =src/data/org-glance-cache.el=, function
 =org-glance-cache:refresh-batch=, is recorded in
-[[https://github.com/rails-to-cosmos/org-glance/commit/2a156b320bf2d34b1592da3288e307e32cb60e20][commit 2a156b3]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/c8a700ab70e930dd22252eba4ca50cfc8aacdcb4][commit c8a700a]].
 The regression =org-glance-config-test-worker-repairs-dependency-before-relay=
 covers empty, obsolete and absent receipts with a pending Snapshot notification.
 The warm-worker contract retains one relay fold and one reconciliation;
@@ -158,7 +158,7 @@ would silently round are refused.
 Independent review found one P2
 [[file:../../../glance/docs/bugs/fixed/2026-10-18-org-glance-json-noop-rewrites-equivalent-objects.md][no-op equality defect]], now repaired. The comparison in
 =src/data/org-glance-config-file.el:170–215= (new working-tree code on
-[[https://github.com/rails-to-cosmos/org-glance/commit/60d80c2317e47d623972789eaca4aa221c6b6450][60d80c2]]) ignores object order while preserving JSON values and array order.
+[[https://github.com/rails-to-cosmos/org-glance/commit/e4e09094d516a8f0dd45b43890f8bd861ee2bac2][e4e0909]]) ignores object order while preserving JSON values and array order.
 Fresh and destructive equivalent callbacks retain the original snapshot;
 identity saves retain the original fast path. Independent repair re-review
 confirms the original reproduction, 18 Haskell/process and 15 focused ERT
@@ -170,14 +170,14 @@ and table settings still use their existing configuration owners. No file in
 
 Source: [[file:../../src/data/org-glance-config-file.el][org-glance-config-file.el]],
 new working-tree implementation on
-[[https://github.com/rails-to-cosmos/org-glance/commit/60d80c2317e47d623972789eaca4aa221c6b6450][base 60d80c2]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/e4e09094d516a8f0dd45b43890f8bd861ee2bac2][base e4e0909]].
 The [[file:../../../glance/docs/reports/done/2026-10-18-json-settings-step-1-file-protocol.md][step 1 report]] pins source hashes, checks, reproduction commands and limits.
 
 * Typed preparation and context
 
 The new [[file:../../src/data/org-glance-config.el][typed settings owner]] and the keyword helpers in
 [[file:../../src/data/org-glance-tag-config.el][the tag owner]] are uncommitted working-tree code on
-[[https://github.com/rails-to-cosmos/org-glance/commit/60d80c2317e47d623972789eaca4aa221c6b6450][base 60d80c2]]. They validate shared tree data, retain existing tag records,
+[[https://github.com/rails-to-cosmos/org-glance/commit/e4e09094d516a8f0dd45b43890f8bd861ee2bac2][base e4e0909]]. They validate shared tree data, retain existing tag records,
 resolve default/system/selected-tag/source precedence, and produce four
 semantic fingerprints independently of exact-byte write revisions.
 
@@ -298,7 +298,7 @@ The [[file:../../../glance/docs/reports/done/2026-10-24-agent-stage-06a-reviewer
 
 * Current native save preparation checkpoint, 2026-10-26
 
-Native =6ffb460= and =e52f973= adopt the indexed UTF-8 scan and key-only layout
+Native =0686b62= and =f04e4cc= adopt the indexed UTF-8 scan and key-only layout
 snapshots after scoped correctness and performance review. Their
 [[file:../../../glance/docs/reports/done/2026-10-26-native-layout-key-snapshot-06-commit-receipt.md][commit receipt]] retains exact identities, ordinary-GC evidence, the RSS
 attribution and unresolved maximum-pause/p95 limits. The current full native

@@ -8,7 +8,7 @@ Catching =quit= in a private-cache row callback exposes the tentative offset and
 
 Run =org-glance-test:change-log-cursor-retries-after-quit= with the initial cursor implementation. Commit offset 30, then interrupt the next publication after deleting a projection row and proposing offset 65. Catch the quit and query the same handle. It returns 65 instead of 30. A retry must be able to publish from 30 and retain the original row.
 
-The [[https://github.com/rails-to-cosmos/org-glance/blob/10de14cfc9d3c5d1cb36e43460896531c382a42e/src/data/org-glance-cache.el#L221-L227][transaction helper at src/data/org-glance-cache.el:221]] catches errors but misses nonlocal exits such as quits. The cursor publisher reuses this helper. Roll back each transaction the helper successfully begins on any abnormal exit. Keep an existing outer transaction intact if the new BEGIN fails.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/079a3b2e85bba3eec2a6bac27e2aaa63c00fdd37/src/data/org-glance-cache.el#L221-L227][transaction helper at src/data/org-glance-cache.el:221]] catches errors but misses nonlocal exits such as quits. The cursor publisher reuses this helper. Roll back each transaction the helper successfully begins on any abnormal exit. Keep an existing outer transaction intact if the new BEGIN fails.
 
 * Repair
 

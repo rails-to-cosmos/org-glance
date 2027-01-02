@@ -10,7 +10,7 @@ Retain an earlier settings record in an open graph, then load the current
 package and open a headline or refresh settings at the same JSON revision.
 A delayed layout save can retain the same obsolete record in its receipt.
 The [[file:../../reports/2026-12-15-settings-03-receipt-red.org][frozen regression handoff]]
-records all three cases on the [[https://github.com/rails-to-cosmos/org-glance/blob/16044a20affb8c76578a94940877c1d50bdd7422/src/data/org-glance-config.el#L636][baseline settings owner]].
+records all three cases on the [[https://github.com/rails-to-cosmos/org-glance/blob/fa30652b78317752548e99b14650cbd3b9ba4478/src/data/org-glance-config.el#L636][baseline settings owner]].
 The [[file:../../reports/2026-12-15-settings-21-source-red.org][source reload regression]]
 covers a session that loads the settings source while retaining older utilities.
 

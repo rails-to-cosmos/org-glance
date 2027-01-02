@@ -13,7 +13,7 @@ org-glance keeps its relational queries and removes duplicate producer
 projections, peer-preservation overlays, and cross-application SQL publication.
 Atomic staged publication and stale-generation refusal remain necessary for
 concurrent Emacs processes. The former shared-cache implementation is recorded
-at [[https://github.com/rails-to-cosmos/org-glance/commit/bfb15a2][bfb15a2]],
+at [[https://github.com/rails-to-cosmos/org-glance/commit/76b4a6e][76b4a6e]],
 =src/data/org-glance-cache.el:1=.
 
 * Migration and recovery

@@ -10,7 +10,7 @@ The [[file:2026-12-15-settings-evidence/comparison.json][four separate batches]]
 and a 14% lower median snapshot lookup. Both accessors call the same owner.
 The [[file:2026-12-15-settings-evidence/paired-comparison.json][31 alternating pairs]] with a compiled loop were still noisy.
 I recomputed the following CPU times in microseconds per call from the
-[[file:2026-12-15-settings-evidence/paired.jsonl][raw samples]]. Each row compares baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]] and candidate
+[[file:2026-12-15-settings-evidence/paired.jsonl][raw samples]]. Each row compares baseline [[https://github.com/rails-to-cosmos/org-glance/commit/fa30652b78317752548e99b14650cbd3b9ba4478][fa30652]] and candidate
 =69eb127a056cd861688334304e90faceaa3245aebe32ddf1293b53ab2e7f9a73=.
 
 | Workload | Minimum before | Minimum after | Median paired delta |

@@ -12,7 +12,7 @@ Replacing an immutable family in one clean Git transition can leave its previous
 4. Expect both admitted events retained independently, with only the new owner holding a current inventory proof.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1439-L1461][src/data/org-glance-cache.el:1439]] derives affected families from Git paths.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-cache.el#L1439-L1461][src/data/org-glance-cache.el:1439]] derives affected families from Git paths.
 The regression =org-glance-test:family-case-clean-git-replacement= in [[file:../../../test/test-cache.el][test/test-cache.el]] found both owners still current on Linux and macOS.
 Forcing a complete census invalidated the prior proof and retained both event IDs.
 

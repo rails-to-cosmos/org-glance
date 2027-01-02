@@ -76,6 +76,7 @@ With =straight.el= (also needs recipes for [[https://github.com/rails-to-cosmos/
 
 Newest first.
 
+- [[file:proposals/2027-01-02-emacs-checks.done.org][Run Emacs checks on GitHub Actions]] — test supported Emacs versions and show the result in the README.
 - [[file:proposals/2026-12-31-org-glance-status.done.org][Follow maintenance in org-glance-status]] — live progress, committed diagnostics and recovery actions.
 - [[file:proposals/2027-01-01-org-glance-system-status.done.org][Report org-glance system health]] — passive component observations, a shareable Org report and explicit background verification and Doctor commands.
 
@@ -164,9 +165,6 @@ Each is part of the [[file:proposals/2026-07-06-performance-audit.org][performan
 - [[file:proposals/2026-07-06-table-paging.proposed.org][Table paging / windowing]] — render a screen-sized page at a time.
 
 * Proposed — other
-
-- [[file:proposals/2027-01-02-emacs-checks.proposed.org][Run Emacs checks on GitHub Actions]] — test supported Emacs versions and show the result in the README.
-
 
 - [[file:proposals/2026-07-30-outbox-calendar.proposed.org][The outbox protocol, calendar first]] — a save enqueues a coarse "reconcile
   this headline" intent and a worker drains it, so the network never touches the

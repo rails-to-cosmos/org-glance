@@ -7,7 +7,7 @@ I checked all 21 file hashes in the [[file:2026-12-15-settings-evidence/release-
 recomputed its fingerprint =6103f0d843ccc9fccb38f36d62c97aa68228f67d0a16db0ff71ed0a4ca2c44b8=.
 
 * Scope
-I reviewed the release against the updated [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][origin a5158a1]].
+I reviewed the release against the updated [[https://github.com/rails-to-cosmos/org-glance/commit/a3ef1f0caaef52e30164ce53a229180058e6a612][origin a3ef1f0]].
 The [[file:2026-12-15-settings-10-final-review.org][earlier review]] and its measurements apply to the pre-integration candidate.
 The package header and changelog agree. Both upstream releases remain in the changelog.
 
@@ -19,8 +19,8 @@ The package header and changelog agree. Both upstream releases remain in the cha
 | [[file:../../test/test-settings.el][Settings tests]] | 9ad28109608032e14130bbecd61d61a4c8ffffaed9b98fe41299739d016f204d | 501 → 505 |
 
 * Integration
-- The integrated owner preserves [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-config.el#L13-L16][origin's ordered fields]]. One declaration now supplies validation, writes, the prompt and the =policy/1= sequence. This replaces the earlier proposal to keep a separate wire list. I compared all four fingerprints and the native TODO context against origin using six explicit tree values, an authored PLAN cycle and a local review gate.
-- The [[file:2026-12-15-settings-21-source-red.org][mixed-version failure]] is fixed. The notification boundary uses the same =condition-case= as [[https://github.com/rails-to-cosmos/org-glance/blob/a5158a12a40741c62814d524a59af76793f9f567/src/data/org-glance-utils.el#L45-L50][the upstream macro]]. A source-only reload can run while the old utility definitions remain loaded. An injected listener failed once under =debug-on-error=, retained usable settings and left no reload error.
+- The integrated owner preserves [[https://github.com/rails-to-cosmos/org-glance/blob/a3ef1f0caaef52e30164ce53a229180058e6a612/src/data/org-glance-config.el#L13-L16][origin's ordered fields]]. One declaration now supplies validation, writes, the prompt and the =policy/1= sequence. This replaces the earlier proposal to keep a separate wire list. I compared all four fingerprints and the native TODO context against origin using six explicit tree values, an authored PLAN cycle and a local review gate.
+- The [[file:2026-12-15-settings-21-source-red.org][mixed-version failure]] is fixed. The notification boundary uses the same =condition-case= as [[https://github.com/rails-to-cosmos/org-glance/blob/a3ef1f0caaef52e30164ce53a229180058e6a612/src/data/org-glance-utils.el#L45-L50][the upstream macro]]. A source-only reload can run while the old utility definitions remain loaded. An injected listener failed once under =debug-on-error=, retained usable settings and left no reload error.
 - The record check supports append-only evolution. Invalidating changes that preserve arity require an explicit compatibility marker. No disk format change is involved.
 
 * Independent execution
@@ -30,7 +30,7 @@ test, both JSON vector fixtures, exact layout receipts and warm file work.
 The six-field command smoke test passed.
 
 I extracted =org-glance.el=, =src= and =test/test-helpers.el= from
-[[https://github.com/rails-to-cosmos/org-glance/commit/820372a12b8064728a50a63284c02d79a78113d6][820372a]] with =git archive=. In separate batch processes I opened a
+[[https://github.com/rails-to-cosmos/org-glance/commit/e25846a74ebe80fa8196ced07624f8b5b3ca3c50][e25846a]] with =git archive=. In separate batch processes I opened a
 graph with that package, then loaded only the integrated settings source or
 bytecode. Both restored WAITING and local storage. Both also passed the
 [[file:2026-12-15-settings-evidence/optimized-review.org][accessor and dirty Material checks]], including malformed disk recovery.
@@ -57,7 +57,7 @@ requiring a case-insensitive filesystem and one requiring the native macOS
 pasteboard. These checks are outside the changed settings paths.
 
 * Performance
-PASS against [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]]. I recomputed the results of the [[file:2026-12-15-settings-26-origin-performance.org][release comparison]]
+PASS against [[https://github.com/rails-to-cosmos/org-glance/commit/a3ef1f0caaef52e30164ce53a229180058e6a612][a3ef1f0]]. I recomputed the results of the [[file:2026-12-15-settings-26-origin-performance.org][release comparison]]
 from [[file:2026-12-15-settings-evidence/origin-pinned.jsonl][310 measured batches]] and [[file:2026-12-15-settings-evidence/origin-control.jsonl][150 control batches]].
 The [[file:../invariants.org::*Settings observation reuse after origin integration — 2026-12-15][published table]] matches the raw observations at the displayed precision.
 The baseline bytecode SHA-256 was

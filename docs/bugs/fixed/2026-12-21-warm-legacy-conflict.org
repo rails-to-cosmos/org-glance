@@ -13,7 +13,7 @@ A subsequent point read can then disagree with the committed Row.
 4. Run =org-glance-cache:refresh= and expect refusal with the last verified Row still available.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L1355-L1372][src/data/org-glance-cache.el:1355]] filters out legacy-only locations when the caller requests immutable families.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-cache.el#L1355-L1372][src/data/org-glance-cache.el:1355]] filters out legacy-only locations when the caller requests immutable families.
 The regression =org-glance-test:family-case-warm-legacy-conflict= in [[file:../../../test/test-migrate.el][test/test-migrate.el]] observed successful refresh on both Linux and macOS.
 
 * Resolution

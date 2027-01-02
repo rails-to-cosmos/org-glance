@@ -26,9 +26,9 @@ No stored content for id 84c23511-b2b6-42da-aba6-e9a73f045db4
 The published 1.53 package and current source derive the sole current leaf and
 materialize its snapshot.  The leaf calculation and single-leaf content path
 are pinned in
-[[https://github.com/rails-to-cosmos/org-glance/blob/38ac98c894ac77aff814478187d879facc4fedb6/src/data/org-glance-version.el#L190-L202][org-glance-version.el:190]]
+[[https://github.com/rails-to-cosmos/org-glance/blob/a009d236d9e217bc291366196f0ccb500c0b66ec/src/data/org-glance-version.el#L190-L202][org-glance-version.el:190]]
 and
-[[https://github.com/rails-to-cosmos/org-glance/blob/38ac98c894ac77aff814478187d879facc4fedb6/src/data/org-glance-graph.el#L586-L597][org-glance-graph.el:586]].
+[[https://github.com/rails-to-cosmos/org-glance/blob/a009d236d9e217bc291366196f0ccb500c0b66ec/src/data/org-glance-graph.el#L586-L597][org-glance-graph.el:586]].
 
 Glance also derives one current row.  It emits =variantCount= only for several
 current leaves and renders that count beside the title.  See

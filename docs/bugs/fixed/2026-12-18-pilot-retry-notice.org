@@ -7,7 +7,7 @@ save after the final Snapshot rename and retry the pending publication.
 The retry completes the same receipt. No put appears in the pilot log,
 so a waiting peer can miss the edit.
 
-The [[https://github.com/rails-to-cosmos/org-glance/blob/608089fbae60f891cb6b1a31e17d8673cfe10610/src/data/org-glance-graph.el#L985-L1005][recovery branch at src/data/org-glance-graph.el:985–1005]] verifies
+The [[https://github.com/rails-to-cosmos/org-glance/blob/47856b84a398a3cf65459a5c126159440a6c638a/src/data/org-glance-graph.el#L985-L1005][recovery branch at src/data/org-glance-graph.el:985–1005]] verifies
 the published child and skips the rename on retry. An append restricted
 to the new-child branch can miss this successful publication. A retry
 after the projection stage must preserve the earlier single notice.

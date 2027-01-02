@@ -207,7 +207,7 @@ One temporary buffer serves a selection that needs heading reparsing. Operations
 
 ### Measured effect
 
-The [archived verification](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org#final-writer-and-reader-verification) compared two opt-in implementations on 10,000 headlines. These historical medians predate the tag and identity repairs below.
+The [archived verification](https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/results.org#final-writer-and-reader-verification) compared two opt-in implementations on 10,000 headlines. These historical medians predate the tag and identity repairs below.
 
 | Operation                                              | Earlier implementation | Final verification |
 |--------------------------------------------------------|-----------------------:|-------------------:|
@@ -330,8 +330,8 @@ The next decision is whether more configuration-dependent facts can be safely de
 
 ## Further reading
 
-- [Classification inventory](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/inventory.org)
-- [Implementation and decisions](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/task.org)
-- [Performance measurements](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org)
-- [Benchmark reproduction](https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/bench/run.org)
+- [Classification inventory](https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/inventory.org)
+- [Implementation and decisions](https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/task.org)
+- [Performance measurements](https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/results.org)
+- [Benchmark reproduction](https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/bench/run.org)
 - [System invariants](../invariants.org)

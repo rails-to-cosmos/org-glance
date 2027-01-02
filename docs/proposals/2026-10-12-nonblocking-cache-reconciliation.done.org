@@ -76,7 +76,7 @@ remained below 83 ms p50. The census remains optimization work; it cannot
 occupy the interactive Emacs thread.
 
 The 448-Row =alberblanc= Table with its saved property column rendered in
-0.367 seconds after [[https://github.com/rails-to-cosmos/org-glance/commit/eff816c][eff816c]], down from a run exceeding 30 seconds. The action
+0.367 seconds after [[https://github.com/rails-to-cosmos/org-glance/commit/936820a][936820a]], down from a run exceeding 30 seconds. The action
 benchmark also measures the full Table entrypoint and rejects any census,
 History read, reconciliation request, or cache transaction.
 

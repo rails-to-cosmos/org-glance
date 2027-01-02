@@ -5,7 +5,7 @@
 * Decision record
 
 The user confirmed the read-only increment below and requested the diagnostic release first.
-[[https://github.com/rails-to-cosmos/org-glance/commit/d01409dff94cbf463b71b45cc7247f563b5c02e8][Release 1.73.0.0.20261223.1]] is the implementation baseline.
+[[https://github.com/rails-to-cosmos/org-glance/commit/2ada7089582640e5d83236870243d30fa304f0c0][Release 1.73.0.0.20261223.1]] is the implementation baseline.
 The confirmation covers the reader, review and verification. It leaves live data consolidation and split-history publication outside scope.
 Release =1.73.1.0.20261224.0= delivers the [[file:../guide.org::*Family IDs and directory spelling][read-only access to split histories]].
 The assessment below records the behavior before implementation.
@@ -29,7 +29,7 @@ If the extension is declined, keep ambiguous storage closed and prioritize the m
 
 * Evidence and scope
 
-Examined =~/sync/stuff/org-glance= at [[https://github.com/rails-to-cosmos/org-glance/commit/8781a2cd0358c5c07dd68d5b7849d2dfae2c2fa0][8781a2c]] on 2026-12-23.
+Examined =~/sync/stuff/org-glance= at [[https://github.com/rails-to-cosmos/org-glance/commit/e737e65ebd569bfcc96fa6843513134c939cc453][e737e65]] on 2026-12-23.
 The pending 1.73.0.0.20261223.1 change adds titles and paths to location refusals.
 It leaves authority selection unchanged.
 This assessment records the earlier diagnostic investigation separately from proposed development.

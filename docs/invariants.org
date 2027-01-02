@@ -137,10 +137,10 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
     A failed rebuild leaves the previous receipt in place for retry.
     Cancellation before publication rolls back the stage and defers hinted and periodic retries for one refresh interval.
     The worker tests exercise a real interrupted epoch request, preserved receipt, stage cleanup, retry and foreground quit.
-    With cancellation polling enabled, six alternating batch Emacs 31.2 pairs on macOS arm64 against =e6135e0= gave median warm refresh 0.917 → 0.896 ms and requested refresh 173.945 → 172.137 ms on 100 single-Snapshot families.
+    With cancellation polling enabled, six alternating batch Emacs 31.2 pairs on macOS arm64 against =1f11802= gave median warm refresh 0.917 → 0.896 ms and requested refresh 173.945 → 172.137 ms on 100 single-Snapshot families.
     Payload reads stayed at zero warm and 100 on request, with zero median collections in both phases.
     These in-process samples exclude worker launch and echo-area display.
-    With 100 single-Snapshot families on macOS arm64 and Emacs 31.2, 12 alternating pairs against =611ebb65= gave median rebuild 375.99 → 379.04 ms and warm refresh 0.69 → 0.99 ms.
+    With 100 single-Snapshot families on macOS arm64 and Emacs 31.2, 12 alternating pairs against =fc45eb44= gave median rebuild 375.99 → 379.04 ms and warm refresh 0.69 → 0.99 ms.
     Writing a fresh request before refresh took the next refresh to 247.46 ms with 100 payload reads, then 1.23 ms with zero payload reads on reuse.
     Each rebuild and requested refresh collected once, with median aggregate GC time 18.73 and 21.14 ms respectively, and neither warm path collected.
     Emacs reports aggregate GC time here, with no per-generation pause maximum.
@@ -252,10 +252,10 @@ failure modes and supporting evidence. See the [[file:../AGENTS.md][index]] and 
     Persistent exports admit one atomic SPEC pointer to immutable local artifacts;
     returned bytes survive later publishers until explicit local cache cleanup.
     Publication/admission: =src/view/org-glance-overview.el:57=, base
-    [[https://github.com/rails-to-cosmos/org-glance/commit/0174379][0174379]].
+    [[https://github.com/rails-to-cosmos/org-glance/commit/119ec17][119ec17]].
     Source: =src/view/org-glance-overview.el:136= and
     =src/data/org-glance-cache.el:1595=, base
-    [[https://github.com/rails-to-cosmos/org-glance/commit/0174379][0174379]].
+    [[https://github.com/rails-to-cosmos/org-glance/commit/119ec17][119ec17]].
 
 21. *Managed properties stay outside authored text.* Source loads strip the fixed per-buffer managed keys; the in-memory serializer supplies their original drawer lines; revert preserves modes and reloads the stash.
 
@@ -742,13 +742,13 @@ today, up from 50.
     canonicalizes every registry key before lookup.  Path aliases therefore share one
     graph instance, cache and after-open pass.  Skipping that boundary splits one store
     into multiple live instances and repeats recovery hooks.  Evidence:
-    [[https://github.com/rails-to-cosmos/org-glance/blob/32d20f3a939fa56ca1a86ce1a3f52ebb7a7e0b39/src/data/org-glance-graph.el#L214-L229][constructor at 32d20f3, lines 214–229]].  Pinned by
+    [[https://github.com/rails-to-cosmos/org-glance/blob/e5630599094387ec72d9e32704ef55fa8b7c4cfc/src/data/org-glance-graph.el#L214-L229][constructor at e563059, lines 214–229]].  Pinned by
     =graph-directory-aliases-share-instance=.
 
 37. *Core is a one-way base module.*  =org-glance-core= owns shared session state and
     may be required by top-level =org-glance.el=; requiring top-level from core creates
     a feature-load cycle.  Evidence:
-    [[https://github.com/rails-to-cosmos/org-glance/blob/32d20f3a939fa56ca1a86ce1a3f52ebb7a7e0b39/src/data/org-glance-core.el#L1-L8][core boundary at 32d20f3, lines 1–8]] and
+    [[https://github.com/rails-to-cosmos/org-glance/blob/e5630599094387ec72d9e32704ef55fa8b7c4cfc/src/data/org-glance-core.el#L1-L8][core boundary at e563059, lines 1–8]] and
     [[file:proposals/2026-06-07-generalize-core-v2-module.done.org::*Problem][the module proposal]].
 
 38. *Material LOGBOOK entries are ordinary editable text.* Open and revert append missing outgoing and incoming entries by label and target; existing descriptions and timestamps persist, insertions mark the buffer modified and participate in undo, and save preserves the drawer; plain edges use =Refers to= / =Referred by=, typed edges capitalize their kind, and new timestamps come from committed source events.
@@ -767,7 +767,7 @@ today, up from 50.
     their deterministic immutable roots verify. Pending claims prevent a family from
     being treated as complete. Material saves, graph writes, and deletes publish
     immutable children; ambiguous current leaves refuse mutation. Sealed Message Snapshot descendants inherit =messageSealSha256= and preserve protected bytes. Enforced by
-    [[https://github.com/rails-to-cosmos/org-glance/commit/a635398][a635398]]
+    [[https://github.com/rails-to-cosmos/org-glance/commit/14b33e9][14b33e9]]
     =src/data/org-glance-version.el:119= and pinned by
     =test/test-version.el:41=.
 
@@ -797,19 +797,19 @@ today, up from 50.
     Startup retains stable directory-entry stamps from its completed census;
     an unchanged proof skips the immediate duplicate census, while publication
     invalidates the proof synchronously. Enforced by
-    [[https://github.com/rails-to-cosmos/org-glance/commit/4352397][4352397]]
+    [[https://github.com/rails-to-cosmos/org-glance/commit/3bea70a][3bea70a]]
     =src/data/org-glance-cache.el:438= and pinned by
     =test/test-cache.el:499=.
     Startup compares each observed event-id proof with the verified SQLite
     checkpoint and projects only missing, damaged, or changed families.
     Enforced by
-    [[https://github.com/rails-to-cosmos/org-glance/commit/ce1f45f][ce1f45f]]
+    [[https://github.com/rails-to-cosmos/org-glance/commit/d12ce85][d12ce85]]
     =src/data/org-glance-cache.el:476= and pinned by
     =test/test-cache.el:525=.
     The local SQLite projection persists that directory-entry proof; a new
     process validates unchanged warm state without enumerating event
     directories, while a peer publication invalidates it. Enforced by
-    [[https://github.com/rails-to-cosmos/org-glance/commit/842c26a][842c26a]]
+    [[https://github.com/rails-to-cosmos/org-glance/commit/9847408][9847408]]
     =src/data/org-glance-cache.el:475= and pinned by
     =test/test-cache.el:545=.
     Pinned by =shared-cache-inventory-finds-a-relay-free-snapshot= and
@@ -855,7 +855,7 @@ today, up from 50.
     =cache-refresh-never-yields-on-the-caller-thread= and
     =explicit-refresh-detects-after-nonblocking-read=.
     Enforced by
-    [[https://github.com/rails-to-cosmos/org-glance/commit/eff816c][eff816c]].
+    [[https://github.com/rails-to-cosmos/org-glance/commit/936820a][936820a]].
 
 43. *Checkpoint projection and source evidence bind one observation.*
     =org-glance-cache:checkpoint-source-paths= accepts a current inventory proof
@@ -928,7 +928,7 @@ today, up from 50.
 - [[file:../test/test-clipboard.el][Paste contracts]]: ordinary yank retains an extracted value after clipboard expiry; confidential paste preserves the existing kill ring.
 - [[file:../test/test-clipboard-native.py][Xlib memory probe]]: the raw vector references locked source memory directly and the Xlib output buffer contains no payload after response/flush; requires a C compiler and Xlib development headers.
 - [[file:../test/test-clipboard.el][macOS refusal contracts]] cover public dispatch, direct calls and preservation of an existing native pasteboard value. Restoration requires the [[file:../test/clipboard-osx-pending.el][pending macOS lifecycle contracts]] for expiry, helper termination and concurrent replacements.
-- [[file:../test/bench-clipboard.py][X11 latency comparison]]: Xvfb, 30 alternating batches of 50 reads against [[https://github.com/rails-to-cosmos/org-glance/commit/9ea4ae0][9ea4ae0]], median 0.1353 → 0.1280 ms, batch p95 0.1806 → 0.2049 ms; paired mean difference +0.00736 ms, 95% paired-bootstrap interval −0.00608 to +0.02135 ms.
+- [[file:../test/bench-clipboard.py][X11 latency comparison]]: Xvfb, 30 alternating batches of 50 reads against [[https://github.com/rails-to-cosmos/org-glance/commit/5dbbd77][5dbbd77]], median 0.1353 → 0.1280 ms, batch p95 0.1806 → 0.2049 ms; paired mean difference +0.00736 ms, 95% paired-bootstrap interval −0.00608 to +0.02135 ms.
 - [[file:proposals/2026-10-27-confidential-clipboard-lifecycle.done.org][Clipboard lifecycle]]: clipboard-manager hints require cooperation; destination copies and host memory persistence remain outside the Linux lease.
 
 * Test execution
@@ -1016,12 +1016,12 @@ daemon announced.
 - =test/bench-material.el= reports editor-absent open, warm lookup and save milliseconds for 10/1, 50/12 and 100/40 graph/history sizes, with plain and encrypted content; collection runs before timed operations and remains disabled during timed saves.
 
 - 2026-11-04: =eask recompile= completes without warnings; Emacs 31.1 runs 705 tests with 699 passes, six environment skips and zero failures; the sibling =org-glance-llm= suite passes all 21 tests.
-- Emacs 29.1 passes all 108 material tests; its full container run has 691 passes, six skips and eight failures reproduced by the unchanged =1f32cbe= baseline (five checkpoint tests require unavailable zlib; three exercise error demotion).
+- Emacs 29.1 passes all 108 material tests; its full container run has 691 passes, six skips and eight failures reproduced by the unchanged =237c142= baseline (five checkpoint tests require unavailable zlib; three exercise error demotion).
 
 Median milliseconds from three alternating baseline/current processes on Linux,
 Emacs 31.1; each process measures three editor-absent opens, 30 warm opens and
 three saves per fixture. Baseline:
-[[https://github.com/rails-to-cosmos/org-glance/commit/1f32cbefbc069ab406ad041d7fa7686c6488dafa][1f32cbe]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/237c142198b3ae25a7fd7595d5c7d0aee5f671a5][237c142]].
 
 | Graph/history | Content | Open ms (base → current) | Warm ms | Save ms | Observations/save |
 |---------------+---------+--------------------------+---------+---------+-------------------|
@@ -1045,8 +1045,8 @@ three saves per fixture. Baseline:
 - =picker-budget-covers-done-keyword-setup= checks a single scratch done-keyword lookup under the picker allocation budget and restoration before Open and Materialize read input.
 - =picker-projection-keeps-pinned-snapshots= verifies an in-read peer commit preserves the pinned result and invalidates the next snapshot.
 - =overview-selection-restores-gc-before-prompt= checks Overview's temporary 64 MiB allocation budget and caller-policy restoration before input.
-- Final-choice reuse against [[https://github.com/rails-to-cosmos/org-glance/commit/7db82151eeba8a0e6cb14283a0860ccbf246f669][7db8215]] on macOS, Emacs 31.2, 1,000 synthetic rows (=python3 tools/bench.py interactive --baseline 7db8215 --quick --samples 5 --pairs 3=) reduces median preparation in ms for Open 1.477→0.250, Overview 0.483→0.163 and Materialize 1.445→0.250. Automatic selection falls from 2.414 to 1.337 ms. All ordered fingerprints and work counters match.
-- Three alternating compiled pairs against [[https://github.com/rails-to-cosmos/org-glance/commit/2f97cfa][2f97cfa]] (=python3 tools/bench.py interactive --baseline 2f97cfa --quick --sizes 1000 --samples 5 --pairs 3=) measure warm pre-prompt Overview 19.777→1.306 ms, Materialize 22.408→3.598 ms and Open 22.557→3.601 ms; fingerprints match and each preparation drops 1,000 deserializations to zero.
+- Final-choice reuse against [[https://github.com/rails-to-cosmos/org-glance/commit/bfc06cac4fb97ece8ae561822987e5233f9feba3][bfc06ca]] on macOS, Emacs 31.2, 1,000 synthetic rows (=python3 tools/bench.py interactive --baseline bfc06ca --quick --samples 5 --pairs 3=) reduces median preparation in ms for Open 1.477→0.250, Overview 0.483→0.163 and Materialize 1.445→0.250. Automatic selection falls from 2.414 to 1.337 ms. All ordered fingerprints and work counters match.
+- Three alternating compiled pairs against [[https://github.com/rails-to-cosmos/org-glance/commit/7e12cf0][7e12cf0]] (=python3 tools/bench.py interactive --baseline 7e12cf0 --quick --sizes 1000 --samples 5 --pairs 3=) measure warm pre-prompt Overview 19.777→1.306 ms, Materialize 22.408→3.598 ms and Open 22.557→3.601 ms; fingerprints match and each preparation drops 1,000 deserializations to zero.
 - The same three-pair interactive comparison at N=10,000 (=--sizes 10000=) measures Overview 199.053→11.401 ms, Materialize 221.261→31.298 ms and Open 222.342→31.435 ms; fingerprints match and each preparation drops 10,000 deserializations to zero; frontend rendering is outside the measurement.
 - Projection-reuse validation: Emacs 31.1.90 passes 781 tests with six environment skips and zero failures; compilation is warning-free; reader and material comparisons retain work counters with latency differences spanning zero; three-pair graph comparisons at N=1,000 preserve all fingerprints and show no latency regression outside paired uncertainty.
 
@@ -1076,7 +1076,7 @@ three saves per fixture. Baseline:
 - =graph-point-read-work-contract= bounds 100 warm logical IDs to 100 joined family/projection queries and 100 projection decodes, with zero repeat WAL deserializations or full-authority reads; WAL tombstones, revival and metadata precedence remain invariant 30.
 - =authority-reuses-pinned-reader= covers reuse within the committed SQLite generation and invalidation on a peer commit.
 - =cache-point-addresses-use-indexes= checks the logical/role index and query plans for logical IDs, exact versions, logical address resolution and rejected-version paths.
-- At N=1,000, three alternating process pairs from =python3 tools/bench.py graph --baseline 530d439 --quick --samples 3 --pairs 3= compile both revisions and measure 100 compatibility lookups at 1,607.66 → 15.96 ms and 100 SQLite UI lookups at 21.27 → 10.92 ms; baseline [[https://github.com/rails-to-cosmos/org-glance/commit/530d439][530d439]].
+- At N=1,000, three alternating process pairs from =python3 tools/bench.py graph --baseline b40fb75 --quick --samples 3 --pairs 3= compile both revisions and measure 100 compatibility lookups at 1,607.66 → 15.96 ms and 100 SQLite UI lookups at 21.27 → 10.92 ms; baseline [[https://github.com/rails-to-cosmos/org-glance/commit/b40fb75][b40fb75]].
 
 * Benchmark runner contracts
 
@@ -1085,9 +1085,9 @@ three saves per fixture. Baseline:
 - =bench-all-harnesses-use-disposable-stores= runs all four harnesses, checks their JSON records and counts actual picker candidates and UI point-read work; =bench-driver-comparison-contracts= runs the Python comparison cases inside ERT.
 - The commit driver verifies selected library locations, compiles each revision with the same runtime, checks workload inventories and fingerprints in each process, and aggregates independent process pairs in alternating order.
 - The graph harness prepares one superseded WAL record before compaction; its fixture oracle verifies N+1 input records reduce to N live records.
-- Three compiled process pairs against =530d439= measure real N=1,000 compaction at 8.694 → 8.328 ms with equal input/live work; the prior post-reindex no-op row is retired.
+- Three compiled process pairs against =b40fb75= measure real N=1,000 compaction at 8.694 → 8.328 ms with equal input/live work; the prior post-reindex no-op row is retired.
 
-- Review candidate =8199d7d6= against [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]: three alternating five-sample pairs retain equal work across twenty quick workloads and all fourteen supplied result fingerprints; N=1,000 insertion measures 14,728.53→14,639.10 ms, paired 95% interval −89.43…+90.36 ms ([[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/review-until-clean-2026-12-06/conversation/performance.org][measurements]]).
+- Review candidate =8199d7d6= against [[https://github.com/rails-to-cosmos/org-glance/commit/fa30652b78317752548e99b14650cbd3b9ba4478][fa30652]]: three alternating five-sample pairs retain equal work across twenty quick workloads and all fourteen supplied result fingerprints; N=1,000 insertion measures 14,728.53→14,639.10 ms, paired 95% interval −89.43…+90.36 ms ([[https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/review-until-clean-2026-12-06/conversation/performance.org][measurements]]).
 
 * Timing instrumentation contracts
 
@@ -1097,7 +1097,7 @@ three saves per fixture. Baseline:
 - =org-glance-config-file-test-benchmark-without-fixture-skips= verifies an enabled timing case skips without its fixture; =org-glance-config-file-test-environment-prefers-OG= verifies canonical options precede daemon aliases.
 - The material harness records family observations and GC for each operation batch; its runner oracle requires zero open/lookup observations and six observations across three saves.
 - Cold-fold timing across six compiled process pairs has mean paired delta +0.523 ms with an exact-bootstrap 95% interval of −3.652 to +4.792 ms; its full-projection work is unchanged.
-- Five compiled process pairs against =530d439= retain zero family observations for editor open/lookup and two per save; exact-bootstrap 95% intervals for all six plain/crypt lifecycle timing differences include zero.
+- Five compiled process pairs against =b40fb75= retain zero family observations for editor open/lookup and two per save; exact-bootstrap 95% intervals for all six plain/crypt lifecycle timing differences include zero.
 
 * Simplification test evidence
 
@@ -1111,8 +1111,8 @@ three saves per fixture. Baseline:
 - All nine graph rows honor =OG_BENCH_SAMPLES= (default seven) and emit per-round latency, GC, work and fingerprints; the synthetic runner requires three complete samples, N physical payload reads for property fill and reindex and N+1→N compaction each round.
 - Commit comparisons retain process sample groups and default to three alternating pairs; =paired_delta_ci95_ms= bootstraps paired process medians and stays null below three pairs.
 - Review-fix validation: 761 ERT tests, 755 passes, six environment skips, nine Python comparison cases and warning-free compilation of 32 production files.
-- =python3 tools/bench.py graph --baseline a7c58ed --quick --sizes 50 --samples 3 --pairs 5= yields equal fingerprints and work for all nine rows; 100 compatibility lookups measure 22.012→19.305 ms, paired delta −2.215 ms with a 95% interval of −2.817…−1.734 ms.
-- The same comparison measures insertion delta +15.710 ms (95% interval +2.961…+27.034 ms); five identical-code control pairs compiled from =a7c58ed= span −39.760…+22.455 ms, and a failing-reader tripwire confirms insertion/reindex never call the edited family reader.
+- =python3 tools/bench.py graph --baseline 9427dee --quick --sizes 50 --samples 3 --pairs 5= yields equal fingerprints and work for all nine rows; 100 compatibility lookups measure 22.012→19.305 ms, paired delta −2.215 ms with a 95% interval of −2.817…−1.734 ms.
+- The same comparison measures insertion delta +15.710 ms (95% interval +2.961…+27.034 ms); five identical-code control pairs compiled from =9427dee= span −39.760…+22.455 ms, and a failing-reader tripwire confirms insertion/reindex never call the edited family reader.
 - =OG_BENCH_QUICK=1 OG_BENCH_SIZES=50 OG_BENCH_SAMPLES=3 make bench-readers= reports zero opens and 100 deserializations in each of three 100-read batches, median 0.123 ms/read.
 
 * Write-path analysis contracts
@@ -1134,14 +1134,14 @@ three saves per fixture. Baseline:
 - =payload-receipts-guard-bytes-and-file-identity=, =operation-observations-detect-external-changes= and =publication-receipts-detect-hook-corruption= require UTF-8/raw-digest correctness, CRLF-compatible reads and invalidation after source changes.
 - =source-context-preserves-caller-owned-values= protects returned strings, history lists and current-leaf lists; =write-analysis-repairs-a-missing-payload-cache= requires source fallback; =write-analysis-keeps-maintenance-readers-temporary= forbids a newly retained maintenance reader.
 - Graph benchmark payload counters instrument physical =insert-file-contents-literally= calls for =data.org=; reindex and property fill require N reads per sample.
-- Three alternating compiled process pairs against =ef1e388= (=python3 tools/bench.py all --baseline ef1e388 --quick --sizes 100 --samples 3 --pairs 3=) retain equal graph/interactive/reader fingerprints; insert measures 1,650.981→1,016.034 ms and reindex 1,517.642→569.957 ms at N=100.
+- Three alternating compiled process pairs against =53d62f9= (=python3 tools/bench.py all --baseline 53d62f9 --quick --sizes 100 --samples 3 --pairs 3=) retain equal graph/interactive/reader fingerprints; insert measures 1,650.981→1,016.034 ms and reindex 1,517.642→569.957 ms at N=100.
 - The same comparison measures cold property fill 470.312→431.922 ms, plain save 22.129→8.890 ms and crypt save 23.411→8.999 ms; paired 95% intervals resolve improvements for these five workloads and include zero for every remaining non-improving workload.
 - Physical payload reads at N=100 fall 300→100 for cold property fill and 900→100 for reindex; semantic result/work counters remain equal.
 - Write-path validation runs 770 ERT tests: 764 passes, six fixture/platform skips, zero failures; 32 production files compile warning-free, lint retains existing checkdoc diagnostics and relint warnings in unchanged config/utils files.
 
 ** Family revalidation measurements
 
-- 2026-11-10, Linux, Emacs 31.1.90: compiled baseline [[https://github.com/rails-to-cosmos/org-glance/commit/e464239][e464239]] versus implementation; linear immutable families, 20 warm =current-p= checks and five =observe= reuses per depth, fresh reads excluded.
+- 2026-11-10, Linux, Emacs 31.1.90: compiled baseline [[https://github.com/rails-to-cosmos/org-glance/commit/76e07c5][76e07c5]] versus implementation; linear immutable families, 20 warm =current-p= checks and five =observe= reuses per depth, fresh reads excluded.
 
 | Versions | Stat calls (base → current) | =current-p= ms (base → current) | Observe reuse ms (base → current) |
 |----------+-----------------------------+--------------------------------+----------------------------------|
@@ -1151,10 +1151,10 @@ three saves per fixture. Baseline:
 |      512 |                    1026 → 4 |                 49.095 → 0.151 |                   48.293 → 0.158 |
 
 - Validation: 793 ERT tests, 787 passes, six platform/fixture skips, zero failures; nine focused contracts pass; all 33 production files compile warning-free.
-- =python3 tools/bench.py graph --baseline e464239 --quick --sizes 100 --samples 3 --pairs 5= retains equal fingerprints and work; insertion measures 953.318→949.905 ms (paired delta +24.711 ms, 95% interval +2.460…+50.361 ms, control-adjusted interval −45.993…+42.337 ms), and reindex 584.470→580.379 ms (paired interval −13.006…+7.084 ms).
-- Five identical-code graph process pairs compiled from =e464239= yield control-adjusted 95% intervals including zero for every positive raw comparison (10,000 independent process-pair resamples, seed 0).
-- =python3 tools/bench.py material --baseline e464239 --quick --samples 5 --pairs 5= retains equal work; plain save measures 7.771→7.927 ms (paired 95% interval −0.250…+0.423 ms), and crypt save 8.422→8.761 ms (−0.355…+0.958 ms).
-- Five identical-code material pairs compiled from =e464239= yield control-adjusted intervals of −0.778…+0.316 ms for plain editor open and −0.227…+0.402 ms for crypt editor open (10,000 independent process-pair resamples, seed 0).
+- =python3 tools/bench.py graph --baseline 76e07c5 --quick --sizes 100 --samples 3 --pairs 5= retains equal fingerprints and work; insertion measures 953.318→949.905 ms (paired delta +24.711 ms, 95% interval +2.460…+50.361 ms, control-adjusted interval −45.993…+42.337 ms), and reindex 584.470→580.379 ms (paired interval −13.006…+7.084 ms).
+- Five identical-code graph process pairs compiled from =76e07c5= yield control-adjusted 95% intervals including zero for every positive raw comparison (10,000 independent process-pair resamples, seed 0).
+- =python3 tools/bench.py material --baseline 76e07c5 --quick --samples 5 --pairs 5= retains equal work; plain save measures 7.771→7.927 ms (paired 95% interval −0.250…+0.423 ms), and crypt save 8.422→8.761 ms (−0.355…+0.958 ms).
+- Five identical-code material pairs compiled from =76e07c5= yield control-adjusted intervals of −0.778…+0.316 ms for plain editor open and −0.227…+0.402 ms for crypt editor open (10,000 independent process-pair resamples, seed 0).
 - =OG_BENCH_QUICK=1 OG_BENCH_SIZES=100 OG_BENCH_SAMPLES=3 make bench-readers= reports zero opens and 100 deserializations per batch, median 0.128 ms/read.
 
 * Storage migrations and empty search contracts
@@ -1214,7 +1214,7 @@ three saves per fixture. Baseline:
 - =heading-priority-material-file-local-lf= and =heading-priority-material-file-local-crlf= preserve source declarations, COMMENT, tags and line endings during Material edits.
 - The stale Table prompt cases preserve source bytes when title or priority input matches the offered field.
 - Final correctness validation runs 783 ERT tests: 777 passes, six fixture/platform skips, zero failures; 33 production files compile warning-free.
-- Five alternating compiled process pairs against =113814b= at N=100 and five samples retain equal fingerprints and semantic work; compatibility lookups measure 20.006→17.777 ms per 100 and materialize measures 5.149→5.151 ms.
+- Five alternating compiled process pairs against =fdc7061= at N=100 and five samples retain equal fingerprints and semantic work; compatibility lookups measure 20.006→17.777 ms per 100 and materialize measures 5.149→5.151 ms.
 - The same comparison measures compaction 2.677→2.814 ms (paired 95% delta interval +0.032…+0.244 ms) and plain editor open 2.078→2.150 ms (+0.008…+0.101 ms); warm editor lookups increase below one microsecond; the user accepted these latency costs on 2026-11-09.
 
 * Explicit cache rebuild and freshness checks
@@ -1249,26 +1249,26 @@ three saves per fixture. Baseline:
 - =cache-staleness-detects-new-local-root= covers ignored local data and previously absent roots; =cache-staleness-detects-preserved-directory-mtime= requires detection after restored mtime.
 
 - Validation: 799 ERT tests, 793 passes, six platform/fixture skips and zero failures; 18 focused scheduling/freshness contracts pass; all 33 production files compile warning-free.
-- =python3 tools/bench.py graph --baseline 7c44409 --quick --sizes 100 --samples 3 --pairs 5= retains equal fingerprints and work; insertion measures 881.541→897.911 ms (paired 95% interval +0.350…+22.654 ms), reindex 544.865→533.566 ms (−45.681…−4.031 ms).
-- Five identical-code graph pairs compiled from =7c44409= span −77.954…+46.227 ms for insertion; the control-adjusted 95% interval is −8.689…+72.412 ms (10,000 independent process-pair resamples, seed 0).
-- =python3 tools/bench.py material --baseline 7c44409 --quick --samples 5 --pairs 5= retains equal work; plain save measures 8.372→8.142 ms and crypt save 8.494→8.644 ms; all paired intervals include zero.
-- =python3 tools/bench.py interactive --baseline 7c44409 --quick --sizes 100 --samples 5 --pairs 3= retains equal candidate fingerprints and decode counts; all paired intervals include zero.
+- =python3 tools/bench.py graph --baseline 9478c26 --quick --sizes 100 --samples 3 --pairs 5= retains equal fingerprints and work; insertion measures 881.541→897.911 ms (paired 95% interval +0.350…+22.654 ms), reindex 544.865→533.566 ms (−45.681…−4.031 ms).
+- Five identical-code graph pairs compiled from =9478c26= span −77.954…+46.227 ms for insertion; the control-adjusted 95% interval is −8.689…+72.412 ms (10,000 independent process-pair resamples, seed 0).
+- =python3 tools/bench.py material --baseline 9478c26 --quick --samples 5 --pairs 5= retains equal work; plain save measures 8.372→8.142 ms and crypt save 8.494→8.644 ms; all paired intervals include zero.
+- =python3 tools/bench.py interactive --baseline 9478c26 --quick --sizes 100 --samples 5 --pairs 3= retains equal candidate fingerprints and decode counts; all paired intervals include zero.
 - =OG_BENCH_QUICK=1 OG_BENCH_SIZES=100 OG_BENCH_SAMPLES=3 make bench-readers= reports zero opens and 100 deserializations per batch, median 0.124 ms/read.
 
 * System status release verification
 
-- [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][1.81 release]] compiled 42 production files without warnings and ran 1,182 ERT tests with 1,175 passes, zero failures and seven skips.
+- [[https://github.com/rails-to-cosmos/org-glance/commit/18ac78f7651d4a4e706d0d94a4d4f8b1e7b02c3b][1.81 release]] compiled 42 production files without warnings and ran 1,182 ERT tests with 1,175 passes, zero failures and seven skips.
 - Six casefold skips passed separately on Linux casefold tmpfs with Emacs detection overridden.
 - The macOS clipboard case remained untested on Linux.
 - Independent review passed 59 focused checks and 32 probes and detected all 17 injected faults.
 - The paired Linux gate against [[https://github.com/rails-to-cosmos/glance/commit/85575dce2ee507fa8f17d324b1d3688d877ece1c][Glance 85575dc]] passed eight title checks and 45 integration cases.
 - The release passed 76 wire checks, 16 casefold checks and three-daemon checks.
-- The [[https://github.com/rails-to-cosmos/org-glance/blob/dc2043e325a49409e8e2f879b024ec0483430063/test/test-status.el][status suite]] exercises passive reads, runtime recovery, redaction, inventory verification, payload changes and worker retirement.
-- Six alternating source Elisp process pairs on the same synthetic 100-family graph compared [[https://github.com/rails-to-cosmos/org-glance/commit/f9d3312][the 1.75 baseline]] with [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][the 1.81 release]] in batch Emacs 31.1.90 on a fixed CPU.
+- The [[https://github.com/rails-to-cosmos/org-glance/blob/18ac78f7651d4a4e706d0d94a4d4f8b1e7b02c3b/test/test-status.el][status suite]] exercises passive reads, runtime recovery, redaction, inventory verification, payload changes and worker retirement.
+- Six alternating source Elisp process pairs on the same synthetic 100-family graph compared [[https://github.com/rails-to-cosmos/org-glance/commit/11caa0e][the 1.75 baseline]] with [[https://github.com/rails-to-cosmos/org-glance/commit/18ac78f7651d4a4e706d0d94a4d4f8b1e7b02c3b][the 1.81 release]] in batch Emacs 31.1.90 on a fixed CPU.
 - Median warm redraw rose from 1.05845 to 1.75540 ms per call over batches of 100 unchanged refills.
 - Median explicit refresh rose from 2.55075 to 3.66790 ms per call over batches of 20 =g= actions.
 - Work counters recorded zero diagnostic rereads on unchanged ticks and one committed snapshot per explicit refresh, with zero freshness scans or worker launches.
-- Eight fixed-CPU alternating pairs on 100 families measured the quick check from startup through completion at 613.15 to 618.40 ms from [[https://github.com/rails-to-cosmos/org-glance/commit/dcee5918e6e5872fa8da14deee4647f89c6f5d69][1.80]] to [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][1.81]].
+- Eight fixed-CPU alternating pairs on 100 families measured the quick check from startup through completion at 613.15 to 618.40 ms from [[https://github.com/rails-to-cosmos/org-glance/commit/26a451510f00792c0e00e411172106dca2c5672e][1.80]] to [[https://github.com/rails-to-cosmos/org-glance/commit/18ac78f7651d4a4e706d0d94a4d4f8b1e7b02c3b][1.81]].
 - Four packaged Doctor runs on a disposable 100-family graph took 1.87–2.01 s including startup and preserved file content and metadata.
 
 * Conflict resolution and external publications
@@ -1276,7 +1276,7 @@ three saves per fixture. Baseline:
 - Validation: 809 ERT tests, 803 passes, six platform/fixture skips and zero failures; eight focused review cases pass; all 33 production files compile warning-free.
 - Three reported regressions fail before repair: two previews restore the last preview's source, a rejection during the prompt permits publication from the rejected branch, and the chooser reaches bulk TODO changes, retag and live TODO advance, aborting a bulk run on quit.
 - =conflict-resolution-stays-out-of-programmatic-reads= pins zero prompts and a per-row skip for the four programmatic =org-glance-material:open= callers.
-- 2026-11-20, Linux, Emacs 31.1.90: compiled baseline [[https://github.com/rails-to-cosmos/org-glance/commit/0cc23e7][0cc23e7]] versus implementation, quick graph/interactive N=100, material N=10/depth=1, five samples and three graph/five material/three interactive alternating process pairs.
+- 2026-11-20, Linux, Emacs 31.1.90: compiled baseline [[https://github.com/rails-to-cosmos/org-glance/commit/af2e60b][af2e60b]] versus implementation, quick graph/interactive N=100, material N=10/depth=1, five samples and three graph/five material/three interactive alternating process pairs.
 - Graph and interactive fingerprints match; all graph, material and interactive semantic work counters match; every paired latency interval includes zero or favors the implementation.
 
 | Workload | Baseline ms | Current ms | Paired delta 95% interval ms |
@@ -1296,7 +1296,7 @@ three saves per fixture. Baseline:
 * Release gate 1.64.0.0.20261122.0
 
 - 2026-11-22 validation: 809 ERT tests, 803 passes, six fixture/platform skips and zero failures; 21 focused correctness/work contracts pass; all 33 production files compile warning-free.
-- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/0cc23e7][0cc23e7]] versus release: quick graph N=100 and material N=10/depth=1, five samples/five alternating process pairs pinned to CPU 5 (Intel Core i9-10980XE); five identical-code graph control pairs use the same affinity.
+- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/af2e60b][af2e60b]] versus release: quick graph N=100 and material N=10/depth=1, five samples/five alternating process pairs pinned to CPU 5 (Intel Core i9-10980XE); five identical-code graph control pairs use the same affinity.
 - Graph and interactive fingerprints match; graph, material and interactive work counters match; three default-affinity interactive process pairs show no resolved latency increase.
 
 | Workload | Baseline ms | Release ms | Paired delta 95% ms | Control-adjusted 95% ms |
@@ -1314,7 +1314,7 @@ three saves per fixture. Baseline:
 - The user accepted the measured cold-fold, live-metadata-read and cold property-index-fill timing increases on 2026-11-22.
 
 * Settings observation reuse — 2026-12-15
-- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/16044a20affb8c76578a94940877c1d50bdd7422][16044a2]]; candidate settings-owner SHA-256 =4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15=; [[file:reports/2026-12-15-settings-09-performance.org][measurement evidence]].
+- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/fa30652b78317752548e99b14650cbd3b9ba4478][fa30652]]; candidate settings-owner SHA-256 =4a8dae0982280c6a3c99a8026b3a502fc6015627bac5240d3d253aa93f6a0f15=; [[file:reports/2026-12-15-settings-09-performance.org][measurement evidence]].
 - GNU Emacs 31.1.90, byte-compiled loop and production libraries, Intel i9-10980XE, process affinity CPU 17, 31 alternating pairs with rotating workload order.
 - Warm accessor batches use 200,000 warmups and 500,000 calls; unchanged-refresh batches use 100 warmups and 100 calls; p50 and p95 summarize batch means.
 - The 15-pair baseline-versus-baseline control has paired CPU median changes from −0.94% to +1.08%; every measured batch records zero collections and zero GC time.
@@ -1328,7 +1328,7 @@ three saves per fixture. Baseline:
 | Unchanged refresh | 220.712 | 219.806 | 250.570 | 239.836 | +0.09 |
 
 * Settings observation reuse after origin integration — 2026-12-15
-- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]]; release =1.65.3.0.20261215.0= settings-owner SHA-256 =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=; [[file:reports/2026-12-15-settings-26-origin-performance.org][release measurement evidence]].
+- Baseline [[https://github.com/rails-to-cosmos/org-glance/commit/a3ef1f0caaef52e30164ce53a229180058e6a612][a3ef1f0]]; release =1.65.3.0.20261215.0= settings-owner SHA-256 =5a3663e4068eccfa3eb2de17f30ad17cc5efdb7013c4acaf1829aac0f1bc74df=; [[file:reports/2026-12-15-settings-26-origin-performance.org][release measurement evidence]].
 - GNU Emacs 31.1.90, byte-compiled loop and production libraries, Intel i9-10980XE, CPU 17 affinity, 31 alternating pairs plus 15 origin-versus-origin controls, identical fixture and rotating workload order.
 - Accessor batches use 200,000 warmups and 500,000 calls; unchanged-refresh batches use 100 warmups and 100 calls; p50 and p95 summarize batch means; every timed batch has zero collections and zero GC time.
 - Origin control paired CPU median changes span −0.61% to +1.09%; unchanged-refresh wall p95 changes by +0.129 µs/op.
@@ -1345,11 +1345,11 @@ three saves per fixture. Baseline:
 - Reloading =org-glance-cache= retires pooled readers and closes active connections after their leases end.
 - =classified-frame-isolates-nested-point-parser= preserves held, nested and later rows across parser reentry.
 - =classified-picker-reuses-committed-receipts= requires one scratch buffer on first reclassification, zero metadata conversions and zero repeat parses.
-- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][10000-family measurements]] show 60.507 ms median for alternating workflow picker reads, 423.2–479.1 ms on first recognition and 13.974 ms for warm tag selection.
-- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/inventory.org][Cross-client checks]] cover shared settings, file-local declarations, priority, COMMENT and state filters before and after restart.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/results.org][10000-family measurements]] show 60.507 ms median for alternating workflow picker reads, 423.2–479.1 ms on first recognition and 13.974 ms for warm tag selection.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/inventory.org][Cross-client checks]] cover shared settings, file-local declarations, priority, COMMENT and state filters before and after restart.
 - =graph-write-analysis-work-contract= resolves one native workflow for eight same-scope writes. Ordered tag changes, settings replacement and file-local declarations retain their own semantics.
 - =source-context-returns-caller-owned-cycles= protects later parses from caller mutations of workflow lists and tokens.
-- [[https://github.com/rails-to-cosmos/org-glance/blob/4b56f885f51aff360c99bee9621ef4f5af0416b3/docs/tasks/o4-classification/results.org][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.
+- [[https://github.com/rails-to-cosmos/org-glance/blob/3d4d773b84fea61bc6b8d81557a293458c187d2c/docs/tasks/o4-classification/results.org][Final insertion comparison]] measured 876.556 to 858.072 ms per 100 headlines in nine process pairs.
 
 * Two-way title experiment — 2026-12-18
 - Select one disposable graph with =org-glance-change-log-pilot-directory= before opening it in Emacs as described in the [[file:system-design/2026-12-16-one-change-log-system-design.md][paired walkthrough]].
@@ -1381,12 +1381,12 @@ three saves per fixture. Baseline:
 - A repeating 20 ms timer fired 191 times in the parent during the run.
 - All 45 selected ERT cases passed in a disposable Debian 13 Podman container with Emacs 30.1, including the pilot, split histories, case diagnostics, generation retry limit and native Linux clipboard lifecycle.
 - The Linux run covered all 19 macOS skips and the separate native clipboard suite passed all 19 cases.
-- Against =277ca2d8=, three paired runs of five samples over 100 Headlines matched every candidate fingerprint and work count with zero deserializations.
+- Against =64e561f5=, three paired runs of five samples over 100 Headlines matched every candidate fingerprint and work count with zero deserializations.
 - Median times to the Overview, Materialize and Open prompts were 0.220, 0.251 and 0.230 ms respectively, compared with 0.237, 0.247 and 0.239 ms.
 
 * Cold family projection on 2026-12-23
 
-Against fc5473c, six alternating pairs of fresh Emacs 31.2 processes on
+Against ea5d3c6, six alternating pairs of fresh Emacs 31.2 processes on
 macOS rebuilt a synthetic linear family of 514 distinct Snapshots. Median
 time fell from 916.281 to 308.144 ms. Both read 514 payloads. Metadata parses
 fell from 514 to one and median aggregate GC time from 95.087 to 19.646 ms.
@@ -1396,7 +1396,7 @@ Emacs reports cumulative collection time here, with no individual pause data.
 
 * Family retention on 2026-12-23
 
-Against fc5473c, six alternating pairs on macOS arm64 with Emacs 31.2 rebuilt a synthetic 514-Snapshot chain in a median 871.112 → 303.734 ms.
+Against ea5d3c6, six alternating pairs on macOS arm64 with Emacs 31.2 rebuilt a synthetic 514-Snapshot chain in a median 871.112 → 303.734 ms.
 Both arms read 514 files and metadata parses fell from 514 to one.
 Warm checks took 0.421 → 0.430 ms with zero payload reads.
 A first edit on that family took 142.463 → 323.376 ms and read 514 → 1,019 payloads, including verification before moving 505 eligible files.

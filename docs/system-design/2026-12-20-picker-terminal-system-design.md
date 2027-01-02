@@ -123,7 +123,7 @@ the list while such a function is bound.
 
 ### Snapshot check on 2026-12-20
 
-The [baseline](https://github.com/rails-to-cosmos/org-glance/commit/7db82151eeba8a0e6cb14283a0860ccbf246f669)
+The [baseline](https://github.com/rails-to-cosmos/org-glance/commit/bfc06cac4fb97ece8ae561822987e5233f9feba3)
 and the candidate reuse experiment used the same disposable SQLite backup,
 default exclusions and Vertico 20261126.1927. Each command ran in a separate
 Emacs 29.2 process with byte-compiled libraries, once cold and six times

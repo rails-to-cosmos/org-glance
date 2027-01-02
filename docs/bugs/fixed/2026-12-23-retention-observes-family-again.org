@@ -13,7 +13,7 @@ Deep histories paid for a second pass over already verified content.
 
 The initial =org-glance-version:archive-old-snapshots= in =src/data/org-glance-version.el:860=
 opened its own observation from the publication path at =src/data/org-glance-graph.el:1188=.
-The [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-material-virtual.el#L568][existing save contract]] requires one observation before publication and one after it.
+The [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/test/test-material-virtual.el#L568][existing save contract]] requires one observation before publication and one after it.
 
 * Resolution
 After publication, retention reuses the admitted observation with the new event.

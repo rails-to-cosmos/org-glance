@@ -10,11 +10,11 @@ stopped at =org-glance-tag-config:declaration-keywords=. A diagnostic run
 reported the same missing definition for =org-glance-tag-config:todo-declarations=.
 
 The calls originate at
-[[https://github.com/rails-to-cosmos/org-glance/blob/0fd4f60b2b57c8c390e60f8b08a9f938c709fcc4/src/data/org-glance-cache.el#L2055][src/data/org-glance-cache.el:2055]]
-and [[https://github.com/rails-to-cosmos/org-glance/blob/0fd4f60b2b57c8c390e60f8b08a9f938c709fcc4/src/data/org-glance-cache.el#L2140][src/data/org-glance-cache.el:2140]].
+[[https://github.com/rails-to-cosmos/org-glance/blob/067f9320144a3221fe6c45e93295d4ca159dcfff/src/data/org-glance-cache.el#L2055][src/data/org-glance-cache.el:2055]]
+and [[https://github.com/rails-to-cosmos/org-glance/blob/067f9320144a3221fe6c45e93295d4ca159dcfff/src/data/org-glance-cache.el#L2140][src/data/org-glance-cache.el:2140]].
 Their definitions live in
-[[https://github.com/rails-to-cosmos/org-glance/blob/0fd4f60b2b57c8c390e60f8b08a9f938c709fcc4/src/data/org-glance-tag-config.el#L126][src/data/org-glance-tag-config.el:126]]
-and [[https://github.com/rails-to-cosmos/org-glance/blob/0fd4f60b2b57c8c390e60f8b08a9f938c709fcc4/src/data/org-glance-tag-config.el#L156][src/data/org-glance-tag-config.el:156]].
+[[https://github.com/rails-to-cosmos/org-glance/blob/067f9320144a3221fe6c45e93295d4ca159dcfff/src/data/org-glance-tag-config.el#L126][src/data/org-glance-tag-config.el:126]]
+and [[https://github.com/rails-to-cosmos/org-glance/blob/067f9320144a3221fe6c45e93295d4ca159dcfff/src/data/org-glance-tag-config.el#L156][src/data/org-glance-tag-config.el:156]].
 
 The cache now declares both signatures at
 [[file:../../../src/data/org-glance-cache.el::15][src/data/org-glance-cache.el:15]].

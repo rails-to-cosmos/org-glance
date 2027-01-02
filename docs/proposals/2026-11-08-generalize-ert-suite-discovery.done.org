@@ -23,10 +23,10 @@ When this proposal was written, the test command listed 29 suites manually and t
 The performance work added both =test/test-bench.el= and its Eask registration.
 Without a registration edit, a new suite could miss the gate silently.
 
-- =Eask:67–96= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/Eask#L67][commit 1dd416f]]) records the original manual inventory.
-- =test/test-bench.el:1= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/test/test-bench.el#L1][commit 1dd416f]]) was the newest registered suite.
-- =test/test-config-env.el:1= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/test/test-config-env.el#L1][commit 1dd416f]]) also matched the convention and defined only its fixture adapter.
+- =Eask:67–96= ([[https://github.com/rails-to-cosmos/org-glance/blob/0c6319dd963819acd433cfb65a339c3131043b14/Eask#L67][commit 0c6319d]]) records the original manual inventory.
+- =test/test-bench.el:1= ([[https://github.com/rails-to-cosmos/org-glance/blob/0c6319dd963819acd433cfb65a339c3131043b14/test/test-bench.el#L1][commit 0c6319d]]) was the newest registered suite.
+- =test/test-config-env.el:1= ([[https://github.com/rails-to-cosmos/org-glance/blob/0c6319dd963819acd433cfb65a339c3131043b14/test/test-config-env.el#L1][commit 0c6319d]]) also matched the convention and defined only its fixture adapter.
 
 * Existing precedent
 
-=tools/bench.py:46–54= ([[https://github.com/rails-to-cosmos/org-glance/blob/1dd416f27e02b0d2cc9df9e6fa562e3c9869a005/tools/bench.py#L46][commit 1dd416f]]) discovers benchmark libraries and production compilation sources by filename.
+=tools/bench.py:46–54= ([[https://github.com/rails-to-cosmos/org-glance/blob/0c6319dd963819acd433cfb65a339c3131043b14/tools/bench.py#L46][commit 0c6319d]]) discovers benchmark libraries and production compilation sources by filename.

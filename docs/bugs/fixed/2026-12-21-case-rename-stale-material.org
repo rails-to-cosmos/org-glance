@@ -12,7 +12,7 @@ An existing family can retain a stale Material path when its directory spelling 
 4. Expect the same logical owner and the Snapshot path below =ab/mixed=.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L2633-L2642][src/data/org-glance-cache.el:2633]] checks accepted event and location evidence during a census.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-cache.el#L2633-L2642][src/data/org-glance-cache.el:2633]] checks accepted event and location evidence during a census.
 The first discovery candidate still returned the old Material path in =org-glance-test:family-case-warm-rename= in [[file:../../../test/test-cache-readers.el][test/test-cache-readers.el]].
 
 * Resolution

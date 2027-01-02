@@ -55,7 +55,7 @@ tag cycles on implicit role names retain their meaning. The derived Gate
 keyword applies to Material for that role. Native Overview requires separate
 exports when selected Headlines resolve to incompatible Org contexts. Source:
 =src/view/org-glance-overview.el:136=, base
-[[https://github.com/rails-to-cosmos/org-glance/commit/0174379][0174379]].
+[[https://github.com/rails-to-cosmos/org-glance/commit/119ec17][119ec17]].
 
 * Tag-config files
 

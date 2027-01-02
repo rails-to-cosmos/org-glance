@@ -5,6 +5,12 @@ See [[file:docs/proposals/][design decisions]].
 
 * Unreleased
 
+* 1.81.0.0.20270102.3
+
+** Added
+
+- The README links to the Emacs checks workflow and displays its default-branch status.
+
 * 1.81.0.0.20270102.2
 
 ** Fixed

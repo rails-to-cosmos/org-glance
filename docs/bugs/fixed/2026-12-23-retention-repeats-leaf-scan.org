@@ -7,7 +7,7 @@ An eight-Headline write scanned the structural leaves 24 times over 16 family ob
 
 * Reproduction
 1. Add eight distinct Headlines to an empty graph in one call.
-2. Count observations and scans with the [[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/test/test-graph.el#L575][graph write contract at test-graph.el:575]].
+2. Count observations and scans with the [[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/test/test-graph.el#L575][graph write contract at test-graph.el:575]].
 3. Compare the counts before and after enabling automatic archiving.
 
 The first version of =org-glance-version:archive-old-snapshots= computed leaves

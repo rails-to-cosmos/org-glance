@@ -33,4 +33,4 @@ Reads, resets and replacements now use =org-glance-table-config--collection=.
 Only replacements install missing parents. Explicit null and other nonobject
 parents still fail validation. The layout tests preserve no-op/reset bytes,
 nested extensions and the saved refresh receipt. The previous separate writer
-traversal is recorded in [[https://github.com/rails-to-cosmos/org-glance/blob/83dcb15802b28720c2dad8d353ec5c54a708b5d2/src/view/org-glance-table-config.el#L204][83dcb15]].
+traversal is recorded in [[https://github.com/rails-to-cosmos/org-glance/blob/a7d00830ae05ac805d3fdb9e25f584ec56792b34/src/view/org-glance-table-config.el#L204][a7d0083]].

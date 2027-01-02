@@ -16,7 +16,7 @@ Exact Material lookup also reported that Snapshot as available.
 
 In draft =7de2976d= the fast path in =org-glance-cache.el:1108= returned
 available before parsing. Both cursors advanced to 130 bytes. On the released
-[[https://github.com/rails-to-cosmos/org-glance/blob/fc5473c56ec8ee95c0247fbe4bf02032231816be/src/data/org-glance-cache.el#L469][org-glance-cache.el:469 at fc5473c]] both stop at 65 bytes and exact Material
+[[https://github.com/rails-to-cosmos/org-glance/blob/ea5d3c6c931173912a4fafaf170d837fbfddba33/src/data/org-glance-cache.el#L469][org-glance-cache.el:469 at ea5d3c6]] both stop at 65 bytes and exact Material
 refuses the unreadable Snapshot. See =cache-cold-history-holds-malformed-notices=
 in [[file:../../../test/test-cache.el][test-cache.el]].
 

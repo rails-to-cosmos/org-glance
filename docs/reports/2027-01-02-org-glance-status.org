@@ -8,12 +8,12 @@ The [[file:../proposals/2027-01-01-org-glance-system-status.done.org][completed 
 
 | Release | What the dashboard added |
 |---------+--------------------------|
-| [[https://github.com/rails-to-cosmos/org-glance/commit/fddc62a431d347b3186f13eaabfa0d1f07773f0d][1.76]] | Mixed-installation detection, missing API details and restart guidance |
-| [[https://github.com/rails-to-cosmos/org-glance/commit/6e49eefcce93c223f7b5aaa3bf4ae1a7814ab33c][1.77]] | Committed cache, rebuild request, accepted settings, scheduler and session ownership |
-| [[https://github.com/rails-to-cosmos/org-glance/commit/038875f535fc94adbc502ac3ba76a731b613f778][1.78]] | Drafts, pending publications, stale views, observed locks and synchronization |
-| [[https://github.com/rails-to-cosmos/org-glance/commit/34fb39f5ecf2369b83bf91a5abfb4446e4a919fe][1.79]] | Scheduler decisions, triggers, retained outcomes and repeated reconciliation |
-| [[https://github.com/rails-to-cosmos/org-glance/commit/dcee5918e6e5872fa8da14deee4647f89c6f5d69][1.80]] | Redacted Org report and explicit background inventory verification |
-| [[https://github.com/rails-to-cosmos/org-glance/commit/dc2043e325a49409e8e2f879b024ec0483430063][1.81]] | Doctor, recorded graph statistics, plugin health and registered graph selector |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/079d8cdd4faa756436423fbc0acb9ce9b72d6389][1.76]] | Mixed-installation detection, missing API details and restart guidance |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/6375915c466fc3052a162821e698d92b23a2b9ec][1.77]] | Committed cache, rebuild request, accepted settings, scheduler and session ownership |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/5c792f58f8e58af29dc068deb18d859cb452ac2d][1.78]] | Drafts, pending publications, stale views, observed locks and synchronization |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/7a9462d86631c5bfb16862748a66963b6f58a0a4][1.79]] | Scheduler decisions, triggers, retained outcomes and repeated reconciliation |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/26a451510f00792c0e00e411172106dca2c5672e][1.80]] | Redacted Org report and explicit background inventory verification |
+| [[https://github.com/rails-to-cosmos/org-glance/commit/18ac78f7651d4a4e706d0d94a4d4f8b1e7b02c3b][1.81]] | Doctor, recorded graph statistics, plugin health and registered graph selector |
 
 * Operate
 

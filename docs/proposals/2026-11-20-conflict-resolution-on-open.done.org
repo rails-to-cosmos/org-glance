@@ -9,16 +9,16 @@ pointed to GitLab and GitHub respectively. Search exposed two indistinguishable
 logical addresses, and Material refused to open either as the current headline.
 
 The projection writer assigned version addresses only to rejected snapshots
-([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/data/org-glance-cache.el#L747][org-glance-cache.el, existing writer]]).
+([[https://github.com/rails-to-cosmos/org-glance/blob/af2e60b/src/data/org-glance-cache.el#L747][org-glance-cache.el, existing writer]]).
 The picker shortened duplicate IDs to eight characters
-([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/view/org-glance-material.el#L49][org-glance-material.el, existing picker]]).
+([[https://github.com/rails-to-cosmos/org-glance/blob/af2e60b/src/view/org-glance-material.el#L49][org-glance-material.el, existing picker]]).
 
 After Glance published a resolution, the canonical family and private cache
 became live while existing views retained their previous rows. The refresh
 sentinel announced no graph commit
-([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/data/org-glance-cache.el#L1847][org-glance-cache.el, existing sentinel]]);
+([[https://github.com/rails-to-cosmos/org-glance/blob/af2e60b/src/data/org-glance-cache.el#L1847][org-glance-cache.el, existing sentinel]]);
 the display refresh gate consulted only its registered freshness predicate
-([[https://github.com/rails-to-cosmos/org-glance/blob/0cc23e7/src/view/org-glance-view.el#L122][org-glance-view.el, existing refresh gate]]).
+([[https://github.com/rails-to-cosmos/org-glance/blob/af2e60b/src/view/org-glance-view.el#L122][org-glance-view.el, existing refresh gate]]).
 
 * Resolution
 

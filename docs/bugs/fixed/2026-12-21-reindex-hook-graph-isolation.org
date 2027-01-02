@@ -12,7 +12,7 @@ An append hook reading another graph during reindex can receive the first graph'
 4. Expect the bytes for =Second=.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L1447-L1470][src/data/org-glance-graph.el:1447]] submits reindex batches through the [[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-graph.el#L644][before-append hook]].
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L1447-L1470][src/data/org-glance-graph.el:1447]] submits reindex batches through the [[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-graph.el#L644][before-append hook]].
 The regression =org-glance-test:family-case-reindex-hook-isolates-graphs= in [[file:../../../test/test-graph.el][test/test-graph.el]] returned =First= after the reindex optimization reused paths by ID across graphs.
 
 * Resolution

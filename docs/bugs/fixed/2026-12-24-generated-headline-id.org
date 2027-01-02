@@ -15,8 +15,8 @@ Both installed Org versions normally generated lowercase UUIDs.
 5. Expect a refusal before publication and no new Headline.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/d01409dff94cbf463b71b45cc7247f563b5c02e8/src/data/org-glance-graph.el#L1374-L1381][src/data/org-glance-graph.el:1374–1381]] passed provider output directly to path lookup.
-[[https://github.com/rails-to-cosmos/org-glance/blob/d01409dff94cbf463b71b45cc7247f563b5c02e8/src/data/org-glance-graph.el#L2633-L2636][Capture]] invokes that allocator for missing IDs.
+[[https://github.com/rails-to-cosmos/org-glance/blob/2ada7089582640e5d83236870243d30fa304f0c0/src/data/org-glance-graph.el#L1374-L1381][src/data/org-glance-graph.el:1374–1381]] passed provider output directly to path lookup.
+[[https://github.com/rails-to-cosmos/org-glance/blob/2ada7089582640e5d83236870243d30fa304f0c0/src/data/org-glance-graph.el#L2633-L2636][Capture]] invokes that allocator for missing IDs.
 The [[file:../../../test/test-graph.el][capture tests]] failed both controlled cases before the repair on Emacs 29.2 and 31.2.
 The supplied-ID test checks that an imported =Keep-Ä= survives unchanged.
 

@@ -2,11 +2,11 @@
 #+date: 2026-12-15
 
 * REQUEST CHANGES
-The first merge with [[https://github.com/rails-to-cosmos/org-glance/commit/a5158a12a40741c62814d524a59af76793f9f567][a5158a1]] has SHA-256
+The first merge with [[https://github.com/rails-to-cosmos/org-glance/commit/a3ef1f0caaef52e30164ce53a229180058e6a612][a3ef1f0]] has SHA-256
 =01f556e1999dc1820c22e9d354d28f6bae35f97a32bd79583c904fa0ff98a1ec=
 for [[file:../../src/data/org-glance-config.el][the settings owner]].
 The notification boundary requires a macro missing from
-[[https://github.com/rails-to-cosmos/org-glance/blob/820372a12b8064728a50a63284c02d79a78113d6/src/data/org-glance-utils.el][the earlier utility module]].
+[[https://github.com/rails-to-cosmos/org-glance/blob/e25846a74ebe80fa8196ced07624f8b5b3ca3c50/src/data/org-glance-utils.el][the earlier utility module]].
 
 I extracted the earlier package with =git archive=, opened a graph with a
 custom gate and loaded the merged settings source into the same process.

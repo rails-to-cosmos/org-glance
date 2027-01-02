@@ -780,7 +780,7 @@
                  (capture (lambda () (list (cons key tail)))))
             (should (cadr before))
             (when (eq mode 'upgrade)
-              ;; Version 608089f retained the envelope this way after disappearance.
+              ;; Version 47856b8 retained the envelope this way after disappearance.
               (org-glance-cache--with-db
                graph
                (lambda (db)

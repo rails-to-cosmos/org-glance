@@ -12,7 +12,7 @@ A portable and a local Headline differing only in ASCII case can both be discove
 4. Expect both offsets to reach the end of their records and each title to come from its own root.
 
 * Evidence
-[[https://github.com/rails-to-cosmos/org-glance/blob/3d3e4e22ae7fc215b9b6485992faead10d88f006/src/data/org-glance-cache.el#L368-L382][src/data/org-glance-cache.el:368]] checks both storage authorities before committing a notice.
+[[https://github.com/rails-to-cosmos/org-glance/blob/d5fb7da3d87ac3c0d4307c73ba95b8c82a2df7c3/src/data/org-glance-cache.el#L368-L382][src/data/org-glance-cache.el:368]] checks both storage authorities before committing a notice.
 The regression =org-glance-change-log-wire-family-case-independent-puts= in [[file:../../../test/test-change-log.el][test/test-change-log.el]] measured both offsets at 61 on the Linux baseline and both absent after the initial ownership repair.
 
 * Resolution
